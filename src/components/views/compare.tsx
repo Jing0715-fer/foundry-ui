@@ -46,6 +46,11 @@ import {
 import { MiniBarChart } from '@/components/charts';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import {
+  Tooltip as ShadTooltip,
+  TooltipTrigger as ShadTooltipTrigger,
+  TooltipContent as ShadTooltipContent,
+} from '@/components/ui/tooltip';
 
 // ---------------------------------------------------------------------------
 // Constants & helpers
@@ -108,35 +113,92 @@ function formatDuration(s: number): string {
   return `${m}m ${sec}s`;
 }
 
-/** Intersection of metric labels across all selected jobs (preserves order from the first job). */
-function commonMetricLabels(jobs: Job[]): string[] {
-  if (jobs.length === 0) return [];
-  const first = jobs[0].result?.metrics ?? [];
-  const restSets = jobs.slice(1).map(
-    (j) => new Set((j.result?.metrics ?? []).map((m) => m.label)),
+/**
+ * A group of metrics across selected jobs that fuzzy-match to the same
+ * normalized key (e.g. "Mean pLDDT" and "Mean pLDDT (RF3 self-fold)"
+ * collapse into a single group).
+ */
+interface MetricGroup {
+  /** Canonical display label (parenthetical stripped from the first contributing job). */
+  canonicalLabel: string;
+  /** Normalized key used for grouping (lowercase, no punctuation, no parentheticals). */
+  normalized: string;
+  /** jobId → original metric entry from that job (only jobs that have this metric). */
+  entries: Record<string, { label: string; value: string; hint?: string }>;
+}
+
+/**
+ * Normalize a metric label for fuzzy matching:
+ *   - lowercase
+ *   - strip parenthetical suffixes (e.g. "Mean pLDDT (RF3 self-fold)" → "meanplddt")
+ *   - drop non-alphanumeric chars (so "pLDDT", "p_LDDT", "pLDDT:" all unify)
+ */
+function normalizeMetricLabel(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/[^a-z0-9]+/g, '')
+    .trim();
+}
+
+/**
+ * Canonicalize a metric label for display: strip a trailing parenthetical
+ * suffix only (preserve case and word spacing). e.g.
+ * "Mean pLDDT (RF3 self-fold)" → "Mean pLDDT".
+ */
+function canonicalizeMetricLabel(label: string): string {
+  return label.replace(/\s*\([^)]*\)\s*$/g, '').trim();
+}
+
+/**
+ * Build fuzzy-matched metric groups across all selected jobs. Groups with
+ * fewer than 2 contributing jobs are filtered out — they can't be compared
+ * and would clutter the table. Insertion order is preserved (group order
+ * follows the order metrics first appear across the jobs array).
+ */
+function buildMetricGroups(jobs: Job[]): MetricGroup[] {
+  const groups = new Map<string, MetricGroup>();
+  jobs.forEach((job) => {
+    const metrics = job.result?.metrics ?? [];
+    metrics.forEach((m) => {
+      const norm = normalizeMetricLabel(m.label);
+      let group = groups.get(norm);
+      if (!group) {
+        group = {
+          canonicalLabel: canonicalizeMetricLabel(m.label),
+          normalized: norm,
+          entries: {},
+        };
+        groups.set(norm, group);
+      }
+      // First-write-wins for canonical label — preserves the first job's
+      // wording (minus parenthetical) so the displayed label is stable.
+      if (!group.entries[job.id]) {
+        group.entries[job.id] = { label: m.label, value: m.value, hint: m.hint };
+      }
+    });
+  });
+  return Array.from(groups.values()).filter(
+    (g) => Object.keys(g.entries).length >= 2,
   );
-  return first
-    .map((m) => m.label)
-    .filter((label) => restSets.every((s) => s.has(label)));
 }
 
-function getMetricNumber(job: Job, label: string): number | null {
-  const m = job.result?.metrics.find((x) => x.label === label);
-  return m ? parseMetricNumber(m.value) : null;
+function getGroupMetricNumber(job: Job, group: MetricGroup): number | null {
+  const entry = group.entries[job.id];
+  return entry ? parseMetricNumber(entry.value) : null;
 }
 
-function getMetricDisplay(job: Job, label: string): string {
-  const m = job.result?.metrics.find((x) => x.label === label);
-  return m?.value ?? '—';
+function getGroupMetricDisplay(job: Job, group: MetricGroup): string {
+  return group.entries[job.id]?.value ?? '—';
 }
 
-/** Returns the index of the "best" job for a given metric label (or -1 if no data). */
-function findBestIndex(jobs: Job[], label: string): number {
-  const lower = isLowerBetter(label);
+/** Returns the index of the "best" job for a given metric group (or -1 if no data). */
+function findBestIndexForGroup(jobs: Job[], group: MetricGroup): number {
+  const lower = isLowerBetter(group.canonicalLabel);
   let bestIdx = -1;
   let bestVal: number | null = null;
   jobs.forEach((job, i) => {
-    const v = getMetricNumber(job, label);
+    const v = getGroupMetricNumber(job, group);
     if (v === null || !Number.isFinite(v)) return;
     if (bestVal === null) {
       bestVal = v;
@@ -173,42 +235,42 @@ interface RadarStat {
   lower: boolean;
 }
 
-function RadarChart({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
+function RadarChart({ jobs, groups }: { jobs: Job[]; groups: MetricGroup[] }) {
   const size = 340;
   const cx = size / 2;
   const cy = size / 2;
   const radius = 116;
-  const n = labels.length;
+  const n = groups.length;
 
   if (n < 3) {
     return (
       <div className="flex h-48 flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
         <RadarIcon className="h-6 w-6 opacity-50" />
-        Need at least 3 common metrics to draw a radar chart.
+        Need at least 3 comparable metrics to draw a radar chart.
         <span className="text-[10px]">
-          (Currently {n} shared metric label{n === 1 ? '' : 's'} across selected jobs.)
+          (Currently {n} shared metric group{n === 1 ? '' : 's'} across selected jobs.)
         </span>
       </div>
     );
   }
 
   // Per-axis min/max stats
-  const stats: RadarStat[] = labels.map((label) => {
+  const stats: RadarStat[] = groups.map((group) => {
     const values = jobs
-      .map((j) => getMetricNumber(j, label))
+      .map((j) => getGroupMetricNumber(j, group))
       .filter((v): v is number => v !== null && Number.isFinite(v));
     if (values.length === 0) {
-      return { label, min: 0, max: 1, span: 1, hasData: false, lower: isLowerBetter(label) };
+      return { label: group.canonicalLabel, min: 0, max: 1, span: 1, hasData: false, lower: isLowerBetter(group.canonicalLabel) };
     }
     const min = Math.min(...values);
     const max = Math.max(...values);
-    return { label, min, max, span: max - min || 1, hasData: true, lower: isLowerBetter(label) };
+    return { label: group.canonicalLabel, min, max, span: max - min || 1, hasData: true, lower: isLowerBetter(group.canonicalLabel) };
   });
 
   // Per-job normalized polygon points
   const jobPolygons = jobs.map((job, jobIdx) => {
-    const points = labels.map((label, i) => {
-      const v = getMetricNumber(job, label);
+    const points = groups.map((group, i) => {
+      const v = getGroupMetricNumber(job, group);
       const stat = stats[i];
       let normalized: number;
       if (v === null || !Number.isFinite(v) || !stat.hasData) {
@@ -232,7 +294,7 @@ function RadarChart({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
   });
 
   // Vertex positions at the outer ring (for axis labels)
-  const vertexPositions = labels.map((_, i) => {
+  const vertexPositions = groups.map((_, i) => {
     const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
     return {
       x: cx + Math.cos(angle) * radius,
@@ -251,12 +313,12 @@ function RadarChart({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
         viewBox={`0 0 ${size} ${size}`}
         className="max-w-full"
         role="img"
-        aria-label={`Radar chart comparing ${jobs.length} jobs across ${n} metrics: ${labels.join(', ')}.`}
+        aria-label={`Radar chart comparing ${jobs.length} jobs across ${n} metric groups: ${groups.map((g) => g.canonicalLabel).join(', ')}.`}
       >
         {/* Concentric grid rings */}
         {rings.map((r) => {
           const ringRadius = r * radius;
-          const ringPoints = labels
+          const ringPoints = groups
             .map((_, i) => {
               const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
               const x = cx + Math.cos(angle) * ringRadius;
@@ -277,13 +339,13 @@ function RadarChart({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
         })}
 
         {/* Axis lines */}
-        {labels.map((label, i) => {
+        {groups.map((group, i) => {
           const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
           const x2 = cx + Math.cos(angle) * radius;
           const y2 = cy + Math.sin(angle) * radius;
           return (
             <line
-              key={`axis-${label}-${i}`}
+              key={`axis-${group.normalized}-${i}`}
               x1={cx}
               y1={cy}
               x2={x2}
@@ -342,8 +404,8 @@ function RadarChart({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
           </text>
         ))}
 
-        {/* Axis labels (metric names) */}
-        {labels.map((label, i) => {
+        {/* Axis labels (canonical metric names) */}
+        {groups.map((group, i) => {
           const v = vertexPositions[i];
           const labelDist = radius + 16;
           const lx = cx + Math.cos(v.angle) * labelDist;
@@ -352,9 +414,10 @@ function RadarChart({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
           let anchor: 'start' | 'middle' | 'end' = 'middle';
           if (cosA > 0.3) anchor = 'start';
           else if (cosA < -0.3) anchor = 'end';
+          const label = group.canonicalLabel;
           return (
             <text
-              key={`alab-${label}-${i}`}
+              key={`alab-${group.normalized}-${i}`}
               x={lx}
               y={ly}
               fontSize="10"
@@ -412,19 +475,19 @@ function buildMarkdown(jobs: Job[]): string {
   });
   lines.push('');
 
-  const labels = commonMetricLabels(jobs);
-  if (labels.length > 0) {
+  const groups = buildMetricGroups(jobs);
+  if (groups.length > 0) {
     lines.push('## Metrics');
     lines.push('');
     lines.push(`| Metric | ${jobs.map((_, i) => `Job ${i + 1}`).join(' | ')} |`);
     lines.push(`|--------|${jobs.map(() => '------').join('|')}|`);
-    labels.forEach((label) => {
-      const bestIdx = findBestIndex(jobs, label);
+    groups.forEach((group) => {
+      const bestIdx = findBestIndexForGroup(jobs, group);
       const cells = jobs.map((job, i) => {
-        const display = getMetricDisplay(job, label);
+        const display = getGroupMetricDisplay(job, group);
         return i === bestIdx ? `**${display}** ⭐` : display;
       });
-      lines.push(`| ${label} | ${cells.join(' | ')} |`);
+      lines.push(`| ${group.canonicalLabel} | ${cells.join(' | ')} |`);
     });
     lines.push('');
   }
@@ -509,7 +572,7 @@ export function CompareView() {
     .map((id) => completed.find((j) => j.id === id))
     .filter((j): j is Job => !!j);
 
-  const labels = commonMetricLabels(selected);
+  const groups = buildMetricGroups(selected);
   const canCompare = selected.length >= 2;
 
   const exportMarkdown = async () => {
@@ -591,7 +654,9 @@ export function CompareView() {
             </Badge>
           </CardTitle>
           <CardDescription className="text-xs">
-            Pick 2–3 completed jobs. Comparisons use the intersection of metric labels.
+            Pick 2–3 completed jobs. Metric labels are matched fuzzily (case-insensitive,
+            parenthetical suffixes stripped) so e.g. “Mean pLDDT” and “Mean pLDDT (RF3 self-fold)”
+            are compared as the same metric.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -667,15 +732,35 @@ export function CompareView() {
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <Trophy className="h-4 w-4 text-primary" />
                   Metric comparison
+                  <ShadTooltip>
+                    <ShadTooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="How metric matching works"
+                        className="section-title-info-14e focus-ring-14e rounded-sm"
+                      >
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    </ShadTooltipTrigger>
+                    <ShadTooltipContent className="tooltip-content-14e">
+                      <span className="font-medium">Fuzzy metric matching</span>
+                      <br />
+                      Labels are normalised (lowercased, parenthetical suffixes stripped,
+                      non-alphanumeric chars removed) and then grouped. So “Mean pLDDT” and
+                      “Mean pLDDT (RF3 self-fold)” collapse into one comparison row. The
+                      canonical label shown is the first job’s wording minus the parenthetical.
+                      Groups with fewer than 2 contributing jobs are hidden.
+                    </ShadTooltipContent>
+                  </ShadTooltip>
                 </CardTitle>
                 <CardDescription className="text-xs">
                   Best value per row is highlighted. Hover the trophy to see why.
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {labels.length === 0 ? (
+                {groups.length === 0 ? (
                   <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
-                    No shared metric labels across selected jobs.
+                    No comparable metrics found across selected jobs (even with fuzzy matching).
                   </div>
                 ) : (
                   <div className="max-h-[420px] overflow-auto rounded-md border">
@@ -705,22 +790,61 @@ export function CompareView() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {labels.map((label, rowIdx) => {
-                          const bestIdx = findBestIndex(selected, label);
-                          const lower = isLowerBetter(label);
+                        {groups.map((group, rowIdx) => {
+                          const bestIdx = findBestIndexForGroup(selected, group);
+                          const lower = isLowerBetter(group.canonicalLabel);
+                          // Does any job have a variant label (i.e. an
+                          // original label that differs from the canonical)?
+                          const hasVariant = selected.some((job) => {
+                            const e = group.entries[job.id];
+                            return e && e.label !== group.canonicalLabel;
+                          });
                           return (
                             <TableRow
-                              key={label}
+                              key={group.normalized}
                               className={cn(rowIdx % 2 === 1 && 'bg-muted/30')}
                             >
                               <TableCell className="text-xs font-medium">
-                                {label}
-                                <span
-                                  className="ml-1 text-[9px] uppercase text-muted-foreground"
-                                  title={lower ? 'lower = better' : 'higher = better'}
+                                <ShadTooltip
+                                  open={hasVariant ? undefined : false}
                                 >
-                                  {lower ? '↓' : '↑'}
-                                </span>
+                                  <ShadTooltipTrigger asChild>
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="compare-canonical-label-14e">
+                                        {group.canonicalLabel}
+                                      </span>
+                                      {hasVariant && (
+                                        <span
+                                          className="compare-variant-chip-14e"
+                                          aria-label="Fuzzy-matched across jobs — hover to see per-job labels"
+                                        >
+                                          ~
+                                        </span>
+                                      )}
+                                      <span
+                                        className="ml-0.5 text-[9px] uppercase text-muted-foreground"
+                                        title={lower ? 'lower = better' : 'higher = better'}
+                                      >
+                                        {lower ? '↓' : '↑'}
+                                      </span>
+                                    </span>
+                                  </ShadTooltipTrigger>
+                                  {hasVariant && (
+                                    <ShadTooltipContent className="tooltip-content-14e">
+                                      <span className="font-medium">Per-job original labels</span>
+                                      <ul className="mt-1 space-y-0.5">
+                                        {selected.map((job) => {
+                                          const e = group.entries[job.id];
+                                          return (
+                                            <li key={job.id} className="font-mono text-[10px]">
+                                              • {e?.label ?? '—'}
+                                            </li>
+                                          );
+                                        })}
+                                      </ul>
+                                    </ShadTooltipContent>
+                                  )}
+                                </ShadTooltip>
                               </TableCell>
                               {selected.map((job, j) => {
                                 const isBest = j === bestIdx;
@@ -734,7 +858,7 @@ export function CompareView() {
                                     )}
                                   >
                                     <span className="inline-flex items-center gap-1">
-                                      {getMetricDisplay(job, label)}
+                                      {getGroupMetricDisplay(job, group)}
                                       {isBest && (
                                         <Trophy
                                           className="h-3 w-3 text-emerald-600 dark:text-emerald-400"
@@ -766,7 +890,7 @@ export function CompareView() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <RadarChart jobs={selected} labels={labels} />
+                <RadarChart jobs={selected} groups={groups} />
               </CardContent>
             </Card>
           </div>
@@ -784,7 +908,7 @@ export function CompareView() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <KeyMetricsBars jobs={selected} labels={labels} />
+                <KeyMetricsBars jobs={selected} groups={groups} />
               </CardContent>
             </Card>
 
@@ -883,8 +1007,13 @@ export function CompareView() {
               <span className="font-medium text-foreground">Best-value detection</span> assumes{' '}
               <span className="font-medium">higher = better</span> for pLDDT, pTM, recovery, accuracy, sample count,
               and <span className="font-medium">lower = better</span> for clash rate, RMSD, energy, runtime, loss and
-              error metrics. Metric labels are matched fuzzily (substring match, case-insensitive). Radar axes are
-              min-max normalized across the selected jobs only — comparisons are not absolute.
+              error metrics.{' '}
+              <span className="font-medium text-foreground">Fuzzy metric matching:</span> labels are
+              normalised (lowercased, parenthetical suffixes stripped, non-alphanumeric chars removed)
+              and then grouped across jobs — so &ldquo;Mean pLDDT&rdquo; and &ldquo;Mean pLDDT (RF3
+              self-fold)&rdquo; are compared as the same metric. Rows where only one job has data are
+              hidden. Radar axes are min-max normalized across the selected jobs only — comparisons
+              are not absolute.
             </p>
           </div>
         </>
@@ -1012,16 +1141,18 @@ function JobSummaryCard({ job, accent }: { job: Job; accent: string }) {
   );
 }
 
-function KeyMetricsBars({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
-  // Pick the most important numeric metrics — up to 4 with the highest absolute spread across jobs
-  const numericLabels = labels.filter((label) =>
+function KeyMetricsBars({ jobs, groups }: { jobs: Job[]; groups: MetricGroup[] }) {
+  // Pick the most important numeric metric groups — up to 4 with the highest
+  // absolute spread across jobs. A group is "numeric" only if every job has
+  // a finite numeric value for it.
+  const numericGroups = groups.filter((group) =>
     jobs.every((j) => {
-      const v = getMetricNumber(j, label);
+      const v = getGroupMetricNumber(j, group);
       return v !== null && Number.isFinite(v);
     }),
   );
 
-  if (numericLabels.length === 0) {
+  if (numericGroups.length === 0) {
     return (
       <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
         No numeric metrics shared across selected jobs.
@@ -1030,36 +1161,36 @@ function KeyMetricsBars({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
   }
 
   // Rank by relative spread (max - min) / max(|max|, |min|, 1)
-  const ranked = numericLabels
-    .map((label) => {
-      const values = jobs.map((j) => getMetricNumber(j, label) ?? 0);
+  const ranked = numericGroups
+    .map((group) => {
+      const values = jobs.map((j) => getGroupMetricNumber(j, group) ?? 0);
       const min = Math.min(...values);
       const max = Math.max(...values);
       const denom = Math.max(Math.abs(max), Math.abs(min), 1);
-      return { label, score: (max - min) / denom };
+      return { group, score: (max - min) / denom };
     })
     .sort((a, b) => b.score - a.score)
     .slice(0, 4)
-    .map((x) => x.label);
+    .map((x) => x.group);
 
   return (
     <div className="space-y-4">
-      {ranked.map((label) => {
+      {ranked.map((group) => {
         const data = jobs.map((job, i) => {
-          const v = getMetricNumber(job, label) ?? 0;
+          const v = getGroupMetricNumber(job, group) ?? 0;
           return {
             label: `J${i + 1}`,
             value: v,
             color: CHART_COLORS[i % CHART_COLORS.length],
           };
         });
-        const lower = isLowerBetter(label);
-        const bestIdx = findBestIndex(jobs, label);
+        const lower = isLowerBetter(group.canonicalLabel);
+        const bestIdx = findBestIndexForGroup(jobs, group);
         return (
-          <div key={label}>
+          <div key={group.normalized}>
             <div className="mb-1 flex items-center justify-between text-[11px]">
               <span className="font-medium">
-                {label}{' '}
+                {group.canonicalLabel}{' '}
                 <span className="text-[9px] uppercase text-muted-foreground">
                   {lower ? '(↓ lower better)' : '(↑ higher better)'}
                 </span>
@@ -1068,7 +1199,7 @@ function KeyMetricsBars({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
                 {lower ? 'min' : 'max'}:{' '}
                 <span className="font-mono">
                   {(() => {
-                    const vals = jobs.map((j) => getMetricNumber(j, label) ?? 0);
+                    const vals = jobs.map((j) => getGroupMetricNumber(j, group) ?? 0);
                     return (lower ? Math.min(...vals) : Math.max(...vals)).toFixed(2);
                   })()}
                 </span>
@@ -1082,7 +1213,7 @@ function KeyMetricsBars({ jobs, labels }: { jobs: Job[]; labels: string[] }) {
             {bestIdx >= 0 && (
               <div className="mt-1 text-[10px] text-emerald-700 dark:text-emerald-400">
                 <Trophy className="mr-1 inline h-3 w-3" />
-                Job {bestIdx + 1} leads on {label}
+                Job {bestIdx + 1} leads on {group.canonicalLabel}
               </div>
             )}
           </div>

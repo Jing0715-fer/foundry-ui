@@ -6,12 +6,14 @@ import {
   Beaker,
   Boxes,
   ArrowLeftRight,
+  BarChart3,
   BookOpen,
   CalendarRange,
   Command as CommandIcon,
   Dna,
   FlaskConical,
   Github,
+  GraduationCap,
   LayoutDashboard,
   ListChecks,
   Moon,
@@ -23,6 +25,7 @@ import {
   Sun,
   Terminal,
   Workflow,
+  Share2,
   Zap,
 } from 'lucide-react';
 import { useAppStore, type AppView } from '@/lib/store';
@@ -102,6 +105,8 @@ export function CommandPalette() {
       { id: 'nav-compare', label: 'Compare Jobs', hint: 'Side-by-side metrics', icon: ArrowLeftRight, group: 'Navigation', shortcut: 'G B', run: () => go('compare') },
       { id: 'nav-timeline', label: 'Timeline', hint: 'Gantt & activity heatmap', icon: CalendarRange, group: 'Navigation', shortcut: 'G T', run: () => go('timeline') },
       { id: 'nav-pipeline', label: 'Pipeline Builder', hint: 'Chain multi-stage designs', icon: Workflow, group: 'Navigation', shortcut: 'G P', run: () => go('pipeline') },
+      { id: 'nav-analytics', label: 'Analytics', hint: 'Trends & insights', icon: BarChart3, group: 'Navigation', shortcut: 'G A', run: () => go('analytics') },
+      { id: 'nav-lineage', label: 'Job Lineage', hint: 'Dependency graph', icon: Share2, group: 'Navigation', shortcut: 'G L', run: () => go('lineage') },
       { id: 'nav-rfd3', label: 'RFD3 Designer', hint: 'De novo protein design', icon: Atom, group: 'Navigation', shortcut: 'G R', run: () => go('rfd3') },
       { id: 'nav-rf3', label: 'RF3 Folder', hint: 'Structure prediction', icon: Boxes, group: 'Navigation', shortcut: 'G F', run: () => go('rf3') },
       { id: 'nav-mpnn', label: 'MPNN Inverse Folder', hint: 'Sequence design', icon: Workflow, group: 'Navigation', shortcut: 'G M', run: () => go('mpnn') },
@@ -174,6 +179,20 @@ export function CommandPalette() {
         run: () => {
           setCommandOpen(false);
           setShortcutsOpen(true);
+        },
+      },
+      {
+        id: 'act-tour',
+        label: 'Take onboarding tour',
+        hint: 'Walk through the main views & features',
+        icon: GraduationCap,
+        group: 'Actions',
+        keywords: 'onboarding tutorial walkthrough intro guide',
+        run: () => {
+          setCommandOpen(false);
+          // Defer one tick so the palette's close transition doesn't conflict
+          // with the tour overlay mounting.
+          window.setTimeout(() => useAppStore.getState().startTour(), 0);
         },
       },
     ];

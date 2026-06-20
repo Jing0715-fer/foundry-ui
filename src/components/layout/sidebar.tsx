@@ -7,6 +7,7 @@ import {
   Beaker,
   Boxes,
   ArrowLeftRight,
+  BarChart3,
   CalendarRange,
   Command as CommandIcon,
   Dna,
@@ -20,12 +21,14 @@ import {
   BookOpen,
   Sun,
   Workflow,
+  Share2,
   Menu,
   X,
   Github,
   ExternalLink,
 } from 'lucide-react';
 import { useAppStore, type AppView } from '@/lib/store';
+import { loadPreferences } from '@/lib/preferences';
 import { MODELS } from '@/lib/foundry-data';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
@@ -44,6 +47,8 @@ const NAV_GROUPS: {
       { view: 'compare', label: 'Compare Jobs', icon: ArrowLeftRight, description: 'Side-by-side metrics' },
       { view: 'timeline', label: 'Timeline', icon: CalendarRange, description: 'Gantt & activity heatmap' },
       { view: 'pipeline', label: 'Pipeline Builder', icon: Workflow, description: 'Chain multi-stage designs' },
+      { view: 'analytics', label: 'Analytics', icon: BarChart3, description: 'Trends & insights' },
+      { view: 'lineage', label: 'Job Lineage', icon: Share2, description: 'Dependency graph' },
     ],
   },
   {
@@ -75,6 +80,23 @@ const MODEL_ICON: Record<string, React.ElementType> = {
 
 export function Sidebar() {
   const { activeView, setActiveView, sidebarOpen, setSidebarOpen } = useAppStore();
+
+  // On first mount only, if the user's preference is sidebarDefaultOpen and
+  // the viewport is lg+, sync the store state so the sidebar is "open" (this
+  // also matters for future collapsible-on-lg behavior). Tracked via ref so
+  // it never re-fires on re-render.
+  const sidebarPrefApplied = React.useRef(false);
+  React.useEffect(() => {
+    if (sidebarPrefApplied.current) return;
+    sidebarPrefApplied.current = true;
+    if (typeof window === 'undefined') return;
+    const prefs = loadPreferences();
+    if (!prefs.sidebarDefaultOpen) return;
+    const isLg = window.matchMedia('(min-width: 1024px)').matches;
+    if (isLg) {
+      setSidebarOpen(true);
+    }
+  }, [setSidebarOpen]);
 
   return (
     <>

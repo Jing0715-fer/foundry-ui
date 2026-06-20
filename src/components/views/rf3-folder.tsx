@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   Boxes,
   Check,
+  Clock,
   Database,
   Dna,
   ExternalLink,
@@ -26,7 +27,8 @@ import {
 import { cn } from '@/lib/utils';
 import { RF3_EXAMPLES, getModel } from '@/lib/foundry-data';
 import { presetsApi, validateApi } from '@/lib/api';
-import { useCheckpoints, useCreateAndRunJob } from '@/components/shared/hooks';
+import { useCheckpoints, useCreateAndRunJob, useJobs } from '@/components/shared/hooks';
+import { useAppStore } from '@/lib/store';
 import type { Preset } from '@/lib/types';
 import { JsonEditor } from '@/components/json-editor';
 import { ModelTypeBadge, SectionTitle } from '@/components/shared/ui';
@@ -423,6 +425,22 @@ export function Rf3Folder() {
     });
   }
 
+  // ⌘+Enter / Ctrl+Enter triggers the Run button from anywhere in the designer.
+  const handleRunRef = React.useRef(handleRun);
+  React.useEffect(() => {
+    handleRunRef.current = handleRun;
+  });
+  React.useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleRunRef.current();
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // CLI preview values
   const inputsToken = cifMode
     ? cifPath.trim() || '<cif_path>'
@@ -496,7 +514,22 @@ export function Rf3Folder() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2 text-sm">
-                    <Database className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Checkpoint help"
+                          className="section-title-info-14e focus-ring-14e rounded-sm"
+                        >
+                          <Database className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="tooltip-content-14e">
+                        Three RF3 checkpoints ship with Foundry. Latest is recommended for everyday use;
+                        Preprint reproduces the original paper; Benchmark uses an older PDB training cutoff
+                        for fair comparison against published baselines.
+                      </TooltipContent>
+                    </Tooltip>
                     Checkpoint
                   </CardTitle>
                   <CardDescription className="mt-0.5 text-[11px]">
@@ -525,10 +558,10 @@ export function Rf3Folder() {
                       key={cv.variant}
                       htmlFor={`rf3-ckpt-${cv.variant}`}
                       className={cn(
-                        'relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3 transition-all focus-within:outline-none focus-within:ring-2 focus-within:ring-ring',
+                        'example-chip-14e focus-ring-14e relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3',
                         active
                           ? 'border-cyan-500/50 bg-cyan-500/5 ring-1 ring-cyan-500/30'
-                          : 'border-border bg-card hover:border-cyan-500/40',
+                          : 'border-border bg-card',
                       )}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -589,20 +622,40 @@ export function Rf3Folder() {
               title="Example gallery"
               subtitle="Load a starter input spec — then tweak sequences, MSAs, and overrides."
               right={
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 text-xs"
-                      onClick={resetToExample}
-                      disabled={!activeExample}
-                    >
-                      <RotateCcw className="mr-1 h-3 w-3" /> Reset
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Revert input payload to the active example</TooltipContent>
-                </Tooltip>
+                <div className="flex items-center gap-1">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="Example gallery help"
+                        className="section-title-info-14e focus-ring-14e rounded-sm"
+                      >
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent className="tooltip-content-14e">
+                      Click any chip to load its starter payload. Examples with MSAs include a paired
+                      .a3m. Active example is highlighted with a cyan border.
+                    </TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs focus-ring-14e"
+                        onClick={resetToExample}
+                        disabled={!activeExample}
+                        aria-label="Reset input payload to the active example"
+                      >
+                        <RotateCcw className="mr-1 h-3 w-3" /> Reset
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent className="tooltip-content-14e">
+                      Revert the input payload to the active example spec.
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
               }
             />
             <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
@@ -614,11 +667,12 @@ export function Rf3Folder() {
                     type="button"
                     onClick={() => loadExample(ex.id)}
                     aria-pressed={active}
+                    aria-label={`Load example ${ex.name}`}
                     className={cn(
-                      'group relative w-72 shrink-0 rounded-lg border bg-card p-3 text-left transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'example-chip-14e focus-ring-14e group relative w-72 shrink-0 rounded-lg border bg-card p-3 text-left',
                       active
                         ? 'border-cyan-500/50 ring-1 ring-cyan-500/30 shadow-sm'
-                        : 'border-border hover:border-cyan-500/40',
+                        : 'border-border',
                     )}
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -671,7 +725,22 @@ export function Rf3Folder() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2 text-sm">
-                    <FileJson className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Input spec help"
+                          className="section-title-info-14e focus-ring-14e rounded-sm"
+                        >
+                          <FileJson className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="tooltip-content-14e">
+                        The JSON payload (object or array) or path to a .cif file passed to
+                        <code className="font-mono"> rf3 fold inputs=…</code>. Validate JSON payloads
+                        before running to catch schema errors.
+                      </TooltipContent>
+                    </Tooltip>
                     Input spec
                     {activeExample && !cifMode && (
                       <span className="truncate text-xs font-normal text-muted-foreground">
@@ -762,20 +831,29 @@ export function Rf3Folder() {
               )}
 
               <div className="flex items-center justify-end gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleValidate}
-                  disabled={isValidating || cifMode}
-                  title={cifMode ? 'Validation is skipped in CIF mode' : undefined}
-                >
-                  {isValidating ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Check className="mr-1.5 h-3.5 w-3.5" />
-                  )}
-                  Validate
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleValidate}
+                      disabled={isValidating || cifMode}
+                      title={cifMode ? 'Validation is skipped in CIF mode' : undefined}
+                      className="focus-ring-14e"
+                      aria-label="Validate input payload"
+                    >
+                      {isValidating ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                      ) : (
+                        <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                      )}
+                      {isValidating ? 'Validating…' : 'Validate'}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Parse the JSON payload to catch schema errors before submitting. Skipped in CIF mode.
+                  </TooltipContent>
+                </Tooltip>
               </div>
             </CardContent>
           </Card>
@@ -833,7 +911,22 @@ export function Rf3Folder() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
-                <Settings2 className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Hydra CLI overrides help"
+                      className="section-title-info-14e focus-ring-14e rounded-sm"
+                    >
+                      <Settings2 className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Hydra-style <code className="font-mono">key=value</code> overrides appended to the
+                    <code className="font-mono"> rf3 fold</code> CLI call. <code className="font-mono">ckpt_path</code> is
+                    set automatically from the variant selected above.
+                  </TooltipContent>
+                </Tooltip>
                 Hydra CLI overrides
               </CardTitle>
               <CardDescription className="mt-0.5 text-[11px]">
@@ -853,18 +946,19 @@ export function Rf3Folder() {
                           type="button"
                           onClick={() => setOverrides((t) => toggleOverride(t, chip))}
                           aria-pressed={active}
+                          aria-label={`Toggle override ${chip.label}`}
                           className={cn(
-                            'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            'example-chip-14e focus-ring-14e inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium',
                             active
                               ? 'border-cyan-500/50 bg-cyan-500/10 text-cyan-700 dark:text-cyan-400'
-                              : 'border-border bg-background text-muted-foreground hover:border-cyan-500/40 hover:text-foreground',
+                              : 'border-border bg-background text-muted-foreground',
                           )}
                         >
                           {active && <Check className="h-3 w-3" />}
                           <span className="font-mono">{chip.label}</span>
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent className="max-w-xs">{chip.description}</TooltipContent>
+                      <TooltipContent className="tooltip-content-14e max-w-xs">{chip.description}</TooltipContent>
                     </Tooltip>
                   );
                 })}
@@ -939,7 +1033,26 @@ export function Rf3Folder() {
           <Card className="border-cyan-500/30">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
-                <Play className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Launch job help"
+                      className="section-title-info-14e focus-ring-14e rounded-sm"
+                    >
+                      <Play className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Submits the job to the Foundry runner and navigates to the Jobs view.
+                    <div className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                      Shortcut:
+                      <kbd className="kbd-14e">⌘</kbd>
+                      <span>+</span>
+                      <kbd className="kbd-14e">Enter</kbd>
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
                 Launch job
               </CardTitle>
               <CardDescription className="mt-0.5 text-[11px]">
@@ -957,6 +1070,7 @@ export function Rf3Folder() {
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="RF3 — 5VHT (single chain, no MSA)"
+                    className="focus-ring-14e"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -967,8 +1081,9 @@ export function Rf3Folder() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-6 px-2 text-[11px]"
+                      className="h-6 px-2 text-[11px] focus-ring-14e"
                       onClick={useDefaultOut}
+                      aria-label="Reset output directory to default"
                     >
                       Use default
                     </Button>
@@ -978,23 +1093,37 @@ export function Rf3Folder() {
                     value={outDir}
                     onChange={(e) => setOutDir(e.target.value)}
                     placeholder="logs/rf3/2024-01-01-12-00-00"
-                    className="font-mono text-xs"
+                    className="font-mono text-xs focus-ring-14e"
                   />
                 </div>
               </div>
-              <Button
-                onClick={handleRun}
-                disabled={!canRun}
-                className="w-full bg-cyan-600 text-white hover:bg-cyan-700"
-                size="lg"
-              >
-                {createAndRun.isPending ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="mr-2 h-4 w-4" />
-                )}
-                {createAndRun.isPending ? 'Starting…' : 'Run RF3 fold'}
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    onClick={handleRun}
+                    disabled={!canRun}
+                    className="w-full bg-cyan-600 text-white hover:bg-cyan-700 focus-ring-14e"
+                    size="lg"
+                    aria-label="Run RF3 fold job"
+                  >
+                    {createAndRun.isPending ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                    ) : (
+                      <Play className="mr-2 h-4 w-4" aria-hidden />
+                    )}
+                    {createAndRun.isPending ? 'Starting…' : 'Run RF3 fold'}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="tooltip-content-14e">
+                  Submits the job to the Foundry runner and navigates to the Jobs view.
+                  <div className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                    Shortcut:
+                    <kbd className="kbd-14e">⌘</kbd>
+                    <span>+</span>
+                    <kbd className="kbd-14e">Enter</kbd>
+                  </div>
+                </TooltipContent>
+              </Tooltip>
             </CardContent>
           </Card>
         </div>
@@ -1016,6 +1145,9 @@ export function Rf3Folder() {
           />
         </div>
       </div>
+
+      {/* Recent RF3 jobs mini-list */}
+      <RecentRf3JobsCard />
     </div>
   );
 }
@@ -1266,6 +1398,78 @@ function PresetsCard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Card>
+  );
+}
+
+function RecentRf3JobsCard() {
+  const jobsQ = useJobs();
+  const setActiveView = useAppStore((s) => s.setActiveView);
+  const allJobs = jobsQ.data ?? [];
+  // Most recent first; keep only rf3 jobs; cap at 3.
+  const recent = [...allJobs]
+    .filter((j) => j.modelType === 'rf3')
+    .sort((a, b) => (b.createdAt > a.createdAt ? 1 : b.createdAt < a.createdAt ? -1 : 0))
+    .slice(0, 3);
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Clock className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+              Recent RF3 jobs
+            </CardTitle>
+            <CardDescription className="mt-0.5 text-[11px]">
+              The 3 most recently created RF3 jobs — click to jump to the Jobs view.
+            </CardDescription>
+          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs focus-ring-14e"
+                onClick={() => setActiveView('jobs')}
+                aria-label="Open Jobs view"
+              >
+                View all
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent className="tooltip-content-14e">
+              Open the Jobs view to see every job (RFD3, RF3, MPNN).
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {recent.length === 0 ? (
+          <div className="rounded-md border border-dashed bg-muted/20 px-3 py-6 text-center">
+            <p className="text-xs text-muted-foreground">No RF3 jobs yet.</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Compose a payload above and hit Run to start your first fold.
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-1">
+            {recent.map((job) => (
+              <li key={job.id}>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('jobs')}
+                  className="recent-job-row-14e focus-ring-14e w-full text-left"
+                  aria-label={`Open Jobs view for ${job.title}`}
+                >
+                  <Clock className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate font-medium">{job.title}</span>
+                  <span className="text-[10px] uppercase text-muted-foreground">{job.status}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
     </Card>
   );
 }

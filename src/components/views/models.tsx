@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useCheckpoints } from '@/components/shared/hooks';
 import { checkpointsApi } from '@/lib/api';
@@ -27,7 +28,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   Select,
   SelectContent,
@@ -164,10 +165,26 @@ export function ModelsView() {
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search checkpoints…"
-                className="h-9 pl-8"
+                className="h-9 pl-8 pr-8 focus-ring-14e"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search checkpoints by name, variant or description"
               />
+              {query && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => setQuery('')}
+                      aria-label="Clear search"
+                      className="focus-ring-14e absolute right-1.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">Clear search</TooltipContent>
+                </Tooltip>
+              )}
             </div>
             <Select value={modelFilter} onValueChange={setModelFilter}>
               <SelectTrigger className="h-9 w-full sm:w-44">
@@ -205,22 +222,35 @@ export function ModelsView() {
               size="sm"
               onClick={() => ckptsQ.refetch()}
               disabled={ckptsQ.isFetching}
+              aria-label="Refresh checkpoint list"
+              className="focus-ring-14e"
             >
-              <RefreshCw className={cn('h-3.5 w-3.5', ckptsQ.isFetching && 'animate-spin')} />
+              <RefreshCw className={cn('h-3.5 w-3.5', ckptsQ.isFetching && 'animate-spin')} aria-hidden />
               <span className="sr-only">Refresh</span>
             </Button>
-            <Button
-              size="sm"
-              onClick={() => installBaseModels.mutate()}
-              disabled={installBaseModels.isPending}
-            >
-              {installBaseModels.isPending ? (
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Download className="mr-1.5 h-3.5 w-3.5" />
-              )}
-              Install base-models
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="sm"
+                  onClick={() => installBaseModels.mutate()}
+                  disabled={installBaseModels.isPending}
+                  className="focus-ring-14e"
+                  aria-label="Install base models (RFD3, RF3, MPNN family)"
+                >
+                  {installBaseModels.isPending ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  )}
+                  Install base-models
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent className="tooltip-content-14e">
+                Installs the recommended default checkpoint for every model family (RFD3, RFD3NA,
+                RF3, ProteinMPNN, LigandMPNN, SolubleMPNN) in one go. Equivalent to
+                <code className="font-mono"> foundry install base-models</code>.
+              </TooltipContent>
+            </Tooltip>
           </div>
         </CardContent>
       </Card>
@@ -255,11 +285,11 @@ export function ModelsView() {
                     {items.filter((c) => c.installed).length}/{items.length} installed
                   </span>
                 </div>
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {items.map((c) => {
                     const isInstalling = installing[c.name];
                     return (
-                      <Card key={c.id} className={cn('flex flex-col', c.installed && 'border-primary/30')}>
+                      <Card key={c.id} className={cn('card-hover-lift flex flex-col', c.installed && 'border-primary/30')}>
                         <CardHeader className="pb-2">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
@@ -272,14 +302,32 @@ export function ModelsView() {
                               </CardDescription>
                             </div>
                             {c.installed ? (
-                              <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-600">
-                                <Check className="h-3 w-3" /> Installed
-                              </Badge>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="inline-flex">
+                                    <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-600">
+                                      <Check className="h-3 w-3" /> Installed
+                                    </Badge>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent className="tooltip-content-14e">
+                                  This checkpoint is on disk and ready to use by RFD3 / RF3 / MPNN runs.
+                                </TooltipContent>
+                              </Tooltip>
                             ) : (
-                              <Badge variant="outline" className="gap-1">
-                                <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-                                Available
-                              </Badge>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="inline-flex">
+                                    <Badge variant="outline" className="gap-1">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                                      Available
+                                    </Badge>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent className="tooltip-content-14e">
+                                  Not yet installed. Click Install below to download.
+                                </TooltipContent>
+                              </Tooltip>
                             )}
                           </div>
                         </CardHeader>
@@ -299,36 +347,69 @@ export function ModelsView() {
                             </a>
                           )}
                         </CardContent>
+                        {/* Installing progress bar — shown above the action row
+                            while the install mutation is in flight. Uses the
+                            .installing-pulse-14e animated stripes. */}
+                        {isInstalling && (
+                          <div className="px-4 pt-1">
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                              <div className="installing-pulse-14e h-full w-2/3 rounded-full" aria-hidden />
+                            </div>
+                            <p className="mt-1 text-[10px] text-muted-foreground">
+                              Downloading…
+                            </p>
+                          </div>
+                        )}
                         <div className="flex items-center justify-end gap-2 border-t bg-muted/30 px-4 py-2">
                           {c.installed ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                              onClick={() => uninstallMutation.mutate(c.id)}
-                              disabled={uninstallMutation.isPending}
-                            >
-                              <Trash2 className="mr-1 h-3 w-3" /> Remove
-                            </Button>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive focus-ring-14e"
+                                  onClick={() => uninstallMutation.mutate(c.id)}
+                                  disabled={uninstallMutation.isPending}
+                                  aria-label={`Remove checkpoint ${c.name} from disk`}
+                                >
+                                  <Trash2 className="mr-1 h-3 w-3" aria-hidden /> Remove
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent className="tooltip-content-14e">
+                                Deletes the checkpoint file from disk. Jobs that reference this checkpoint
+                                will fail until you re-install it. Equivalent to manual file deletion from
+                                the checkpoint directory.
+                              </TooltipContent>
+                            </Tooltip>
                           ) : (
-                            <Button
-                              size="sm"
-                              className="h-7 text-xs"
-                              onClick={() => installMutation.mutate({ name: c.name, modelType: c.modelType })}
-                              disabled={isInstalling}
-                            >
-                              {isInstalling ? (
-                                <>
-                                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                  Installing…
-                                </>
-                              ) : (
-                                <>
-                                  <Download className="mr-1 h-3 w-3" />
-                                  Install
-                                </>
-                              )}
-                            </Button>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  size="sm"
+                                  className="h-7 text-xs focus-ring-14e"
+                                  onClick={() => installMutation.mutate({ name: c.name, modelType: c.modelType })}
+                                  disabled={isInstalling}
+                                  aria-label={`Install checkpoint ${c.name}`}
+                                >
+                                  {isInstalling ? (
+                                    <>
+                                      <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden />
+                                      Installing…
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Download className="mr-1 h-3 w-3" aria-hidden />
+                                      Install
+                                    </>
+                                  )}
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent className="tooltip-content-14e">
+                                Downloads and registers this checkpoint with Foundry. Once finished, jobs of
+                                this model type will pick it up automatically. Equivalent to
+                                <code className="font-mono"> foundry install {c.name}</code>.
+                              </TooltipContent>
+                            </Tooltip>
                           )}
                         </div>
                       </Card>

@@ -5,6 +5,7 @@ import {
   Bell,
   Command as CommandIcon,
   Github,
+  GraduationCap,
   Search,
   Sparkles,
   Terminal,
@@ -35,11 +36,14 @@ const VIEW_TITLES: Record<AppView, { title: string; subtitle: string }> = {
   docs: { title: 'Docs & Examples', subtitle: 'CLI reference, tutorials & example inputs' },
   settings: { title: 'Settings', subtitle: 'Environment variables & checkpoint paths' },
   pipeline: { title: 'Pipeline Builder', subtitle: 'Chain multiple protein-design jobs into a multi-stage pipeline' },
+  analytics: { title: 'Analytics', subtitle: 'Trends, distributions and insights across all jobs' },
+  lineage: { title: 'Job Lineage', subtitle: 'Visualize dependencies between jobs' },
 };
 
 export function Header() {
   const activeView = useAppStore((s) => s.activeView);
   const setCommandOpen = useAppStore((s) => s.setCommandOpen);
+  const startTour = useAppStore((s) => s.startTour);
   const info = VIEW_TITLES[activeView];
   const [time, setTime] = React.useState<string>('');
 
@@ -78,6 +82,17 @@ export function Header() {
             </kbd>
           </button>
           <NotificationsButton />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => startTour()}
+            aria-label="Take the onboarding tour"
+            title="Take the onboarding tour"
+          >
+            <GraduationCap className="h-3.5 w-3.5 text-primary" />
+            <span className="hidden xl:inline">Take tour</span>
+          </Button>
           <a
             href="https://github.com/RosettaCommons/foundry"
             target="_blank"

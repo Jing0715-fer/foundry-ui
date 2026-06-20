@@ -14,7 +14,9 @@ export type AppView =
   | 'timeline'
   | 'docs'
   | 'settings'
-  | 'pipeline';
+  | 'pipeline'
+  | 'analytics'
+  | 'lineage';
 
 interface AppState {
   // Navigation
@@ -52,6 +54,16 @@ interface AppState {
   // Notifications popover (controlled from Header)
   notifOpen: boolean;
   setNotifOpen: (open: boolean) => void;
+
+  // Onboarding tour
+  tourActive: boolean;
+  tourStep: number;
+  setTourActive: (active: boolean) => void;
+  setTourStep: (step: number) => void;
+  nextTourStep: () => void;
+  prevTourStep: () => void;
+  startTour: () => void;
+  endTour: () => void;
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -82,4 +94,31 @@ export const useAppStore = create<AppState>((set) => ({
 
   notifOpen: false,
   setNotifOpen: (open) => set({ notifOpen: open }),
+
+  // Onboarding tour — see src/lib/tour-steps.ts and
+  // src/components/onboarding-tour.tsx for the UI. localStorage key
+  // 'foundry:tour:completed' is set to 'true' once the user finishes or skips
+  // so the auto-start in page.tsx only fires on the very first visit.
+  tourActive: false,
+  tourStep: 0,
+  setTourActive: (active) => set({ tourActive: active }),
+  setTourStep: (step) => set({ tourStep: step }),
+  nextTourStep: () =>
+    set((s) => {
+      // Cap at last step — clamped in UI as well, but guard here too.
+      const next = Math.min(s.tourStep + 1, Number.MAX_SAFE_INTEGER);
+      return { tourStep: next };
+    }),
+  prevTourStep: () => set((s) => ({ tourStep: Math.max(0, s.tourStep - 1) })),
+  startTour: () => set({ tourActive: true, tourStep: 0 }),
+  endTour: () => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('foundry:tour:completed', 'true');
+      } catch {
+        // localStorage may be unavailable (private mode / SSR) — fail silently.
+      }
+    }
+    set({ tourActive: false, tourStep: 0 });
+  },
 }));

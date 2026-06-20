@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { useAppStore } from '@/lib/store';
+import { useAppStore, type AppView } from '@/lib/store';
+import { loadPreferences, type LandingView } from '@/lib/preferences';
 import { Sidebar, MobileTopBar } from '@/components/layout/sidebar';
 import { Header } from '@/components/layout/header';
 import { OverviewView } from '@/components/views/overview';
@@ -15,12 +16,68 @@ import { TimelineView } from '@/components/views/timeline';
 import { DocsView } from '@/components/views/docs';
 import { SettingsView } from '@/components/views/settings';
 import { PipelineBuilderView } from '@/components/views/pipeline-builder';
+import { AnalyticsView } from '@/components/views/analytics';
+import { LineageView } from '@/components/views/lineage';
 import { CommandPalette } from '@/components/command-palette';
 import { ShortcutsOverlay } from '@/components/shortcuts-overlay';
+import { OnboardingTour } from '@/components/onboarding-tour';
 import { PageSkeleton } from '@/components/skeletons';
 
 export default function Home() {
   const activeView = useAppStore((s) => s.activeView);
+  const setActiveView = useAppStore((s) => s.setActiveView);
+
+  // On first mount only (tracked via ref so re-renders don't re-fire), apply
+  // the user's preferred landing view. Filters out values like 'analytics'
+  // or 'lineage' that aren't yet wired into the AppView union — falls back
+  // to 'overview' (the store default) silently in that case.
+  const landingApplied = React.useRef(false);
+  React.useEffect(() => {
+    if (landingApplied.current) return;
+    landingApplied.current = true;
+    const prefs = loadPreferences();
+    const VALID_VIEWS: ReadonlySet<AppView> = new Set<AppView>([
+      'overview',
+      'models',
+      'rfd3',
+      'rf3',
+      'mpnn',
+      'jobs',
+      'compare',
+      'timeline',
+      'docs',
+      'settings',
+      'pipeline',
+      'analytics',
+      'lineage',
+    ]);
+    const target = prefs.landingView as AppView | LandingView;
+    if (VALID_VIEWS.has(target as AppView) && target !== 'overview') {
+      setActiveView(target as AppView);
+    }
+  }, [setActiveView]);
+
+  // Auto-start the onboarding tour on the very first visit (only if the user
+  // hasn't already completed/skipped it). The 1500 ms delay lets the initial
+  // view paint first so the tour's first spotlight has a target.
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let completed: string | null = null;
+    try {
+      completed = window.localStorage.getItem('foundry:tour:completed');
+    } catch {
+      // localStorage may be unavailable — treat as "not completed".
+    }
+    if (completed === 'true') return;
+
+    const id = window.setTimeout(() => {
+      // Bail if the user has already started the tour manually in the meantime.
+      if (useAppStore.getState().tourActive) return;
+      useAppStore.getState().startTour();
+    }, 1500);
+
+    return () => window.clearTimeout(id);
+  }, []);
 
   return (
     <div className="flex min-h-screen flex-col bg-background bg-helix">
@@ -47,6 +104,8 @@ export default function Home() {
                 {activeView === 'docs' && <DocsView />}
                 {activeView === 'settings' && <SettingsView />}
                 {activeView === 'pipeline' && <PipelineBuilderView />}
+                {activeView === 'analytics' && <AnalyticsView />}
+                {activeView === 'lineage' && <LineageView />}
               </div>
             </React.Suspense>
           </main>
@@ -55,6 +114,7 @@ export default function Home() {
       </div>
       <CommandPalette />
       <ShortcutsOverlay />
+      <OnboardingTour />
     </div>
   );
 }

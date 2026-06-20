@@ -71,7 +71,10 @@ export function OverviewView() {
   return (
     <div className="space-y-6 animate-fade-in-up">
       {/* Hero */}
-      <Card className="relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg">
+      <Card
+        data-tour="overview-hero"
+        className="relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
+      >
         {/* Animated mesh-gradient overlay (subtle drifting blobs) */}
         <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-50" aria-hidden />
         <div className="relative bg-grid">
@@ -244,7 +247,10 @@ export function OverviewView() {
             </Button>
           }
         />
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 stagger-children">
+        <div
+          data-tour="models-grid"
+          className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 stagger-children"
+        >
           {MODELS.map((m) => {
             const ckpt = ckpts.find((c) => c.modelType === m.type);
             const isInstalled = ckpts.some((c) => c.modelType === m.type && c.installed);

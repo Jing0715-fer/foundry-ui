@@ -290,6 +290,22 @@ export function Rfd3Designer() {
     });
   }
 
+  // ⌘+Enter / Ctrl+Enter triggers the Run button from anywhere in the designer.
+  const handleRunRef = React.useRef(handleRun);
+  React.useEffect(() => {
+    handleRunRef.current = handleRun;
+  });
+  React.useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleRunRef.current();
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const overridesList = parseOverrides(overrides);
   const cliPreview =
     `rfd3 design out_dir=${outDir || '<out_dir>'} inputs=rfd3_input.json` +
@@ -323,14 +339,17 @@ export function Rfd3Designer() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-7 text-xs"
+                  className="h-7 text-xs focus-ring-14e"
                   onClick={resetToExample}
                   disabled={!activeExample}
+                  aria-label="Reset input payload to the active example"
                 >
                   <RotateCcw className="mr-1 h-3 w-3" /> Reset
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Revert input payload to the active example</TooltipContent>
+              <TooltipContent className="tooltip-content-14e">
+                Revert the input payload to the active example spec.
+              </TooltipContent>
             </Tooltip>
           </div>
           <Tabs value={modelType} onValueChange={handleModelChange}>
@@ -360,6 +379,22 @@ export function Rfd3Designer() {
             <SectionTitle
               title="Example gallery"
               subtitle="Load a starter input spec — then tweak contigs, inpaint residues, and overrides."
+              right={
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Example gallery help"
+                      className="section-title-info-14e focus-ring-14e rounded-sm"
+                    >
+                      <Info className="h-3.5 w-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Click any chip to load its starter payload. Active example is highlighted with a primary border.
+                  </TooltipContent>
+                </Tooltip>
+              }
             />
             <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
               {RFD3_EXAMPLES.map((ex) => {
@@ -370,11 +405,12 @@ export function Rfd3Designer() {
                     type="button"
                     onClick={() => loadExample(ex.id)}
                     aria-pressed={active}
+                    aria-label={`Load example ${ex.name}`}
                     className={cn(
-                      'group relative w-72 shrink-0 rounded-lg border bg-card p-3 text-left transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'example-chip-14e focus-ring-14e group relative w-72 shrink-0 rounded-lg border bg-card p-3 text-left',
                       active
                         ? 'border-primary ring-1 ring-primary/40 shadow-sm'
-                        : 'border-border hover:border-primary/40',
+                        : 'border-border',
                     )}
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -404,7 +440,21 @@ export function Rfd3Designer() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2 text-sm">
-                    <FileJson className="h-4 w-4 text-primary" />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Input spec help"
+                          className="section-title-info-14e focus-ring-14e rounded-sm"
+                        >
+                          <FileJson className="h-4 w-4 text-primary" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="tooltip-content-14e">
+                        The JSON payload passed to <code className="font-mono">rfd3 design inputs=…</code>.
+                        Validate it before running to catch schema errors early.
+                      </TooltipContent>
+                    </Tooltip>
                     Input spec
                     {activeExample && (
                       <span className="truncate text-xs font-normal text-muted-foreground">
@@ -439,19 +489,28 @@ export function Rfd3Designer() {
                 </div>
               )}
               <div className="flex items-center justify-end gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleValidate}
-                  disabled={isValidating}
-                >
-                  {isValidating ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Check className="mr-1.5 h-3.5 w-3.5" />
-                  )}
-                  Validate
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleValidate}
+                      disabled={isValidating}
+                      className="focus-ring-14e"
+                      aria-label="Validate input payload"
+                    >
+                      {isValidating ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                      ) : (
+                        <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                      )}
+                      {isValidating ? 'Validating…' : 'Validate'}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Parse the JSON payload to catch schema errors before submitting.
+                  </TooltipContent>
+                </Tooltip>
               </div>
             </CardContent>
           </Card>
@@ -460,7 +519,22 @@ export function Rfd3Designer() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
-                <Settings2 className="h-4 w-4 text-primary" />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Hydra CLI overrides help"
+                      className="section-title-info-14e focus-ring-14e rounded-sm"
+                    >
+                      <Settings2 className="h-4 w-4 text-primary" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Hydra-style <code className="font-mono">key=value</code> overrides appended to the
+                    <code className="font-mono"> rfd3 design</code> CLI call. Click chips to toggle common
+                    overrides or free-edit the textarea below.
+                  </TooltipContent>
+                </Tooltip>
                 Hydra CLI overrides
               </CardTitle>
               <CardDescription className="mt-0.5 text-[11px]">
@@ -479,18 +553,19 @@ export function Rfd3Designer() {
                           type="button"
                           onClick={() => setOverrides((t) => toggleOverride(t, chip))}
                           aria-pressed={active}
+                          aria-label={`Toggle override ${chip.label}`}
                           className={cn(
-                            'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            'example-chip-14e focus-ring-14e inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium',
                             active
                               ? 'border-primary bg-primary/10 text-primary'
-                              : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                              : 'border-border bg-background text-muted-foreground',
                           )}
                         >
                           {active && <Check className="h-3 w-3" />}
                           <span className="font-mono">{chip.label}</span>
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent className="max-w-xs">{chip.description}</TooltipContent>
+                      <TooltipContent className="tooltip-content-14e max-w-xs">{chip.description}</TooltipContent>
                     </Tooltip>
                   );
                 })}
@@ -527,7 +602,26 @@ export function Rfd3Designer() {
           <Card className="border-primary/30">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
-                <Play className="h-4 w-4 text-primary" />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Launch job help"
+                      className="section-title-info-14e focus-ring-14e rounded-sm"
+                    >
+                      <Play className="h-4 w-4 text-primary" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Submits the job to the Foundry runner and navigates to the Jobs view.
+                    <div className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                      Shortcut:
+                      <kbd className="kbd-14e">⌘</kbd>
+                      <span>+</span>
+                      <kbd className="kbd-14e">Enter</kbd>
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
                 Launch job
               </CardTitle>
               <CardDescription className="mt-0.5 text-[11px]">
@@ -545,6 +639,7 @@ export function Rfd3Designer() {
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="RFD3 — Protein binder design"
+                    className="focus-ring-14e"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -555,8 +650,9 @@ export function Rfd3Designer() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-6 px-2 text-[11px]"
+                      className="h-6 px-2 text-[11px] focus-ring-14e"
                       onClick={useDefaultOut}
+                      aria-label="Reset output directory to default"
                     >
                       Use default
                     </Button>
@@ -566,25 +662,39 @@ export function Rfd3Designer() {
                     value={outDir}
                     onChange={(e) => setOutDir(e.target.value)}
                     placeholder="logs/rfd3/2024-01-01-12-00-00"
-                    className="font-mono text-xs"
+                    className="font-mono text-xs focus-ring-14e"
                   />
                 </div>
               </div>
-              <Button
-                onClick={handleRun}
-                disabled={!canRun}
-                className="w-full"
-                size="lg"
-              >
-                {createAndRun.isPending ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="mr-2 h-4 w-4" />
-                )}
-                {createAndRun.isPending
-                  ? 'Starting…'
-                  : `Run ${modelType === 'rfd3' ? 'RFD3' : 'RFD3NA'} design`}
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    onClick={handleRun}
+                    disabled={!canRun}
+                    className="w-full focus-ring-14e"
+                    size="lg"
+                    aria-label="Run RFD3 design job"
+                  >
+                    {createAndRun.isPending ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                    ) : (
+                      <Play className="mr-2 h-4 w-4" aria-hidden />
+                    )}
+                    {createAndRun.isPending
+                      ? 'Starting…'
+                      : `Run ${modelType === 'rfd3' ? 'RFD3' : 'RFD3NA'} design`}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="tooltip-content-14e">
+                  Submits the job to the Foundry runner and navigates to the Jobs view.
+                  <div className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                    Shortcut:
+                    <kbd className="kbd-14e">⌘</kbd>
+                    <span>+</span>
+                    <kbd className="kbd-14e">Enter</kbd>
+                  </div>
+                </TooltipContent>
+              </Tooltip>
             </CardContent>
           </Card>
         </div>

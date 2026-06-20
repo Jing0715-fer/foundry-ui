@@ -26,7 +26,7 @@ import {
 import { cn } from '@/lib/utils';
 import { MPNN_WEIGHT_VARIANTS, getModel } from '@/lib/foundry-data';
 import { presetsApi } from '@/lib/api';
-import { useCheckpoints, useCreateAndRunJob } from '@/components/shared/hooks';
+import { useCheckpoints, useCreateAndRunJob, useJobs } from '@/components/shared/hooks';
 import { useAppStore } from '@/lib/store';
 import type { ModelType, MpnnWeightVariant, Preset } from '@/lib/types';
 import { JsonEditor } from '@/components/json-editor';
@@ -57,6 +57,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Clock } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
 // Static data
@@ -493,6 +494,22 @@ export function MpnnDesigner() {
     });
   }
 
+  // ⌘+Enter / Ctrl+Enter triggers the Run button from anywhere in the designer.
+  const handleRunRef = React.useRef(handleRun);
+  React.useEffect(() => {
+    handleRunRef.current = handleRun;
+  });
+  React.useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleRunRef.current();
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // Live CLI preview
   const structured = structuredOverrides(params, activeModel);
   const extra = parseOverrides(overrides).filter(
@@ -588,7 +605,23 @@ export function MpnnDesigner() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2 text-sm">
-                    <Layers className={cn('h-4 w-4', accent.text)} />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Weight variant help"
+                          className="section-title-info-14e focus-ring-14e rounded-sm"
+                        >
+                          <Layers className={cn('h-4 w-4', accent.text)} />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="tooltip-content-14e">
+                        Four σ / neighbor-count weight variants ship with each MPNN model.
+                        σ controls backbone noise during training — lower σ fits crystal-structure
+                        backbones better; higher σ fits predicted backbones. Recommended is the default
+                        for everyday use.
+                      </TooltipContent>
+                    </Tooltip>
                     Weight variant
                   </CardTitle>
                   <CardDescription className="mt-0.5 text-[11px]">
@@ -618,10 +651,10 @@ export function MpnnDesigner() {
                       key={v.id}
                       htmlFor={`mpnn-variant-${v.id}`}
                       className={cn(
-                        'relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3 transition-all focus-within:outline-none focus-within:ring-2 focus-within:ring-ring',
+                        'example-chip-14e focus-ring-14e relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3',
                         active
                           ? cn(accent.border, accent.bg, 'ring-1', accent.ring)
-                          : 'border-border bg-card hover:border-primary/40',
+                          : 'border-border bg-card',
                       )}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -679,7 +712,21 @@ export function MpnnDesigner() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2 text-sm">
-                    <FileJson className={cn('h-4 w-4', accent.text)} />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Backbone input help"
+                          className="section-title-info-14e focus-ring-14e rounded-sm"
+                        >
+                          <FileJson className={cn('h-4 w-4', accent.text)} />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="tooltip-content-14e">
+                        The backbone PDB path plus MPNN sampling parameters. Toggle Raw JSON to edit
+                        the full payload directly (e.g. for batch inputs).
+                      </TooltipContent>
+                    </Tooltip>
                     Backbone input
                   </CardTitle>
                   <CardDescription className="mt-0.5 text-[11px]">
@@ -752,7 +799,7 @@ export function MpnnDesigner() {
                         setParams((p) => ({ ...p, input_pdb: e.target.value }))
                       }
                       placeholder="/path/to/backbone.pdb"
-                      className="font-mono text-xs"
+                      className="font-mono text-xs focus-ring-14e"
                       aria-label="Backbone PDB path"
                     />
                   </div>
@@ -779,7 +826,7 @@ export function MpnnDesigner() {
                           const n = Math.max(1, Math.min(32, Number(e.target.value) || 1));
                           setParams((p) => ({ ...p, num_seqs: n }));
                         }}
-                        className="font-mono text-xs"
+                        className="font-mono text-xs focus-ring-14e"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -849,7 +896,7 @@ export function MpnnDesigner() {
                           setParams((p) => ({ ...p, designed_residues: e.target.value }))
                         }
                         placeholder="A1,A2,A3"
-                        className="font-mono text-xs"
+                        className="font-mono text-xs focus-ring-14e"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -868,7 +915,7 @@ export function MpnnDesigner() {
                           setParams((p) => ({ ...p, fixed_residues: e.target.value }))
                         }
                         placeholder="A1-10"
-                        className="font-mono text-xs"
+                        className="font-mono text-xs focus-ring-14e"
                       />
                     </div>
                   </div>
@@ -887,7 +934,7 @@ export function MpnnDesigner() {
                       value={params.omit_AAs}
                       onChange={(e) => setParams((p) => ({ ...p, omit_AAs: e.target.value }))}
                       placeholder="C,W"
-                      className="font-mono text-xs"
+                      className="font-mono text-xs focus-ring-14e"
                     />
                   </div>
                 </div>
@@ -995,7 +1042,7 @@ export function MpnnDesigner() {
                         const n = Math.max(1, Number(e.target.value) || 1);
                         setParams((p) => ({ ...p, ligand_context: n }));
                       }}
-                      className="font-mono text-xs"
+                      className="font-mono text-xs focus-ring-14e"
                     />
                   </div>
                 </div>
@@ -1007,7 +1054,22 @@ export function MpnnDesigner() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
-                <Settings2 className={cn('h-4 w-4', accent.text)} />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Hydra CLI overrides help"
+                      className="section-title-info-14e focus-ring-14e rounded-sm"
+                    >
+                      <Settings2 className={cn('h-4 w-4', accent.text)} />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Hydra-style <code className="font-mono">key=value</code> overrides appended to the
+                    <code className="font-mono"> {cliCommand}</code> CLI call. Keys managed by the
+                    structured form above are filtered out automatically.
+                  </TooltipContent>
+                </Tooltip>
                 Hydra CLI overrides
               </CardTitle>
               <CardDescription className="mt-0.5 text-[11px]">
@@ -1027,18 +1089,19 @@ export function MpnnDesigner() {
                           type="button"
                           onClick={() => setOverrides((t) => toggleOverride(t, chip))}
                           aria-pressed={active}
+                          aria-label={`Toggle override ${chip.label}`}
                           className={cn(
-                            'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            'example-chip-14e focus-ring-14e inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium',
                             active
                               ? cn(accent.border, accent.bg, accent.text)
-                              : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                              : 'border-border bg-background text-muted-foreground',
                           )}
                         >
                           {active && <Check className="h-3 w-3" />}
                           <span className="font-mono">{chip.label}</span>
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent className="max-w-xs">{chip.description}</TooltipContent>
+                      <TooltipContent className="tooltip-content-14e max-w-xs">{chip.description}</TooltipContent>
                     </Tooltip>
                   );
                 })}
@@ -1075,7 +1138,26 @@ export function MpnnDesigner() {
           <Card className={cn('border', accent.border)}>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
-                <Play className={cn('h-4 w-4', accent.text)} />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Launch job help"
+                      className="section-title-info-14e focus-ring-14e rounded-sm"
+                    >
+                      <Play className={cn('h-4 w-4', accent.text)} />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Submits the job to the Foundry runner and navigates to the Jobs view.
+                    <div className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                      Shortcut:
+                      <kbd className="kbd-14e">⌘</kbd>
+                      <span>+</span>
+                      <kbd className="kbd-14e">Enter</kbd>
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
                 Launch job
               </CardTitle>
               <CardDescription className="mt-0.5 text-[11px]">
@@ -1094,6 +1176,7 @@ export function MpnnDesigner() {
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="MPNN — ProteinMPNN 2024-01-01-12-00-00"
+                    className="focus-ring-14e"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -1104,8 +1187,9 @@ export function MpnnDesigner() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-6 px-2 text-[11px]"
+                      className="h-6 px-2 text-[11px] focus-ring-14e"
                       onClick={useDefaultOut}
+                      aria-label="Reset output directory to default"
                     >
                       Use default
                     </Button>
@@ -1115,25 +1199,39 @@ export function MpnnDesigner() {
                     value={outDir}
                     onChange={(e) => setOutDir(e.target.value)}
                     placeholder={`logs/${activeModel}/2024-01-01-12-00-00`}
-                    className="font-mono text-xs"
+                    className="font-mono text-xs focus-ring-14e"
                   />
                 </div>
               </div>
-              <Button
-                onClick={handleRun}
-                disabled={!canRun}
-                className={cn('w-full text-white', accent.bgSolid, accent.bgSolidHover)}
-                size="lg"
-              >
-                {createAndRun.isPending ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="mr-2 h-4 w-4" />
-                )}
-                {createAndRun.isPending
-                  ? 'Starting…'
-                  : `Run ${model?.shortName ?? 'MPNN'} inverse fold`}
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    onClick={handleRun}
+                    disabled={!canRun}
+                    className={cn('w-full text-white focus-ring-14e', accent.bgSolid, accent.bgSolidHover)}
+                    size="lg"
+                    aria-label="Run MPNN inverse fold job"
+                  >
+                    {createAndRun.isPending ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                    ) : (
+                      <Play className="mr-2 h-4 w-4" aria-hidden />
+                    )}
+                    {createAndRun.isPending
+                      ? 'Starting…'
+                      : `Run ${model?.shortName ?? 'MPNN'} inverse fold`}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="tooltip-content-14e">
+                  Submits the job to the Foundry runner and navigates to the Jobs view.
+                  <div className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                    Shortcut:
+                    <kbd className="kbd-14e">⌘</kbd>
+                    <span>+</span>
+                    <kbd className="kbd-14e">Enter</kbd>
+                  </div>
+                </TooltipContent>
+              </Tooltip>
             </CardContent>
           </Card>
         </div>
@@ -1165,6 +1263,9 @@ export function MpnnDesigner() {
           />
         </div>
       </div>
+
+      {/* Recent MPNN jobs mini-list */}
+      <RecentMpnnJobsCard accentText={accent.text} />
     </div>
   );
 }
@@ -1498,6 +1599,79 @@ function PresetsCard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Card>
+  );
+}
+
+function RecentMpnnJobsCard({ accentText }: { accentText: string }) {
+  const jobsQ = useJobs();
+  const setActiveView = useAppStore((s) => s.setActiveView);
+  const allJobs = jobsQ.data ?? [];
+  // Most recent first; keep only the 3 MPNN-family model types; cap at 3.
+  const mpnnTypes: ModelType[] = ['protein_mpnn', 'ligand_mpnn', 'soluble_mpnn'];
+  const recent = [...allJobs]
+    .filter((j) => mpnnTypes.includes(j.modelType))
+    .sort((a, b) => (b.createdAt > a.createdAt ? 1 : b.createdAt < a.createdAt ? -1 : 0))
+    .slice(0, 3);
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Clock className={cn('h-4 w-4', accentText)} />
+              Recent MPNN jobs
+            </CardTitle>
+            <CardDescription className="mt-0.5 text-[11px]">
+              The 3 most recently created ProteinMPNN / LigandMPNN / SolubleMPNN jobs — click to jump to the Jobs view.
+            </CardDescription>
+          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs focus-ring-14e"
+                onClick={() => setActiveView('jobs')}
+                aria-label="Open Jobs view"
+              >
+                View all
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent className="tooltip-content-14e">
+              Open the Jobs view to see every job (RFD3, RF3, MPNN).
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {recent.length === 0 ? (
+          <div className="rounded-md border border-dashed bg-muted/20 px-3 py-6 text-center">
+            <p className="text-xs text-muted-foreground">No MPNN jobs yet.</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Compose a backbone input above and hit Run to start your first inverse fold.
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-1">
+            {recent.map((job) => (
+              <li key={job.id}>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('jobs')}
+                  className="recent-job-row-14e focus-ring-14e w-full text-left"
+                  aria-label={`Open Jobs view for ${job.title}`}
+                >
+                  <Clock className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate font-medium">{job.title}</span>
+                  <span className="text-[10px] uppercase text-muted-foreground">{job.status}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
     </Card>
   );
 }

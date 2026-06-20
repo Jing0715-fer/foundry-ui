@@ -505,3 +505,244 @@
     transform: none !important;
   }
 }
+
+/* ============================================================
+   Task 14-d — User Preferences: density, animations, font-size
+   (appended; do not modify above)
+   ============================================================ */
+
+/* Base font-size variable — overridden by applyPreferencesToDOM */
+:root {
+  --font-size-base: 16px;
+}
+body {
+  font-size: var(--font-size-base);
+}
+
+/* Compact density: shrink card paddings, gaps, and body text size.
+   Targets shadcn Card subcomponents via their data-slot attributes so
+   every existing Card across the app picks up the tighter spacing
+   automatically without per-view edits. */
+body.density-compact [data-slot="card"] {
+  gap: 0.75rem; /* gap-3 (was gap-6) */
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+body.density-compact [data-slot="card-header"] {
+  padding-left: 0.875rem;
+  padding-right: 0.875rem;
+  gap: 0.25rem;
+  padding-bottom: 0.5rem;
+}
+body.density-compact [data-slot="card-header"].border-b {
+  padding-bottom: 0.5rem;
+}
+body.density-compact [data-slot="card-content"] {
+  padding-left: 0.875rem;
+  padding-right: 0.875rem;
+}
+body.density-compact [data-slot="card-footer"] {
+  padding-left: 0.875rem;
+  padding-right: 0.875rem;
+  padding-top: 0.5rem;
+}
+/* Tighten common grid gaps in compact mode */
+body.density-compact .grid {
+  gap: 0.5rem;
+}
+body.density-compact .space-y-6 > * + * {
+  margin-top: 0.75rem;
+}
+body.density-compact .space-y-4 > * + * {
+  margin-top: 0.5rem;
+}
+body.density-compact .space-y-3 > * + * {
+  margin-top: 0.375rem;
+}
+/* Body text shrinks slightly in compact mode */
+body.density-compact {
+  font-size: 0.875rem; /* 14px */
+}
+body.density-compact p,
+body.density-compact li,
+body.density-compact span,
+body.density-compact label {
+  line-height: 1.4;
+}
+body.density-compact .text-sm {
+  font-size: 0.8125rem; /* 13px */
+}
+
+/* Animations disabled: when the user turns off animations, kill all
+   animation/transition globally. Important so user choice wins over
+   component-level declarations. */
+body.animations-disabled *,
+body.animations-disabled *::before,
+body.animations-disabled *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* OS prefers-reduced-motion reflection (controlled by reduceMotion flag) */
+body.reduce-motion *,
+body.reduce-motion *::before,
+body.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Tooltips disabled: hide radix tooltip triggers' floating layer.
+   The Tooltip component renders into a portal so we can't easily gate it
+   from CSS alone — components that read showTooltips should skip rendering
+   the Tooltip wrapper. We leave this hook in place in case any inline
+   title attributes are used. */
+body.tooltips-disabled [data-radix-tooltip] {
+  display: none !important;
+}
+
+/* ============================================================
+   Task 14-e — Compare fuzzy matching + designer polish (appended)
+   Unique class names to avoid collisions with other agents.
+   ============================================================ */
+
+/* Consistent tooltip-content wrapper — applies a max width, balanced text,
+   and a subtle border tint so tooltips look uniform across views. */
+.tooltip-content-14e {
+  max-width: 18rem;
+  text-align: left;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+/* Focus-ring utility — apply via className="focus-ring-14e" on any focusable
+   element. Uses outline (not box-shadow) so it doesn't get clipped by
+   overflow-hidden ancestors. */
+.focus-ring-14e:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--ring) 60%, transparent);
+  outline-offset: 2px;
+  border-radius: calc(var(--radius) - 2px);
+}
+
+/* Example-chip / example-card hover — subtle scale-105 lift + primary border.
+   Pairs with .card-hover-lift for full card effect. */
+.example-chip-14e {
+  transition: transform 0.15s ease, border-color 0.15s ease,
+    box-shadow 0.15s ease, background-color 0.15s ease;
+  cursor: pointer;
+  will-change: transform;
+}
+.example-chip-14e:hover {
+  transform: scale(1.05);
+  border-color: color-mix(in oklch, var(--primary) 55%, var(--border));
+  box-shadow: 0 6px 18px -8px color-mix(in oklch, var(--primary) 40%, transparent);
+}
+.example-chip-14e:active {
+  transform: scale(0.99);
+}
+
+/* Installing-pulse — animated striped progress bar (45deg stripes sliding
+   to the right). Use as the inner fill of a Progress component. */
+@keyframes installing-pulse-14e-stripes {
+  from { background-position: 0 0; }
+  to   { background-position: 28px 0; }
+}
+.installing-pulse-14e {
+  background-image: linear-gradient(
+    45deg,
+    color-mix(in oklch, var(--primary) 85%, transparent) 25%,
+    transparent 25%,
+    transparent 50%,
+    color-mix(in oklch, var(--primary) 85%, transparent) 50%,
+    color-mix(in oklch, var(--primary) 85%, transparent) 75%,
+    transparent 75%,
+    transparent
+  );
+  background-size: 28px 28px;
+  background-color: color-mix(in oklch, var(--primary) 60%, transparent);
+  animation: installing-pulse-14e-stripes 0.9s linear infinite;
+}
+
+/* Kbd hint — small bordered chip used for keyboard shortcut hints inside
+   tooltips / button captions. */
+.kbd-14e {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.1rem;
+  padding: 0 0.3rem;
+  border: 1px solid color-mix(in oklch, var(--border) 80%, transparent);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--muted) 60%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  line-height: 1;
+  color: var(--foreground);
+  user-select: none;
+}
+
+/* Section title with tooltip icon — keeps the icon vertically aligned with
+   the heading text and gives it a hover affordance. */
+.section-title-info-14e {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  cursor: help;
+  color: var(--muted-foreground);
+  transition: color 0.15s ease;
+}
+.section-title-info-14e:hover {
+  color: var(--primary);
+}
+
+/* Recent-jobs mini-list item — compact clickable row. */
+.recent-job-row-14e {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: calc(var(--radius) - 4px);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  font-size: 0.75rem;
+}
+.recent-job-row-14e:hover {
+  background: color-mix(in oklch, var(--accent) 60%, transparent);
+  border-color: color-mix(in oklch, var(--primary) 30%, transparent);
+}
+
+/* Compare fuzzy-match group header — slight emphasis so canonical labels
+   stand out from the per-job variant labels shown in tooltips. */
+.compare-canonical-label-14e {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.compare-variant-chip-14e {
+  display: inline-block;
+  margin-left: 0.25rem;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  background: color-mix(in oklch, var(--muted) 70%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.6rem;
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+
+/* prefers-reduced-motion — disable Task 14-e hover scales + animations */
+@media (prefers-reduced-motion: reduce) {
+  .example-chip-14e,
+  .example-chip-14e:hover,
+  .example-chip-14e:active,
+  .installing-pulse-14e,
+  .recent-job-row-14e {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
