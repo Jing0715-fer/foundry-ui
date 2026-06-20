@@ -12,6 +12,8 @@ import { MpnnDesigner } from '@/components/views/mpnn-designer';
 import { JobsView } from '@/components/views/jobs';
 import { DocsView } from '@/components/views/docs';
 import { SettingsView } from '@/components/views/settings';
+import { CommandPalette } from '@/components/command-palette';
+import { ShortcutsOverlay } from '@/components/shortcuts-overlay';
 
 export default function Home() {
   const activeView = useAppStore((s) => s.activeView);
@@ -44,6 +46,8 @@ export default function Home() {
           <Footer />
         </div>
       </div>
+      <CommandPalette />
+      <ShortcutsOverlay />
     </div>
   );
 }

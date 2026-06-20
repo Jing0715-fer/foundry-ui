@@ -1,0 +1,176 @@
+'use client';
+
+import * as React from 'react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { useAppStore } from '@/lib/store';
+
+const SHORTCUTS: { keys: string[]; label: string; group: string }[] = [
+  { keys: ['⌘', 'K'], label: 'Open command palette', group: 'Global' },
+  { keys: ['?'], label: 'Show this cheat sheet', group: 'Global' },
+  { keys: ['Esc'], label: 'Close dialog / overlay', group: 'Global' },
+
+  { keys: ['G', 'O'], label: 'Go to Overview', group: 'Navigation' },
+  { keys: ['G', 'J'], label: 'Go to Jobs', group: 'Navigation' },
+  { keys: ['G', 'R'], label: 'Go to RFD3 Designer', group: 'Navigation' },
+  { keys: ['G', 'F'], label: 'Go to RF3 Folder', group: 'Navigation' },
+  { keys: ['G', 'M'], label: 'Go to MPNN Designer', group: 'Navigation' },
+  { keys: ['G', 'C'], label: 'Go to Checkpoints', group: 'Navigation' },
+  { keys: ['G', 'D'], label: 'Go to Docs', group: 'Navigation' },
+  { keys: ['G', 'S'], label: 'Go to Settings', group: 'Navigation' },
+
+  { keys: ['?'], label: 'Toggle shortcuts (this overlay)', group: 'Help' },
+];
+
+export function ShortcutsOverlay() {
+  const open = useAppStore((s) => s.shortcutsOpen);
+  const setOpen = useAppStore((s) => s.setShortcutsOpen);
+  const setActiveView = useAppStore((s) => s.setActiveView);
+
+  // g+key navigation
+  React.useEffect(() => {
+    if (!open) return;
+    let pendingG = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const handler = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        !!target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable ||
+          target.getAttribute('role') === 'textbox');
+      if (isTyping) return;
+      if (e.key === 'g' && !pendingG) {
+        pendingG = true;
+        timer = setTimeout(() => {
+          pendingG = false;
+        }, 800);
+        return;
+      }
+      if (pendingG) {
+        pendingG = false;
+        if (timer) clearTimeout(timer);
+        const map: Record<string, Parameters<typeof setActiveView>[0]> = {
+          o: 'overview',
+          j: 'jobs',
+          r: 'rfd3',
+          f: 'rf3',
+          m: 'mpnn',
+          c: 'models',
+          d: 'docs',
+          s: 'settings',
+        };
+        const view = map[e.key.toLowerCase()];
+        if (view) {
+          e.preventDefault();
+          setActiveView(view);
+          setOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [open, setActiveView, setOpen]);
+
+  // Also register the g-prefix navigation globally when overlay is closed
+  React.useEffect(() => {
+    let pendingG = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const handler = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        !!target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable ||
+          target.getAttribute('role') === 'textbox');
+      if (isTyping) return;
+      if (useAppStore.getState().commandOpen || useAppStore.getState().shortcutsOpen) return;
+      if (e.key === 'g' && !pendingG) {
+        pendingG = true;
+        timer = setTimeout(() => {
+          pendingG = false;
+        }, 800);
+        return;
+      }
+      if (pendingG) {
+        pendingG = false;
+        if (timer) clearTimeout(timer);
+        const map: Record<string, Parameters<typeof setActiveView>[0]> = {
+          o: 'overview',
+          j: 'jobs',
+          r: 'rfd3',
+          f: 'rf3',
+          m: 'mpnn',
+          c: 'models',
+          d: 'docs',
+          s: 'settings',
+        };
+        const view = map[e.key.toLowerCase()];
+        if (view) {
+          e.preventDefault();
+          setActiveView(view);
+        }
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [setActiveView]);
+
+  const groups = SHORTCUTS.reduce<Record<string, typeof SHORTCUTS>>((acc, s) => {
+    (acc[s.group] ??= []).push(s);
+    return acc;
+  }, {});
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <span className="text-base">⌨️</span> Keyboard shortcuts
+          </DialogTitle>
+          <DialogDescription>
+            Press <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">G</kbd> then a
+            letter to jump to a view. Press <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">?</kbd> any
+            time to open this cheat sheet.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          {Object.entries(groups).map(([group, items]) => (
+            <div key={group}>
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {group}
+              </div>
+              <div className="space-y-1">
+                {items.map((s, i) => (
+                  <div
+                    key={`${s.label}-${i}`}
+                    className="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/50"
+                  >
+                    <span className="text-foreground/90">{s.label}</span>
+                    <span className="flex items-center gap-1">
+                      {s.keys.map((k, j) => (
+                        <kbd
+                          key={`${k}-${j}`}
+                          className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground/80"
+                        >
+                          {k}
+                        </kbd>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -35,6 +35,20 @@ interface AppState {
   // Theme accent override
   checkpointDir: string;
   setCheckpointDir: (dir: string) => void;
+
+  // Command palette (Cmd+K)
+  commandOpen: boolean;
+  setCommandOpen: (open: boolean) => void;
+  toggleCommand: () => void;
+
+  // Keyboard shortcut hints overlay (? key)
+  shortcutsOpen: boolean;
+  setShortcutsOpen: (open: boolean) => void;
+  toggleShortcuts: () => void;
+
+  // Notifications popover (controlled from Header)
+  notifOpen: boolean;
+  setNotifOpen: (open: boolean) => void;
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -54,4 +68,15 @@ export const useAppStore = create<AppState>((set) => ({
 
   checkpointDir: '~/.foundry/checkpoints',
   setCheckpointDir: (dir) => set({ checkpointDir: dir }),
+
+  commandOpen: false,
+  setCommandOpen: (open) => set({ commandOpen: open }),
+  toggleCommand: () => set((s) => ({ commandOpen: !s.commandOpen })),
+
+  shortcutsOpen: false,
+  setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
+  toggleShortcuts: () => set((s) => ({ shortcutsOpen: !s.shortcutsOpen })),
+
+  notifOpen: false,
+  setNotifOpen: (open) => set({ notifOpen: open }),
 }));

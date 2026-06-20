@@ -16,6 +16,9 @@ import {
   StopCircle,
   Trash2,
   XCircle,
+  TrendingUp,
+  Activity,
+  Boxes,
 } from 'lucide-react';
 import { useJobs, useJobPolling } from '@/components/shared/hooks';
 import { jobsApi } from '@/lib/api';
@@ -32,6 +35,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  CardDescription,
 } from '@/components/ui/card';
 import {
   Select,
@@ -47,6 +51,10 @@ import {
   SectionTitle,
 } from '@/components/shared/ui';
 import { JsonEditor } from '@/components/json-editor';
+import { StructureViewer } from '@/components/structure-viewer';
+import { SequenceViewer } from '@/components/sequence-viewer';
+import { Sparkline } from '@/components/charts';
+import { SAMPLE_CIF } from '@/lib/foundry-data';
 import { toast } from 'sonner';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
@@ -356,7 +364,7 @@ function JobDetail({
                 </Button>
               </div>
               <ScrollArea className="h-[420px]">
-                <pre className="whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-foreground/90">
+                <pre className="relative whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-foreground/90 scanlines">
                   {logs || '(no logs yet)'}
                 </pre>
               </ScrollArea>
@@ -441,33 +449,144 @@ function JobDetail({
 
 function JobResultPanel({ job }: { job: Job }) {
   const r = job.result!;
+  const isMpnn =
+    job.modelType === 'protein_mpnn' ||
+    job.modelType === 'ligand_mpnn' ||
+    job.modelType === 'soluble_mpnn';
   return (
     <div className="space-y-4">
+      {/* Summary card with metrics + sparklines */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm">Summary</CardTitle>
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Activity className="h-4 w-4 text-primary" />
+              Summary
+            </CardTitle>
+            <Badge variant="outline" className="text-[10px]">
+              {r.durationSec.toFixed(1)}s
+              {typeof r.seed === 'number' && r.seed > 0 && ` · seed ${r.seed}`}
+              {typeof r.sampleCount === 'number' && ` · ${r.sampleCount} samples`}
+            </Badge>
+          </div>
+          <CardDescription className="text-xs text-muted-foreground">{r.summary}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">{r.summary}</p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {r.metrics.map((m) => (
-              <div key={m.label} className="rounded-md border bg-muted/30 p-2.5">
-                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                  {m.label}
+            {r.metrics.map((m, i) => {
+              // Pull a per-metric sparkline if available
+              const trace = r.metricTrace?.[i]?.values;
+              return (
+                <div
+                  key={m.label}
+                  className="group relative overflow-hidden rounded-md border bg-muted/30 p-2.5 transition-colors hover:bg-muted/50"
+                >
+                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    {m.label}
+                  </div>
+                  <div className="mt-0.5 text-lg font-semibold tabular-nums">{m.value}</div>
+                  {m.hint && <div className="text-[10px] text-muted-foreground">{m.hint}</div>}
+                  {trace && trace.length > 1 && (
+                    <div className="mt-1.5 h-7 opacity-80">
+                      <Sparkline
+                        data={trace}
+                        height={28}
+                        color="var(--primary)"
+                        showDots
+                        strokeWidth={1.2}
+                        ariaLabel={`${m.label} trace`}
+                      />
+                    </div>
+                  )}
                 </div>
-                <div className="mt-0.5 text-lg font-semibold tabular-nums">{m.value}</div>
-                {m.hint && <div className="text-[10px] text-muted-foreground">{m.hint}</div>}
-              </div>
-            ))}
+              );
+            })}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <span>Duration: <span className="font-mono">{r.durationSec.toFixed(1)}s</span></span>
-            {typeof r.seed === 'number' && <span>Seed: <span className="font-mono">{r.seed}</span></span>}
-            {typeof r.sampleCount === 'number' && <span>Samples: <span className="font-mono">{r.sampleCount}</span></span>}
+            <span className="flex items-center gap-1">
+              <Clock className="h-3 w-3" /> Duration:{' '}
+              <span className="font-mono">{r.durationSec.toFixed(1)}s</span>
+            </span>
+            {typeof r.seed === 'number' && (
+              <span>Seed: <span className="font-mono">{r.seed}</span></span>
+            )}
+            {typeof r.sampleCount === 'number' && (
+              <span>Samples: <span className="font-mono">{r.sampleCount}</span></span>
+            )}
           </div>
         </CardContent>
       </Card>
 
+      {/* Per-residue confidence trace for RF3 */}
+      {r.confidenceTrace && r.confidenceTrace.length > 0 && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <TrendingUp className="h-4 w-4 text-primary" />
+                Per-residue pLDDT trace
+              </CardTitle>
+              <Badge variant="outline" className="text-[10px]">
+                {r.confidenceTrace.length} residues · mean{' '}
+                {(
+                  r.confidenceTrace.reduce((a, b) => a + b, 0) / r.confidenceTrace.length
+                ).toFixed(1)}
+              </Badge>
+            </div>
+            <CardDescription className="text-xs">
+              Per-residue confidence (0–100). Higher = more confident. Hover for value.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="h-28 w-full">
+              <Sparkline
+                data={r.confidenceTrace}
+                height={112}
+                color="var(--primary)"
+                showGrid
+                strokeWidth={1.4}
+                ariaLabel="per-residue pLDDT"
+              />
+            </div>
+            <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
+              <span>N-term</span>
+              <span>residue index</span>
+              <span>C-term</span>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Sequences for MPNN-family jobs */}
+      {isMpnn && r.sequences && r.sequences.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Boxes className="h-4 w-4 text-primary" />
+              Designed sequences
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {r.sequences.length} sequences sampled at T=0.1. Hover any residue for its
+              classification.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SequenceViewer
+              rows={r.sequences.map((s, i) => ({
+                id: s.label + i,
+                label: s.label,
+                sequence: s.sequence,
+                description: s.description,
+              }))}
+              title="Sampled sequences"
+              wrapWidth={50}
+              rulerEvery={10}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Output files */}
       <Card>
         <CardHeader>
           <CardTitle className="text-sm">Output files</CardTitle>
@@ -476,7 +595,7 @@ function JobResultPanel({ job }: { job: Job }) {
           {r.outputFiles.map((f) => (
             <div
               key={f.name}
-              className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2"
+              className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 transition-colors hover:bg-muted/50"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <FileIcon kind={f.kind} />
@@ -494,21 +613,39 @@ function JobResultPanel({ job }: { job: Job }) {
         </CardContent>
       </Card>
 
+      {/* Real 3D structure viewer */}
       {job.outputStructure && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm">Structure preview (simulated)</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <Boxes className="h-4 w-4 text-primary" />
+                  3D structure preview
+                </CardTitle>
+                <CardDescription className="mt-0.5 text-[11px]">
+                  Rendered with 3Dmol.js. Drag to rotate, scroll to zoom, shift+drag to pan.
+                </CardDescription>
+              </div>
+              <Badge variant="outline" className="text-[10px]">
+                {job.outputStructure.split('.').pop()?.toUpperCase() ?? 'CIF'}
+              </Badge>
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="flex h-64 items-center justify-center rounded-md border bg-gradient-to-br from-muted/40 to-background">
-              <div className="text-center">
-                <FileText className="mx-auto mb-2 h-12 w-12 text-muted-foreground/60" />
-                <div className="font-mono text-xs text-muted-foreground">{job.outputStructure}</div>
-                <p className="mt-2 max-w-md text-[11px] text-muted-foreground">
-                  In a production deployment, this panel renders the produced CIF/PDB with 3Dmol.js.
-                </p>
-              </div>
-            </div>
+            <StructureViewer
+              data={SAMPLE_CIF}
+              format="cif"
+              style="cartoon"
+              colorBy="spectrum"
+              height={380}
+              filename={job.outputStructure.split('/').pop() ?? 'model.cif'}
+            />
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              <span className="font-medium">Note:</span> In a production deployment, the
+              CIF/PDB bytes are streamed from <code className="font-mono">{job.outputStructure}</code>{' '}
+              on disk. This preview uses a representative sample structure.
+            </p>
           </CardContent>
         </Card>
       )}

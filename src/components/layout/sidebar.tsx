@@ -6,13 +6,17 @@ import {
   Atom,
   Beaker,
   Boxes,
+  Command as CommandIcon,
   Dna,
   FlaskConical,
   LayoutDashboard,
   ListChecks,
+  Moon,
   Package,
+  Search,
   Settings,
   BookOpen,
+  Sun,
   Workflow,
   Menu,
   X,
@@ -21,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useAppStore, type AppView } from '@/lib/store';
 import { MODELS } from '@/lib/foundry-data';
+import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -179,24 +184,62 @@ export function Sidebar() {
 
         {/* Footer */}
         <div className="border-t p-3">
-          <a
-            href="https://github.com/RosettaCommons/foundry"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center justify-between rounded-lg px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          <button
+            onClick={() => useAppStore.getState().setCommandOpen(true)}
+            className="mb-2 flex w-full items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
           >
             <span className="flex items-center gap-2">
+              <Search className="h-3.5 w-3.5" />
+              Search…
+            </span>
+            <kbd className="flex items-center gap-0.5 rounded border bg-background px-1 py-0.5 font-mono text-[10px]">
+              <CommandIcon className="h-2.5 w-2.5" />K
+            </kbd>
+          </button>
+          <div className="flex items-center justify-between">
+            <a
+              href="https://github.com/RosettaCommons/foundry"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
               <Github className="h-3.5 w-3.5" />
               RosettaCommons/foundry
-            </span>
-            <ExternalLink className="h-3 w-3" />
-          </a>
-          <div className="mt-1 px-3 text-[10px] text-muted-foreground">
-            UI · v0.1 · simulated CLI
+              <ExternalLink className="h-3 w-3" />
+            </a>
+            <ThemeToggle />
+          </div>
+          <div className="mt-1 px-2 text-[10px] text-muted-foreground">
+            UI · v0.2 · simulated CLI · <button onClick={() => useAppStore.getState().toggleShortcuts()} className="underline hover:text-foreground">shortcuts</button>
           </div>
         </div>
       </aside>
     </>
+  );
+}
+
+function ThemeToggle() {
+  const [mounted, setMounted] = React.useState(false);
+  const { theme, setTheme } = useTheme();
+  React.useEffect(() => setMounted(true), []);
+  if (!mounted) {
+    return (
+      <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Toggle theme">
+        <Sun className="h-3.5 w-3.5" />
+      </Button>
+    );
+  }
+  const isDark = theme === 'dark';
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="h-7 w-7"
+      aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+      onClick={() => setTheme(isDark ? 'light' : 'dark')}
+    >
+      {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+    </Button>
   );
 }
 

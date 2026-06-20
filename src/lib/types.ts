@@ -40,6 +40,12 @@ export interface JobResult {
   durationSec: number;
   seed?: number;
   sampleCount?: number;
+  /** Optional sample sequences for MPNN-family results */
+  sequences?: { label: string; sequence: string; description?: string }[];
+  /** Optional confidence timeseries for sparkline visualization */
+  confidenceTrace?: number[];
+  /** Optional metric history (one entry per design/sample) for sparklines */
+  metricTrace?: { label: string; values: number[] }[];
 }
 
 export interface Checkpoint {

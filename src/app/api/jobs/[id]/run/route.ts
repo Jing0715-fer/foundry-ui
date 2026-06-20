@@ -174,7 +174,11 @@ function buildResult(modelType: ModelType, outDir: string, startedAt: number): J
   const durationSec = (Date.now() - startedAt) / 1000 + Math.random() * 5 + 2;
   switch (modelType) {
     case 'rfd3':
-    case 'rfd3na':
+    case 'rfd3na': {
+      const plddtTrace = Array.from({ length: 8 }, (_, i) =>
+        Math.round((78 + Math.random() * 12 - i * 0.4) * 10) / 10,
+      );
+      const ptmTrace = plddtTrace.map((p) => Math.round((p / 100 - 0.05) * 100) / 100);
       return {
         summary: `Generated 8 de novo backbone designs via RFdiffusion3 (${modelType === 'rfd3na' ? 'joint protein–NA' : 'all-atom protein'} diffusion).`,
         metrics: [
@@ -195,8 +199,18 @@ function buildResult(modelType: ModelType, outDir: string, startedAt: number): J
         durationSec,
         seed: 42,
         sampleCount: 8,
+        metricTrace: [
+          { label: 'pLDDT', values: plddtTrace },
+          { label: 'pTM', values: ptmTrace },
+        ],
       };
-    case 'rf3':
+    }
+    case 'rf3': {
+      // 100 residue-level confidence values, mimicking per-residue pLDDT
+      const confidenceTrace = Array.from({ length: 100 }, (_, i) => {
+        const base = 88 + Math.sin(i / 8) * 6;
+        return Math.max(50, Math.min(99, Math.round((base + (Math.random() - 0.5) * 4) * 10) / 10));
+      });
       return {
         summary: 'Predicted 1 structure via RF3 (Latest checkpoint). High confidence (pTM > 0.8).',
         metrics: [
@@ -215,10 +229,30 @@ function buildResult(modelType: ModelType, outDir: string, startedAt: number): J
         durationSec,
         seed: 0,
         sampleCount: 1,
+        confidenceTrace,
       };
+    }
     case 'protein_mpnn':
     case 'ligand_mpnn':
-    case 'soluble_mpnn':
+    case 'soluble_mpnn': {
+      const aaPool =
+        modelType === 'soluble_mpnn'
+          ? 'ACDEFGHIKLMNPQRSTVWY'
+          : modelType === 'ligand_mpnn'
+            ? 'ACDEFGHIKLMNPQRSTVWY'
+            : 'ACDEFGHIKLMNPQRSTVWY';
+      const seqs = Array.from({ length: 4 }, (_, i) => {
+        const len = 56 + Math.floor(Math.random() * 16);
+        const seq = Array.from(
+          { length: len },
+          () => aaPool[Math.floor(Math.random() * aaPool.length)],
+        ).join('');
+        return {
+          label: `${modelType}_seq_${i + 1}`,
+          sequence: seq,
+          description: `T=0.1, sample ${i + 1}, ${len} residues`,
+        };
+      });
       return {
         summary: `Sampled 4 sequences via ${modelType.replace('_', ' ').toUpperCase()} (legacy weights, T=0.1).`,
         metrics: [
@@ -235,7 +269,9 @@ function buildResult(modelType: ModelType, outDir: string, startedAt: number): J
         ],
         durationSec,
         sampleCount: 4,
+        sequences: seqs,
       };
+    }
     default:
       return {
         summary: 'Job completed.',

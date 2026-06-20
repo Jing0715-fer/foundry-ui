@@ -4,6 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import {
   Activity,
+  AlertCircle,
   ArrowRight,
   Atom,
   Beaker,
@@ -17,6 +18,7 @@ import {
   PlayCircle,
   Sparkles,
   Workflow,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
@@ -67,7 +69,7 @@ export function OverviewView() {
   const recent = jobs.slice(0, 5);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-fade-in-up">
       {/* Hero */}
       <Card className="overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg">
         <div className="relative bg-grid">
@@ -95,7 +97,7 @@ export function OverviewView() {
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button
                   variant="secondary"
-                  className="bg-white text-primary hover:bg-white/90"
+                  className="btn-halo bg-white text-primary hover:bg-white/90 hover:scale-[1.02] transition-transform"
                   onClick={() => setActiveView('rfd3')}
                 >
                   <Atom className="mr-2 h-4 w-4" />
@@ -103,7 +105,7 @@ export function OverviewView() {
                 </Button>
                 <Button
                   variant="outline"
-                  className="border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground"
+                  className="btn-halo border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground hover:scale-[1.02] transition-transform"
                   onClick={() => setActiveView('rf3')}
                 >
                   <Boxes className="mr-2 h-4 w-4" />
@@ -111,7 +113,7 @@ export function OverviewView() {
                 </Button>
                 <Button
                   variant="outline"
-                  className="border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground"
+                  className="btn-halo border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground hover:scale-[1.02] transition-transform"
                   onClick={() => setActiveView('mpnn')}
                 >
                   <Workflow className="mr-2 h-4 w-4" />
@@ -122,7 +124,10 @@ export function OverviewView() {
 
             {/* Helix SVG illustration */}
             <div className="relative hidden items-center justify-center lg:flex">
-              <HelixSVG className="h-56 w-56 opacity-90" />
+              <div className="group relative">
+                <div className="absolute inset-0 rounded-full bg-white/10 blur-2xl transition-opacity group-hover:opacity-80" />
+                <HelixSVG className="relative h-56 w-56 opacity-90 transition-transform duration-700 group-hover:scale-105" />
+              </div>
             </div>
           </div>
         </div>
@@ -151,11 +156,71 @@ export function OverviewView() {
         />
         <Stat
           label="Avg. pLDDT (sim.)"
-          value="83.4"
+          value={avgPlddt(completed)}
           hint="across recent RF3 runs"
           icon={Zap}
         />
       </div>
+
+      {/* Activity sparkline strip */}
+      {completed.length > 0 && (
+        <Card className="overflow-hidden">
+          <CardContent className="p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Activity · last {Math.min(completed.length, 12)} jobs
+                </div>
+                <div className="mt-0.5 text-xs text-muted-foreground">
+                  Each bar = one completed/failed job, height = duration (seconds).
+                </div>
+              </div>
+              <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-sm bg-emerald-500" /> completed
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-sm bg-rose-500" /> failed
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-sm bg-amber-500" /> cancelled
+                </span>
+              </div>
+            </div>
+            <div className="mt-3 flex h-20 items-end gap-1">
+              {completed
+                .concat(jobs.filter((j) => j.status === 'failed' || j.status === 'cancelled'))
+                .slice(0, 24)
+                .map((j) => {
+                  const dur = j.result?.durationSec ?? 1;
+                  const maxDur = 20; // clamp
+                  const h = Math.max(6, Math.min(100, (dur / maxDur) * 100));
+                  const color =
+                    j.status === 'completed'
+                      ? 'bg-emerald-500/80 hover:bg-emerald-500'
+                      : j.status === 'failed'
+                        ? 'bg-rose-500/80 hover:bg-rose-500'
+                        : 'bg-amber-500/80 hover:bg-amber-500';
+                  return (
+                    <button
+                      key={j.id}
+                      onClick={() => {
+                        useAppStore.getState().setPendingJobId(j.id);
+                        setActiveView('jobs');
+                      }}
+                      title={`${j.title} · ${j.status} · ${dur.toFixed(1)}s`}
+                      className={cn(
+                        'flex-1 rounded-t-sm transition-all',
+                        color,
+                      )}
+                      style={{ height: `${h}%` }}
+                    />
+                  );
+                })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Models grid */}
       <div>
@@ -168,14 +233,14 @@ export function OverviewView() {
             </Button>
           }
         />
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 stagger-children">
           {MODELS.map((m) => {
             const ckpt = ckpts.find((c) => c.modelType === m.type);
             const isInstalled = ckpts.some((c) => c.modelType === m.type && c.installed);
             return (
               <Card
                 key={m.type}
-                className="group relative overflow-hidden transition-shadow hover:shadow-md"
+                className="group relative overflow-hidden card-hover-lift"
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-2">
@@ -297,43 +362,146 @@ export function OverviewView() {
           )}
         </div>
 
-        {/* Pipeline panel */}
-        <div>
-          <SectionTitle title="Design pipeline" subtitle="End-to-end recipe" />
-          <Card>
-            <CardContent className="space-y-3 p-4">
-              <PipelineStep
-                n={1}
-                icon="Atom"
-                title="Generate backbone"
-                model="RFD3"
-                desc="Diffuse a de novo structure under constraints (binders, enzymes, symmetries)."
-                onClick={() => setActiveView('rfd3')}
-              />
-              <div className="ml-5 h-4 w-px bg-border" />
-              <PipelineStep
-                n={2}
-                icon="Workflow"
-                title="Design sequence"
-                model="ProteinMPNN / LigandMPNN"
-                desc="Inverse-fold the RFD3 backbone to obtain diverse, low-energy sequences."
-                onClick={() => setActiveView('mpnn')}
-              />
-              <div className="ml-5 h-4 w-px bg-border" />
-              <PipelineStep
-                n={3}
-                icon="Boxes"
-                title="Validate fold"
-                model="RF3"
-                desc="Self-fold the designed sequence and check pTM / pLDDT confidence."
-                onClick={() => setActiveView('rf3')}
-              />
-            </CardContent>
-          </Card>
+        {/* Pipeline + System Health column */}
+        <div className="space-y-6">
+          <div>
+            <SectionTitle title="Design pipeline" subtitle="End-to-end recipe" />
+            <Card>
+              <CardContent className="space-y-3 p-4">
+                <PipelineStep
+                  n={1}
+                  icon="Atom"
+                  title="Generate backbone"
+                  model="RFD3"
+                  desc="Diffuse a de novo structure under constraints (binders, enzymes, symmetries)."
+                  onClick={() => setActiveView('rfd3')}
+                />
+                <div className="ml-5 h-4 w-px bg-border" />
+                <PipelineStep
+                  n={2}
+                  icon="Workflow"
+                  title="Design sequence"
+                  model="ProteinMPNN / LigandMPNN"
+                  desc="Inverse-fold the RFD3 backbone to obtain diverse, low-energy sequences."
+                  onClick={() => setActiveView('mpnn')}
+                />
+                <div className="ml-5 h-4 w-px bg-border" />
+                <PipelineStep
+                  n={3}
+                  icon="Boxes"
+                  title="Validate fold"
+                  model="RF3"
+                  desc="Self-fold the designed sequence and check pTM / pLDDT confidence."
+                  onClick={() => setActiveView('rf3')}
+                />
+              </CardContent>
+            </Card>
+          </div>
+
+          <SystemHealthCard installedCount={installed.length} totalCount={ckpts.length} />
         </div>
       </div>
     </div>
   );
+}
+
+function SystemHealthCard({
+  installedCount,
+  totalCount,
+}: {
+  installedCount: number;
+  totalCount: number;
+}) {
+  const checkpointDir = useAppStore((s) => s.checkpointDir);
+  // Derive health from installed/total ratio
+  const ratio = totalCount > 0 ? installedCount / totalCount : 0;
+  const status = ratio >= 0.5 ? 'healthy' : ratio > 0 ? 'partial' : 'empty';
+  const statusMeta = {
+    healthy: { label: 'Ready', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300', dot: 'bg-emerald-500' },
+    partial: { label: 'Partial', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300', dot: 'bg-amber-500' },
+    empty: { label: 'Empty', cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300', dot: 'bg-rose-500' },
+  }[status];
+
+  const checks: { label: string; status: 'ok' | 'warn' | 'err'; detail: string }[] = [
+    {
+      label: 'Foundry CLI',
+      status: 'ok',
+      detail: 'simulated · would shell out to foundry/rfd3/rf3/mpnn',
+    },
+    {
+      label: 'Checkpoint dir',
+      status: installedCount > 0 ? 'ok' : 'warn',
+      detail: checkpointDir,
+    },
+    {
+      label: 'Weights installed',
+      status: ratio >= 0.5 ? 'ok' : ratio > 0 ? 'warn' : 'err',
+      detail: `${installedCount} / ${totalCount} ready`,
+    },
+    {
+      label: 'CUDA device',
+      status: 'ok',
+      detail: 'simulated · 1× GPU (NVIDIA)',
+    },
+    {
+      label: 'HBPLUS / PDB mirror',
+      status: 'warn',
+      detail: 'optional · not configured',
+    },
+  ];
+
+  return (
+    <div>
+      <SectionTitle title="System health" subtitle="Pre-flight check" />
+      <Card>
+        <CardContent className="space-y-3 p-4">
+          <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <span className={cn('h-2 w-2 rounded-full animate-pulse-soft', statusMeta.dot)} />
+              <span className="text-sm font-medium">Foundry runtime</span>
+            </div>
+            <Badge variant="outline" className={cn('gap-1.5 border', statusMeta.cls)}>
+              {statusMeta.label}
+            </Badge>
+          </div>
+          <div className="space-y-1.5">
+            {checks.map((c) => {
+              const icon = c.status === 'ok' ? CheckCircle2 : c.status === 'warn' ? AlertCircle : XCircle;
+              const Icon = icon;
+              const color =
+                c.status === 'ok'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : c.status === 'warn'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-rose-600 dark:text-rose-400';
+              return (
+                <div
+                  key={c.label}
+                  className="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-1.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <Icon className={cn('h-3.5 w-3.5', color)} />
+                    <span className="text-xs font-medium">{c.label}</span>
+                  </div>
+                  <span className="truncate text-[10px] text-muted-foreground">{c.detail}</span>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function avgPlddt(completed: { result: { metrics: { label: string; value: string }[] } | null }[]): string {
+  const values = completed
+    .map((j) => j.result?.metrics?.find((m) => m.label.toLowerCase().includes('plddt'))?.value)
+    .filter((v): v is string => !!v)
+    .map((v) => parseFloat(v))
+    .filter((n) => !Number.isNaN(n));
+  if (values.length === 0) return '—';
+  return (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1);
 }
 
 function PipelineStep({

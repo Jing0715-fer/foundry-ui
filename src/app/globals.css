@@ -171,3 +171,120 @@
   stroke-dasharray: 6 6;
   animation: flow-dash 1s linear infinite;
 }
+
+/* Soft fade-in for views / cards */
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in-up {
+  animation: fade-in-up 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.animate-shimmer {
+  background-size: 200% 100%;
+  animation: shimmer 2.5s linear infinite;
+}
+
+/* Stagger helper for child grids — apply to a parent */
+.stagger-children > * {
+  animation: fade-in-up 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.stagger-children > *:nth-child(1) { animation-delay: 0.015s; }
+.stagger-children > *:nth-child(2) { animation-delay: 0.045s; }
+.stagger-children > *:nth-child(3) { animation-delay: 0.075s; }
+.stagger-children > *:nth-child(4) { animation-delay: 0.105s; }
+.stagger-children > *:nth-child(5) { animation-delay: 0.135s; }
+.stagger-children > *:nth-child(6) { animation-delay: 0.165s; }
+.stagger-children > *:nth-child(7) { animation-delay: 0.195s; }
+.stagger-children > *:nth-child(8) { animation-delay: 0.225s; }
+@media (prefers-reduced-motion: reduce) {
+  .stagger-children > *,
+  .animate-fade-in-up,
+  .animate-shimmer {
+    animation: none !important;
+  }
+}
+
+/* Subtle inner ring on hover for interactive cards */
+.card-hover-lift {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.card-hover-lift:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px -4px color-mix(in oklch, var(--primary) 22%, transparent);
+  border-color: color-mix(in oklch, var(--primary) 35%, var(--border));
+}
+
+/* Pulsing glow ring for "running" status dot */
+@keyframes glow-ring {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 35%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in oklch, var(--primary) 0%, transparent); }
+}
+.animate-glow-ring {
+  animation: glow-ring 1.8s ease-out infinite;
+}
+
+/* Helix spin (very slow) */
+@keyframes helix-spin {
+  from { transform: rotateY(0deg); }
+  to { transform: rotateY(360deg); }
+}
+.animate-helix-spin {
+  animation: helix-spin 24s linear infinite;
+  transform-origin: center;
+}
+
+/* Pretty focus ring for keyboard nav */
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--ring) 80%, transparent);
+  outline-offset: 2px;
+  border-radius: calc(var(--radius) - 2px);
+}
+
+/* Subtle gradient halo behind primary buttons */
+.btn-halo {
+  position: relative;
+  isolation: isolate;
+}
+.btn-halo::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: radial-gradient(60% 80% at 50% 0%, color-mix(in oklch, var(--primary) 28%, transparent), transparent 70%);
+  z-index: -1;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.btn-halo:hover::before {
+  opacity: 1;
+}
+
+/* Dotted divider for jobs list rows */
+.row-divider {
+  background-image: linear-gradient(to right, var(--border) 50%, transparent 50%);
+  background-size: 6px 1px;
+  background-repeat: repeat-x;
+}
+
+/* Subtle scanline for terminal-style log blocks */
+.scanlines::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 2px,
+    color-mix(in oklch, var(--foreground) 2%, transparent) 2px,
+    color-mix(in oklch, var(--foreground) 2%, transparent) 3px
+  );
+  mix-blend-mode: overlay;
+  opacity: 0.4;
+}

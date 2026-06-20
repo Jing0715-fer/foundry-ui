@@ -34,7 +34,7 @@ export function ModelIcon({
   return <Icon className={cn('h-4 w-4', className)} />;
 }
 
-const STATUS_META: Record<JobStatus, { label: string; cls: string; dot: string }> = {
+const STATUS_META: Record<JobStatus, { label: string; cls: string; dot: string; glow?: boolean }> = {
   queued: {
     label: 'Queued',
     cls: 'bg-muted text-muted-foreground border-border',
@@ -43,7 +43,8 @@ const STATUS_META: Record<JobStatus, { label: string; cls: string; dot: string }
   running: {
     label: 'Running',
     cls: 'bg-primary/10 text-primary border-primary/30',
-    dot: 'bg-primary animate-pulse-soft',
+    dot: 'bg-primary animate-pulse-soft animate-glow-ring',
+    glow: true,
   },
   completed: {
     label: 'Completed',
