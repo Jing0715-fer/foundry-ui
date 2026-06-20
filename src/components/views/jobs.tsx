@@ -9,7 +9,6 @@ import {
   FileJson,
   FileText,
   Filter,
-  ListChecks,
   Loader2,
   PlayCircle,
   ScrollText,
@@ -54,7 +53,10 @@ import { JsonEditor } from '@/components/json-editor';
 import { StructureViewer } from '@/components/structure-viewer';
 import { SequenceViewer } from '@/components/sequence-viewer';
 import { Sparkline } from '@/components/charts';
+import { LiveLogStream } from '@/components/live-log-stream';
 import { SAMPLE_CIF } from '@/lib/foundry-data';
+import { JobListSkeleton, LogsSkeleton } from '@/components/skeletons';
+import { NoJobsEmptyState, NoSearchResultsEmptyState } from '@/components/empty-states';
 import { toast } from 'sonner';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
@@ -167,12 +169,14 @@ export function JobsView() {
           </CardContent>
         </Card>
 
-        {filtered.length === 0 ? (
-          <EmptyState
-            icon={ListChecks}
-            title="No jobs"
-            description="Submit a job from the RFD3, RF3 or MPNN designer."
-          />
+        {jobsQ.isLoading ? (
+          <JobListSkeleton />
+        ) : filtered.length === 0 ? (
+          query ? (
+            <NoSearchResultsEmptyState query={query} onClear={() => setQuery('')} />
+          ) : (
+            <NoJobsEmptyState />
+          )
         ) : (
           <Card className="overflow-hidden">
             <ScrollArea className="max-h-[70vh]">
@@ -248,6 +252,7 @@ function JobDetail({
   isDeleting: boolean;
 }) {
   const isRunning = job.status === 'running';
+  const useLiveStream = isRunning || job.status === 'queued';
   const logsQ = useJobPolling(job.id, isRunning);
   const logs = logsQ.data?.logs ?? job.logs;
 
@@ -340,36 +345,50 @@ function JobDetail({
 
         {/* Logs */}
         <TabsContent value="logs">
-          <Card>
-            <CardContent className="p-0">
-              <div className="flex items-center justify-between border-b px-4 py-2">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="font-mono">$ {job.modelType} design</span>
-                  {isRunning && (
-                    <Badge variant="outline" className="gap-1 border-primary/30 bg-primary/10 text-primary">
-                      <Loader2 className="h-3 w-3 animate-spin" /> streaming
-                    </Badge>
-                  )}
+          {useLiveStream ? (
+            <LiveLogStream
+              jobId={job.id}
+              modelType={job.modelType}
+              initialLogs={logs}
+            />
+          ) : (
+            <Card>
+              <CardContent className="p-0">
+                <div className="flex items-center justify-between border-b px-4 py-2">
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="font-mono">$ {job.modelType} design</span>
+                    {isRunning && (
+                      <Badge variant="outline" className="gap-1 border-primary/30 bg-primary/10 text-primary">
+                        <Loader2 className="h-3 w-3 animate-spin" /> streaming
+                      </Badge>
+                    )}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      navigator.clipboard.writeText(logs);
+                      toast.success('Logs copied');
+                    }}
+                  >
+                    <ArrowDownToLine className="mr-1 h-3 w-3" /> Copy
+                  </Button>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 text-xs"
-                  onClick={() => {
-                    navigator.clipboard.writeText(logs);
-                    toast.success('Logs copied');
-                  }}
-                >
-                  <ArrowDownToLine className="mr-1 h-3 w-3" /> Copy
-                </Button>
-              </div>
-              <ScrollArea className="h-[420px]">
-                <pre className="relative whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-foreground/90 scanlines">
-                  {logs || '(no logs yet)'}
-                </pre>
-              </ScrollArea>
-            </CardContent>
-          </Card>
+                <ScrollArea className="h-[420px] scrollbar-thin">
+                  {logs ? (
+                    <pre className="relative whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-foreground/90 scanlines">
+                      {logs}
+                    </pre>
+                  ) : (
+                    <div className="p-4">
+                      <LogsSkeleton />
+                    </div>
+                  )}
+                </ScrollArea>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         {/* Input */}

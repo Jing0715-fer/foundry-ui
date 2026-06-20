@@ -30,8 +30,11 @@ const VIEW_TITLES: Record<AppView, { title: string; subtitle: string }> = {
   rf3: { title: 'RF3 Folder', subtitle: 'All-atom structure prediction with RosettaFold3' },
   mpnn: { title: 'MPNN Inverse Folder', subtitle: 'Fixed-backbone sequence design (Protein/Ligand/SolubleMPNN)' },
   jobs: { title: 'Jobs', subtitle: 'Queue, history & live logs' },
+  compare: { title: 'Compare Jobs', subtitle: 'Side-by-side metrics for completed runs' },
+  timeline: { title: 'Activity Timeline', subtitle: 'Gantt view & activity heatmap of all jobs' },
   docs: { title: 'Docs & Examples', subtitle: 'CLI reference, tutorials & example inputs' },
   settings: { title: 'Settings', subtitle: 'Environment variables & checkpoint paths' },
+  pipeline: { title: 'Pipeline Builder', subtitle: 'Chain multiple protein-design jobs into a multi-stage pipeline' },
 };
 
 export function Header() {
@@ -48,7 +51,7 @@ export function Header() {
   }, []);
 
   return (
-    <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur-md">
+    <header className="glass-strong sticky top-0 z-20 border-b shadow-[0_1px_0_0_color-mix(in_oklch,var(--border)_60%,transparent),0_4px_16px_-8px_color-mix(in_oklch,var(--primary)_18%,transparent)]">
       <div className="flex items-center gap-3 px-4 py-3 lg:px-6">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">

@@ -10,10 +10,14 @@ import { Rfd3Designer } from '@/components/views/rfd3-designer';
 import { Rf3Folder } from '@/components/views/rf3-folder';
 import { MpnnDesigner } from '@/components/views/mpnn-designer';
 import { JobsView } from '@/components/views/jobs';
+import { CompareView } from '@/components/views/compare';
+import { TimelineView } from '@/components/views/timeline';
 import { DocsView } from '@/components/views/docs';
 import { SettingsView } from '@/components/views/settings';
+import { PipelineBuilderView } from '@/components/views/pipeline-builder';
 import { CommandPalette } from '@/components/command-palette';
 import { ShortcutsOverlay } from '@/components/shortcuts-overlay';
+import { PageSkeleton } from '@/components/skeletons';
 
 export default function Home() {
   const activeView = useAppStore((s) => s.activeView);
@@ -26,21 +30,24 @@ export default function Home() {
         <div className="flex min-w-0 flex-1 flex-col">
           <Header />
           <main className="flex-1 overflow-x-hidden px-4 py-5 lg:px-6 lg:py-6">
-            <React.Suspense
-              fallback={
-                <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
-                  Loading…
-                </div>
-              }
-            >
-              {activeView === 'overview' && <OverviewView />}
-              {activeView === 'models' && <ModelsView />}
-              {activeView === 'rfd3' && <Rfd3Designer />}
-              {activeView === 'rf3' && <Rf3Folder />}
-              {activeView === 'mpnn' && <MpnnDesigner />}
-              {activeView === 'jobs' && <JobsView />}
-              {activeView === 'docs' && <DocsView />}
-              {activeView === 'settings' && <SettingsView />}
+            <React.Suspense fallback={<PageSkeleton />}>
+              {/*
+                key={activeView} forces a remount on every view switch so the
+                `page-enter` entrance animation fires fresh each time.
+              */}
+              <div key={activeView} className="page-enter">
+                {activeView === 'overview' && <OverviewView />}
+                {activeView === 'models' && <ModelsView />}
+                {activeView === 'rfd3' && <Rfd3Designer />}
+                {activeView === 'rf3' && <Rf3Folder />}
+                {activeView === 'mpnn' && <MpnnDesigner />}
+                {activeView === 'jobs' && <JobsView />}
+                {activeView === 'compare' && <CompareView />}
+                {activeView === 'timeline' && <TimelineView />}
+                {activeView === 'docs' && <DocsView />}
+                {activeView === 'settings' && <SettingsView />}
+                {activeView === 'pipeline' && <PipelineBuilderView />}
+              </div>
             </React.Suspense>
           </main>
           <Footer />

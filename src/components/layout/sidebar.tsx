@@ -6,6 +6,8 @@ import {
   Atom,
   Beaker,
   Boxes,
+  ArrowLeftRight,
+  CalendarRange,
   Command as CommandIcon,
   Dna,
   FlaskConical,
@@ -39,6 +41,9 @@ const NAV_GROUPS: {
     items: [
       { view: 'overview', label: 'Overview', icon: LayoutDashboard, description: 'Dashboard & quick stats' },
       { view: 'jobs', label: 'Jobs', icon: ListChecks, description: 'Queue & history' },
+      { view: 'compare', label: 'Compare Jobs', icon: ArrowLeftRight, description: 'Side-by-side metrics' },
+      { view: 'timeline', label: 'Timeline', icon: CalendarRange, description: 'Gantt & activity heatmap' },
+      { view: 'pipeline', label: 'Pipeline Builder', icon: Workflow, description: 'Chain multi-stage designs' },
     ],
   },
   {
@@ -93,6 +98,11 @@ export function Sidebar() {
           <Link href="/" className="flex items-center gap-3">
             <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-chart-2 text-primary-foreground shadow-sm">
               <Dna className="h-5 w-5" />
+              {/* Subtle inner glow ring */}
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-0 rounded-xl shadow-[inset_0_1px_4px_0_rgba(255,255,255,0.35)]"
+              />
               <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-chart-4 ring-2 ring-sidebar" />
             </div>
             <div>
@@ -127,12 +137,13 @@ export function Sidebar() {
                       key={item.view}
                       onClick={() => setActiveView(item.view)}
                       className={cn(
-                        'group flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors',
+                        'group relative flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors btn-press',
                         active
                           ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                           : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
                       )}
                     >
+                      {active && <span className="sidebar-active-bar" aria-hidden />}
                       <Icon
                         className={cn(
                           'mt-0.5 h-4 w-4 shrink-0',
@@ -170,7 +181,7 @@ export function Sidebar() {
                       else if (m.type === 'rf3') setActiveView('rf3');
                       else setActiveView('mpnn');
                     }}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent"
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent btn-press"
                   >
                     <Icon className="h-3.5 w-3.5 text-primary" />
                     <span className="truncate font-medium">{m.shortName}</span>
@@ -186,7 +197,7 @@ export function Sidebar() {
         <div className="border-t p-3">
           <button
             onClick={() => useAppStore.getState().setCommandOpen(true)}
-            className="mb-2 flex w-full items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+            className="mb-2 flex w-full items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground btn-press"
           >
             <span className="flex items-center gap-2">
               <Search className="h-3.5 w-3.5" />

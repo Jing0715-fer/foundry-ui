@@ -36,6 +36,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ModelIcon, ModelTypeBadge, Stat, EmptyState } from '@/components/shared/ui';
+import { ModelsGridSkeleton } from '@/components/skeletons';
+import { ComingSoonState, NoSearchResultsEmptyState } from '@/components/empty-states';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -224,12 +226,18 @@ export function ModelsView() {
       </Card>
 
       {/* Checkpoint groups */}
-      {filtered.length === 0 ? (
-        <EmptyState
-          icon={Package}
-          title="No checkpoints match"
-          description="Try clearing filters or installing the base models."
-        />
+      {ckptsQ.isLoading ? (
+        <ModelsGridSkeleton />
+      ) : filtered.length === 0 ? (
+        query ? (
+          <NoSearchResultsEmptyState query={query} onClear={() => setQuery('')} />
+        ) : (
+          <EmptyState
+            icon={Package}
+            title="No checkpoints match"
+            description="Try clearing filters or installing the base models."
+          />
+        )
       ) : (
         <div className="space-y-6">
           {grouped.map(([modelType, items]) => {
@@ -343,6 +351,12 @@ export function ModelsView() {
           <div>Foundry searches <code className="font-mono">~/.foundry/checkpoints</code> plus <code className="font-mono">$FOUNDRY_CHECKPOINT_DIRS</code>.</div>
         </CardContent>
       </Card>
+
+      {/* Coming-soon placeholder for future "Train your own" section */}
+      <ComingSoonState
+        title="Custom checkpoints coming soon"
+        description="In a future release you'll be able to register locally-trained RFD3 / RF3 weights as first-class checkpoints with one click."
+      />
     </div>
   );
 }

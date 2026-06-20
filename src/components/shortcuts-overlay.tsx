@@ -17,6 +17,9 @@ const SHORTCUTS: { keys: string[]; label: string; group: string }[] = [
 
   { keys: ['G', 'O'], label: 'Go to Overview', group: 'Navigation' },
   { keys: ['G', 'J'], label: 'Go to Jobs', group: 'Navigation' },
+  { keys: ['G', 'B'], label: 'Go to Compare Jobs', group: 'Navigation' },
+  { keys: ['G', 'T'], label: 'Go to Timeline', group: 'Navigation' },
+  { keys: ['G', 'P'], label: 'Go to Pipeline Builder', group: 'Navigation' },
   { keys: ['G', 'R'], label: 'Go to RFD3 Designer', group: 'Navigation' },
   { keys: ['G', 'F'], label: 'Go to RF3 Folder', group: 'Navigation' },
   { keys: ['G', 'M'], label: 'Go to MPNN Designer', group: 'Navigation' },
@@ -59,6 +62,9 @@ export function ShortcutsOverlay() {
         const map: Record<string, Parameters<typeof setActiveView>[0]> = {
           o: 'overview',
           j: 'jobs',
+          b: 'compare',
+          t: 'timeline',
+          p: 'pipeline',
           r: 'rfd3',
           f: 'rf3',
           m: 'mpnn',
@@ -105,6 +111,9 @@ export function ShortcutsOverlay() {
         const map: Record<string, Parameters<typeof setActiveView>[0]> = {
           o: 'overview',
           j: 'jobs',
+          b: 'compare',
+          t: 'timeline',
+          p: 'pipeline',
           r: 'rfd3',
           f: 'rf3',
           m: 'mpnn',

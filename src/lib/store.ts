@@ -10,8 +10,11 @@ export type AppView =
   | 'rf3'
   | 'mpnn'
   | 'jobs'
+  | 'compare'
+  | 'timeline'
   | 'docs'
-  | 'settings';
+  | 'settings'
+  | 'pipeline';
 
 interface AppState {
   // Navigation

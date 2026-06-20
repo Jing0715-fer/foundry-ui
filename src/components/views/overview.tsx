@@ -71,14 +71,25 @@ export function OverviewView() {
   return (
     <div className="space-y-6 animate-fade-in-up">
       {/* Hero */}
-      <Card className="overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg">
+      <Card className="relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg">
+        {/* Animated mesh-gradient overlay (subtle drifting blobs) */}
+        <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-50" aria-hidden />
         <div className="relative bg-grid">
           <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr]">
             <div>
               <Badge className="mb-3 border-white/20 bg-white/15 text-primary-foreground backdrop-blur">
                 <Sparkles className="mr-1 h-3 w-3" /> Foundry UI
               </Badge>
-              <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              <h2
+                className="text-2xl font-semibold tracking-tight sm:text-3xl gradient-text"
+                style={{
+                  backgroundImage:
+                    'linear-gradient(135deg, oklch(0.99 0 0), oklch(0.92 0.04 195))',
+                  WebkitBackgroundClip: 'text',
+                  backgroundClip: 'text',
+                  color: 'transparent',
+                }}
+              >
                 Design proteins, fold structures &amp; engineer sequences — all from one workspace.
               </h2>
               <p className="mt-2 max-w-2xl text-sm text-primary-foreground/85">
@@ -240,7 +251,7 @@ export function OverviewView() {
             return (
               <Card
                 key={m.type}
-                className="group relative overflow-hidden card-hover-lift"
+                className="group relative overflow-hidden card-hover-lift tilt-card"
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-2">
@@ -522,7 +533,7 @@ function PipelineStep({
   return (
     <button
       onClick={onClick}
-      className="group flex w-full items-start gap-3 rounded-lg p-2 text-left transition-colors hover:bg-accent/50"
+      className="group flex w-full items-start gap-3 rounded-lg p-2 text-left transition-colors hover:bg-accent/50 hover-glow"
     >
       <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
         <ModelIcon name={icon} className="h-4 w-4" />
