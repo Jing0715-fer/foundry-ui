@@ -1167,7 +1167,7 @@ export function MpnnDesigner() {
                 <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                   <Terminal className="h-3 w-3" /> Command preview
                 </div>
-                <pre className="overflow-x-auto rounded-md border bg-muted/40 px-3 py-2.5 font-mono text-[11px] leading-5 text-foreground">
+                <pre className="scrollbar-thin-16e overflow-x-auto rounded-md border bg-muted/40 px-3 py-2.5 font-mono text-[11px] leading-5 text-foreground">
                   <code>{cliPreview}</code>
                 </pre>
               </div>
@@ -1175,7 +1175,7 @@ export function MpnnDesigner() {
           </Card>
 
           {/* Launch job */}
-          <Card className={cn('border', accent.border)}>
+          <Card className={cn('card-glow-16e border', accent.border)}>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
                 <Tooltip>
@@ -1207,7 +1207,7 @@ export function MpnnDesigner() {
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
+                <div className="input-focus-glow-16e space-y-1.5 rounded-md border border-transparent">
                   <Label htmlFor="mpnn-title" className="text-xs">
                     Job title
                   </Label>
@@ -1219,7 +1219,7 @@ export function MpnnDesigner() {
                     className="focus-ring-14e"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="input-focus-glow-16e space-y-1.5 rounded-md border border-transparent">
                   <div className="flex items-center justify-between">
                     <Label htmlFor="mpnn-outdir" className="text-xs">
                       Output directory
@@ -1227,7 +1227,7 @@ export function MpnnDesigner() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-6 px-2 text-[11px] focus-ring-14e"
+                      className="btn-press-16e h-6 px-2 text-[11px] focus-ring-14e"
                       onClick={useDefaultOut}
                       aria-label="Reset output directory to default"
                     >
@@ -1248,7 +1248,7 @@ export function MpnnDesigner() {
                   <Button
                     onClick={handleRun}
                     disabled={!canRun}
-                    className={cn('w-full text-white focus-ring-14e', accent.bgSolid, accent.bgSolidHover)}
+                    className={cn('btn-press-16e w-full text-white focus-ring-14e', accent.bgSolid, accent.bgSolidHover)}
                     size="lg"
                     aria-label="Run MPNN inverse fold job"
                   >

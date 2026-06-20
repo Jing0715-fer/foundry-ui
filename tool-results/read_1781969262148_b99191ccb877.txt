@@ -1,0 +1,1075 @@
+     1→     1→@import "tailwindcss";
+     2→     2→@import "tw-animate-css";
+     3→     3→
+     4→     4→@custom-variant dark (&:is(.dark *));
+     5→     5→
+     6→     6→@theme inline {
+     7→     7→  --color-background: var(--background);
+     8→     8→  --color-foreground: var(--foreground);
+     9→     9→  --font-sans: var(--font-geist-sans);
+    10→    10→  --font-mono: var(--font-geist-mono);
+    11→    11→  --color-sidebar-ring: var(--sidebar-ring);
+    12→    12→  --color-sidebar-border: var(--sidebar-border);
+    13→    13→  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    14→    14→  --color-sidebar-accent: var(--sidebar-accent);
+    15→    15→  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    16→    16→  --color-sidebar-primary: var(--sidebar-primary);
+    17→    17→  --color-sidebar-foreground: var(--sidebar-foreground);
+    18→    18→  --color-sidebar: var(--sidebar);
+    19→    19→  --color-chart-5: var(--chart-5);
+    20→    20→  --color-chart-4: var(--chart-4);
+    21→    21→  --color-chart-3: var(--chart-3);
+    22→    22→  --color-chart-2: var(--chart-2);
+    23→    23→  --color-chart-1: var(--chart-1);
+    24→    24→  --color-ring: var(--ring);
+    25→    25→  --color-input: var(--input);
+    26→    26→  --color-border: var(--border);
+    27→    27→  --color-destructive: var(--destructive);
+    28→    28→  --color-accent-foreground: var(--accent-foreground);
+    29→    29→  --color-accent: var(--accent);
+    30→    30→  --color-muted-foreground: var(--muted-foreground);
+    31→    31→  --color-muted: var(--muted);
+    32→    32→  --color-secondary-foreground: var(--secondary-foreground);
+    33→    33→  --color-secondary: var(--secondary);
+    34→    34→  --color-primary-foreground: var(--primary-foreground);
+    35→    35→  --color-primary: var(--primary);
+    36→    36→  --color-popover-foreground: var(--popover-foreground);
+    37→    37→  --color-popover: var(--popover);
+    38→    38→  --color-card-foreground: var(--card-foreground);
+    39→    39→  --color-card: var(--card);
+    40→    40→  --radius-sm: calc(var(--radius) - 4px);
+    41→    41→  --radius-md: calc(var(--radius) - 2px);
+    42→    42→  --radius-lg: var(--radius);
+    43→    43→  --radius-xl: calc(var(--radius) + 4px);
+    44→    44→}
+    45→    45→
+    46→    46→:root {
+    47→    47→  --radius: 0.625rem;
+    48→    48→  /* Foundry bio/protein theme — emerald + slate */
+    49→    49→  --background: oklch(0.99 0.005 165);
+    50→    50→  --foreground: oklch(0.18 0.02 175);
+    51→    51→  --card: oklch(1 0 0);
+    52→    52→  --card-foreground: oklch(0.18 0.02 175);
+    53→    53→  --popover: oklch(1 0 0);
+    54→    54→  --popover-foreground: oklch(0.18 0.02 175);
+    55→    55→  --primary: oklch(0.55 0.13 162);
+    56→    56→  --primary-foreground: oklch(0.985 0 0);
+    57→    57→  --secondary: oklch(0.96 0.012 165);
+    58→    58→  --secondary-foreground: oklch(0.25 0.03 170);
+    59→    59→  --muted: oklch(0.965 0.008 165);
+    60→    60→  --muted-foreground: oklch(0.52 0.02 170);
+    61→    61→  --accent: oklch(0.93 0.04 170);
+    62→    62→  --accent-foreground: oklch(0.25 0.05 165);
+    63→    63→  --destructive: oklch(0.577 0.245 27.325);
+    64→    64→  --border: oklch(0.91 0.012 165);
+    65→    65→  --input: oklch(0.92 0.012 165);
+    66→    66→  --ring: oklch(0.55 0.13 162);
+    67→    67→  --chart-1: oklch(0.55 0.13 162);
+    68→    68→  --chart-2: oklch(0.65 0.13 195);
+    69→    69→  --chart-3: oklch(0.62 0.18 290);
+    70→    70→  --chart-4: oklch(0.78 0.16 80);
+    71→    71→  --chart-5: oklch(0.7 0.18 30);
+    72→    72→  --sidebar: oklch(0.985 0.006 165);
+    73→    73→  --sidebar-foreground: oklch(0.2 0.02 175);
+    74→    74→  --sidebar-primary: oklch(0.55 0.13 162);
+    75→    75→  --sidebar-primary-foreground: oklch(0.985 0 0);
+    76→    76→  --sidebar-accent: oklch(0.93 0.04 170);
+    77→    77→  --sidebar-accent-foreground: oklch(0.25 0.05 165);
+    78→    78→  --sidebar-border: oklch(0.91 0.012 165);
+    79→    79→  --sidebar-ring: oklch(0.55 0.13 162);
+    80→    80→}
+    81→    81→
+    82→    82→.dark {
+    83→    83→  --background: oklch(0.16 0.015 175);
+    84→    84→  --foreground: oklch(0.97 0.005 165);
+    85→    85→  --card: oklch(0.205 0.018 175);
+    86→    86→  --card-foreground: oklch(0.97 0.005 165);
+    87→    87→  --popover: oklch(0.205 0.018 175);
+    88→    88→  --popover-foreground: oklch(0.97 0.005 165);
+    89→    89→  --primary: oklch(0.7 0.14 162);
+    90→    90→  --primary-foreground: oklch(0.16 0.02 175);
+    91→    91→  --secondary: oklch(0.27 0.022 175);
+    92→    92→  --secondary-foreground: oklch(0.97 0.005 165);
+    93→    93→  --muted: oklch(0.27 0.022 175);
+    94→    94→  --muted-foreground: oklch(0.72 0.015 170);
+    95→    95→  --accent: oklch(0.32 0.05 168);
+    96→    96→  --accent-foreground: oklch(0.97 0.005 165);
+    97→    97→  --destructive: oklch(0.704 0.191 22.216);
+    98→    98→  --border: oklch(1 0 0 / 10%);
+    99→    99→  --input: oklch(1 0 0 / 15%);
+   100→   100→  --ring: oklch(0.6 0.14 162);
+   101→   101→  --chart-1: oklch(0.7 0.14 162);
+   102→   102→  --chart-2: oklch(0.75 0.14 195);
+   103→   103→  --chart-3: oklch(0.72 0.2 290);
+   104→   104→  --chart-4: oklch(0.82 0.17 80);
+   105→   105→  --chart-5: oklch(0.75 0.2 30);
+   106→   106→  --sidebar: oklch(0.185 0.018 175);
+   107→   107→  --sidebar-foreground: oklch(0.97 0.005 165);
+   108→   108→  --sidebar-primary: oklch(0.7 0.14 162);
+   109→   109→  --sidebar-primary-foreground: oklch(0.16 0.02 175);
+   110→   110→  --sidebar-accent: oklch(0.32 0.05 168);
+   111→   111→  --sidebar-accent-foreground: oklch(0.97 0.005 165);
+   112→   112→  --sidebar-border: oklch(1 0 0 / 10%);
+   113→   113→  --sidebar-ring: oklch(0.6 0.14 162);
+   114→   114→}
+   115→   115→
+   116→   116→@layer base {
+   117→   117→  * {
+   118→   118→    @apply border-border outline-ring/50;
+   119→   119→  }
+   120→   120→  body {
+   121→   121→    @apply bg-background text-foreground;
+   122→   122→  }
+   123→   123→  /* Custom scrollbars for the bio dashboard look */
+   124→   124→  ::-webkit-scrollbar {
+   125→   125→    width: 10px;
+   126→   126→    height: 10px;
+   127→   127→  }
+   128→   128→  ::-webkit-scrollbar-track {
+   129→   129→    background: transparent;
+   130→   130→  }
+   131→   131→  ::-webkit-scrollbar-thumb {
+   132→   132→    background: color-mix(in oklch, var(--muted-foreground) 25%, transparent);
+   133→   133→    border-radius: 9999px;
+   134→   134→    border: 2px solid transparent;
+   135→   135→    background-clip: padding-box;
+   136→   136→  }
+   137→   137→  ::-webkit-scrollbar-thumb:hover {
+   138→   138→    background: color-mix(in oklch, var(--muted-foreground) 45%, transparent);
+   139→   139→    background-clip: padding-box;
+   140→   140→  }
+   141→   141→}
+   142→   142→
+   143→   143→/* Helix / strand background pattern */
+   144→   144→.bg-helix {
+   145→   145→  background-image:
+   146→   146→    radial-gradient(circle at 20% 20%, color-mix(in oklch, var(--primary) 8%, transparent) 0, transparent 35%),
+   147→   147→    radial-gradient(circle at 80% 60%, color-mix(in oklch, var(--chart-2) 10%, transparent) 0, transparent 40%),
+   148→   148→    radial-gradient(circle at 50% 100%, color-mix(in oklch, var(--chart-3) 6%, transparent) 0, transparent 45%);
+   149→   149→}
+   150→   150→
+   151→   151→/* Subtle grid */
+   152→   152→.bg-grid {
+   153→   153→  background-size: 24px 24px;
+   154→   154→  background-image:
+   155→   155→    linear-gradient(to right, color-mix(in oklch, var(--border) 70%, transparent) 1px, transparent 1px),
+   156→   156→    linear-gradient(to bottom, color-mix(in oklch, var(--border) 70%, transparent) 1px, transparent 1px);
+   157→   157→}
+   158→   158→
+   159→   159→@keyframes pulse-soft {
+   160→   160→  0%, 100% { opacity: 1; }
+   161→   161→  50% { opacity: 0.55; }
+   162→   162→}
+   163→   163→.animate-pulse-soft {
+   164→   164→  animation: pulse-soft 1.6s ease-in-out infinite;
+   165→   165→}
+   166→   166→
+   167→   167→@keyframes flow-dash {
+   168→   168→  to { stroke-dashoffset: -24; }
+   169→   169→}
+   170→   170→.animate-flow {
+   171→   171→  stroke-dasharray: 6 6;
+   172→   172→  animation: flow-dash 1s linear infinite;
+   173→   173→}
+   174→   174→
+   175→   175→/* Soft fade-in for views / cards */
+   176→   176→@keyframes fade-in-up {
+   177→   177→  from { opacity: 0; transform: translateY(8px); }
+   178→   178→  to { opacity: 1; transform: translateY(0); }
+   179→   179→}
+   180→   180→.animate-fade-in-up {
+   181→   181→  animation: fade-in-up 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+   182→   182→}
+   183→   183→
+   184→   184→@keyframes shimmer {
+   185→   185→  0% { background-position: -200% 0; }
+   186→   186→  100% { background-position: 200% 0; }
+   187→   187→}
+   188→   188→.animate-shimmer {
+   189→   189→  background-size: 200% 100%;
+   190→   190→  animation: shimmer 2.5s linear infinite;
+   191→   191→}
+   192→   192→
+   193→   193→/* Stagger helper for child grids — apply to a parent */
+   194→   194→.stagger-children > * {
+   195→   195→  animation: fade-in-up 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+   196→   196→}
+   197→   197→.stagger-children > *:nth-child(1) { animation-delay: 0.015s; }
+   198→   198→.stagger-children > *:nth-child(2) { animation-delay: 0.045s; }
+   199→   199→.stagger-children > *:nth-child(3) { animation-delay: 0.075s; }
+   200→   200→.stagger-children > *:nth-child(4) { animation-delay: 0.105s; }
+   201→   201→.stagger-children > *:nth-child(5) { animation-delay: 0.135s; }
+   202→   202→.stagger-children > *:nth-child(6) { animation-delay: 0.165s; }
+   203→   203→.stagger-children > *:nth-child(7) { animation-delay: 0.195s; }
+   204→   204→.stagger-children > *:nth-child(8) { animation-delay: 0.225s; }
+   205→   205→@media (prefers-reduced-motion: reduce) {
+   206→   206→  .stagger-children > *,
+   207→   207→  .animate-fade-in-up,
+   208→   208→  .animate-shimmer {
+   209→   209→    animation: none !important;
+   210→   210→  }
+   211→   211→}
+   212→   212→
+   213→   213→/* Subtle inner ring on hover for interactive cards */
+   214→   214→.card-hover-lift {
+   215→   215→  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+   216→   216→}
+   217→   217→.card-hover-lift:hover {
+   218→   218→  transform: translateY(-1px);
+   219→   219→  box-shadow: 0 4px 14px -4px color-mix(in oklch, var(--primary) 22%, transparent);
+   220→   220→  border-color: color-mix(in oklch, var(--primary) 35%, var(--border));
+   221→   221→}
+   222→   222→
+   223→   223→/* Pulsing glow ring for "running" status dot */
+   224→   224→@keyframes glow-ring {
+   225→   225→  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 35%, transparent); }
+   226→   226→  50% { box-shadow: 0 0 0 6px color-mix(in oklch, var(--primary) 0%, transparent); }
+   227→   227→}
+   228→   228→.animate-glow-ring {
+   229→   229→  animation: glow-ring 1.8s ease-out infinite;
+   230→   230→}
+   231→   231→
+   232→   232→/* Helix spin (very slow) */
+   233→   233→@keyframes helix-spin {
+   234→   234→  from { transform: rotateY(0deg); }
+   235→   235→  to { transform: rotateY(360deg); }
+   236→   236→}
+   237→   237→.animate-helix-spin {
+   238→   238→  animation: helix-spin 24s linear infinite;
+   239→   239→  transform-origin: center;
+   240→   240→}
+   241→   241→
+   242→   242→/* Pretty focus ring for keyboard nav */
+   243→   243→:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+   244→   244→  outline: 2px solid color-mix(in oklch, var(--ring) 80%, transparent);
+   245→   245→  outline-offset: 2px;
+   246→   246→  border-radius: calc(var(--radius) - 2px);
+   247→   247→}
+   248→   248→
+   249→   249→/* Gantt bar entrance: slide-in from left, stagger by index */
+   250→   250→@keyframes gantt-slide-in {
+   251→   251→  from { opacity: 0; transform: translateX(-12px); }
+   252→   252→  to { opacity: 1; transform: translateX(0); }
+   253→   253→}
+   254→   254→.animate-gantt-slide {
+   255→   255→  animation: gantt-slide-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+   256→   256→}
+   257→   257→@media (prefers-reduced-motion: reduce) {
+   258→   258→  .animate-gantt-slide {
+   259→   259→    animation: none !important;
+   260→   260→  }
+   261→   261→}
+   262→   262→
+   263→   263→/* Subtle gradient halo behind primary buttons */
+   264→   264→.btn-halo {
+   265→   265→  position: relative;
+   266→   266→  isolation: isolate;
+   267→   267→}
+   268→   268→.btn-halo::before {
+   269→   269→  content: '';
+   270→   270→  position: absolute;
+   271→   271→  inset: -2px;
+   272→   272→  border-radius: inherit;
+   273→   273→  background: radial-gradient(60% 80% at 50% 0%, color-mix(in oklch, var(--primary) 28%, transparent), transparent 70%);
+   274→   274→  z-index: -1;
+   275→   275→  opacity: 0;
+   276→   276→  transition: opacity 0.2s ease;
+   277→   277→}
+   278→   278→.btn-halo:hover::before {
+   279→   279→  opacity: 1;
+   280→   280→}
+   281→   281→
+   282→   282→/* Dotted divider for jobs list rows */
+   283→   283→.row-divider {
+   284→   284→  background-image: linear-gradient(to right, var(--border) 50%, transparent 50%);
+   285→   285→  background-size: 6px 1px;
+   286→   286→  background-repeat: repeat-x;
+   287→   287→}
+   288→   288→
+   289→   289→/* Subtle scanline for terminal-style log blocks */
+   290→   290→.scanlines::after {
+   291→   291→  content: '';
+   292→   292→  position: absolute;
+   293→   293→  inset: 0;
+   294→   294→  pointer-events: none;
+   295→   295→  background: repeating-linear-gradient(
+   296→   296→    to bottom,
+   297→   297→    transparent 0,
+   298→   298→    transparent 2px,
+   299→   299→    color-mix(in oklch, var(--foreground) 2%, transparent) 2px,
+   300→   300→    color-mix(in oklch, var(--foreground) 2%, transparent) 3px
+   301→   301→  );
+   302→   302→  mix-blend-mode: overlay;
+   303→   303→  opacity: 0.4;
+   304→   304→}
+   305→   305→
+   306→   306→/* ============================================================
+   307→   307→   Task 13-e — Styling polish utilities (appended; do not modify above)
+   308→   308→   ============================================================ */
+   309→   309→
+   310→   310→/* Glassmorphism — soft frosted panel */
+   311→   311→.glass {
+   312→   312→  background: color-mix(in oklch, var(--card) 70%, transparent);
+   313→   313→  backdrop-filter: blur(12px);
+   314→   314→  -webkit-backdrop-filter: blur(12px);
+   315→   315→  border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+   316→   316→}
+   317→   317→
+   318→   318→/* Stronger glass for sticky headers */
+   319→   319→.glass-strong {
+   320→   320→  background: color-mix(in oklch, var(--card) 85%, transparent);
+   321→   321→  backdrop-filter: blur(16px);
+   322→   322→  -webkit-backdrop-filter: blur(16px);
+   323→   323→  border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+   324→   324→}
+   325→   325→
+   326→   326→/* Animated mesh-gradient background (4 radial blobs that slowly drift) */
+   327→   327→@keyframes mesh-shift {
+   328→   328→  0%   { background-position: 0% 0%, 100% 0%, 0% 100%, 100% 100%; }
+   329→   329→  25%  { background-position: 20% 10%, 80% 20%, 10% 90%, 90% 80%; }
+   330→   330→  50%  { background-position: 40% 30%, 60% 70%, 30% 60%, 70% 40%; }
+   331→   331→  75%  { background-position: 20% 50%, 80% 50%, 50% 90%, 50% 10%; }
+   332→   332→  100% { background-position: 0% 0%, 100% 0%, 0% 100%, 100% 100%; }
+   333→   333→}
+   334→   334→.mesh-gradient {
+   335→   335→  background-image:
+   336→   336→    radial-gradient(at 0% 0%,    color-mix(in oklch, var(--primary) 28%, transparent) 0, transparent 45%),
+   337→   337→    radial-gradient(at 100% 0%,  color-mix(in oklch, var(--chart-2) 26%, transparent) 0, transparent 50%),
+   338→   338→    radial-gradient(at 0% 100%,  color-mix(in oklch, var(--chart-3) 22%, transparent) 0, transparent 50%),
+   339→   339→    radial-gradient(at 100% 100%, color-mix(in oklch, var(--chart-4) 22%, transparent) 0, transparent 50%);
+   340→   340→  background-size: 180% 180%;
+   341→   341→  background-repeat: no-repeat;
+   342→   342→  animation: mesh-shift 20s ease-in-out infinite;
+   343→   343→}
+   344→   344→
+   345→   345→/* Shimmer skeleton — primary block skeleton */
+   346→   346→.skeleton {
+   347→   347→  background: linear-gradient(
+   348→   348→    90deg,
+   349→   349→    var(--muted) 25%,
+   350→   350→    color-mix(in oklch, var(--muted-foreground) 15%, transparent) 50%,
+   351→   351→    var(--muted) 75%
+   352→   352→  );
+   353→   353→  background-size: 200% 100%;
+   354→   354→  animation: shimmer 1.8s linear infinite;
+   355→   355→  border-radius: calc(var(--radius) - 4px);
+   356→   356→}
+   357→   357→
+   358→   358→/* Smaller skeleton for text lines */
+   359→   359→.skeleton-text {
+   360→   360→  background: linear-gradient(
+   361→   361→    90deg,
+   362→   362→    var(--muted) 25%,
+   363→   363→    color-mix(in oklch, var(--muted-foreground) 15%, transparent) 50%,
+   364→   364→    var(--muted) 75%
+   365→   365→  );
+   366→   366→  background-size: 200% 100%;
+   367→   367→  animation: shimmer 1.8s linear infinite;
+   368→   368→  height: 0.875rem;
+   369→   369→  border-radius: calc(var(--radius) - 6px);
+   370→   370→}
+   371→   371→
+   372→   372→/* Page entrance animation — applied to per-view wrapper */
+   373→   373→@keyframes page-enter {
+   374→   374→  from { opacity: 0; transform: translateY(6px); }
+   375→   375→  to   { opacity: 1; transform: translateY(0); }
+   376→   376→}
+   377→   377→.page-enter {
+   378→   378→  animation: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+   379→   379→}
+   380→   380→
+   381→   381→/* 3D tilt hover — adds a subtle perspective tilt to cards */
+   382→   382→.tilt-card {
+   383→   383→  transform: perspective(800px) rotateX(0deg) rotateY(0deg);
+   384→   384→  transition: transform 0.2s ease;
+   385→   385→  transform-style: preserve-3d;
+   386→   386→}
+   387→   387→.tilt-card:hover {
+   388→   388→  transform: perspective(800px) rotateX(2deg) rotateY(-2deg);
+   389→   389→}
+   390→   390→
+   391→   391→/* Animated gradient pill for the "running" status */
+   392→   392→.status-pill-running {
+   393→   393→  background: linear-gradient(
+   394→   394→    90deg,
+   395→   395→    color-mix(in oklch, var(--primary) 90%, transparent),
+   396→   396→    color-mix(in oklch, var(--chart-2) 90%, transparent)
+   397→   397→  );
+   398→   398→  background-size: 200% 100%;
+   399→   399→  animation: shimmer 3s linear infinite;
+   400→   400→  color: var(--primary-foreground);
+   401→   401→}
+   402→   402→
+   403→   403→/* Gradient text — primary → chart-2 */
+   404→   404→.gradient-text {
+   405→   405→  background: linear-gradient(135deg, var(--primary), var(--chart-2));
+   406→   406→  -webkit-background-clip: text;
+   407→   407→  background-clip: text;
+   408→   408→  color: transparent;
+   409→   409→}
+   410→   410→
+   411→   411→/* Concentric pulsing ring around a status dot */
+   412→   412→@keyframes ring-dot-pulse {
+   413→   413→  0%   { box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 50%, transparent); }
+   414→   414→  70%  { box-shadow: 0 0 0 8px color-mix(in oklch, var(--primary) 0%, transparent); }
+   415→   415→  100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 0%, transparent); }
+   416→   416→}
+   417→   417→.ring-dot {
+   418→   418→  position: relative;
+   419→   419→  display: inline-flex;
+   420→   420→  align-items: center;
+   421→   421→  justify-content: center;
+   422→   422→}
+   423→   423→.ring-dot::after {
+   424→   424→  content: '';
+   425→   425→  position: absolute;
+   426→   426→  inset: 0;
+   427→   427→  border-radius: inherit;
+   428→   428→  animation: ring-dot-pulse 1.8s ease-out infinite;
+   429→   429→  pointer-events: none;
+   430→   430→}
+   431→   431→
+   432→   432→/* Left-edge gradient stripe for active sidebar items */
+   433→   433→.sidebar-active-bar {
+   434→   434→  position: absolute;
+   435→   435→  left: 0;
+   436→   436→  top: 0;
+   437→   437→  bottom: 0;
+   438→   438→  width: 3px;
+   439→   439→  border-radius: 0 9999px 9999px 0;
+   440→   440→  background: linear-gradient(
+   441→   441→    to bottom,
+   442→   442→    var(--primary),
+   443→   443→    var(--chart-2)
+   444→   444→  );
+   445→   445→  pointer-events: none;
+   446→   446→}
+   447→   447→
+   448→   448→/* Button press micro-interaction */
+   449→   449→.btn-press {
+   450→   450→  transition: transform 0.12s ease;
+   451→   451→}
+   452→   452→.btn-press:active {
+   453→   453→  transform: scale(0.97);
+   454→   454→}
+   455→   455→
+   456→   456→/* Hover glow for cards — subtle primary-tinted box-shadow */
+   457→   457→.hover-glow {
+   458→   458→  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+   459→   459→}
+   460→   460→.hover-glow:hover {
+   461→   461→  box-shadow:
+   462→   462→    0 0 0 1px color-mix(in oklch, var(--primary) 30%, transparent),
+   463→   463→    0 8px 30px -10px color-mix(in oklch, var(--primary) 35%, transparent);
+   464→   464→  border-color: color-mix(in oklch, var(--primary) 30%, var(--border));
+   465→   465→}
+   466→   466→
+   467→   467→/* Thin scrollbar variant (for log panes, dropdowns) */
+   468→   468→.scrollbar-thin {
+   469→   469→  scrollbar-width: thin;
+   470→   470→  scrollbar-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent) transparent;
+   471→   471→}
+   472→   472→.scrollbar-thin::-webkit-scrollbar {
+   473→   473→  width: 6px;
+   474→   474→  height: 6px;
+   475→   475→}
+   476→   476→.scrollbar-thin::-webkit-scrollbar-track {
+   477→   477→  background: transparent;
+   478→   478→}
+   479→   479→.scrollbar-thin::-webkit-scrollbar-thumb {
+   480→   480→  background: color-mix(in oklch, var(--muted-foreground) 28%, transparent);
+   481→   481→  border-radius: 9999px;
+   482→   482→  border: 1px solid transparent;
+   483→   483→  background-clip: padding-box;
+   484→   484→}
+   485→   485→.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+   486→   486→  background: color-mix(in oklch, var(--muted-foreground) 45%, transparent);
+   487→   487→  background-clip: padding-box;
+   488→   488→}
+   489→   489→
+   490→   490→/* prefers-reduced-motion — disable all the new animations */
+   491→   491→@media (prefers-reduced-motion: reduce) {
+   492→   492→  .mesh-gradient,
+   493→   493→  .skeleton,
+   494→   494→  .skeleton-text,
+   495→   495→  .page-enter,
+   496→   496→  .tilt-card,
+   497→   497→  .tilt-card:hover,
+   498→   498→  .status-pill-running,
+   499→   499→  .ring-dot::after,
+   500→   500→  .btn-press,
+   501→   501→  .btn-press:active,
+   502→   502→  .hover-glow {
+   503→   503→    animation: none !important;
+   504→   504→    transition: none !important;
+   505→   505→    transform: none !important;
+   506→   506→  }
+   507→   507→}
+   508→   508→
+   509→   509→/* ============================================================
+   510→   510→   Task 14-d — User Preferences: density, animations, font-size
+   511→   511→   (appended; do not modify above)
+   512→   512→   ============================================================ */
+   513→   513→
+   514→   514→/* Base font-size variable — overridden by applyPreferencesToDOM */
+   515→   515→:root {
+   516→   516→  --font-size-base: 16px;
+   517→   517→}
+   518→   518→body {
+   519→   519→  font-size: var(--font-size-base);
+   520→   520→}
+   521→   521→
+   522→   522→/* Compact density: shrink card paddings, gaps, and body text size.
+   523→   523→   Targets shadcn Card subcomponents via their data-slot attributes so
+   524→   524→   every existing Card across the app picks up the tighter spacing
+   525→   525→   automatically without per-view edits. */
+   526→   526→body.density-compact [data-slot="card"] {
+   527→   527→  gap: 0.75rem; /* gap-3 (was gap-6) */
+   528→   528→  padding-top: 0.75rem;
+   529→   529→  padding-bottom: 0.75rem;
+   530→   530→}
+   531→   531→body.density-compact [data-slot="card-header"] {
+   532→   532→  padding-left: 0.875rem;
+   533→   533→  padding-right: 0.875rem;
+   534→   534→  gap: 0.25rem;
+   535→   535→  padding-bottom: 0.5rem;
+   536→   536→}
+   537→   537→body.density-compact [data-slot="card-header"].border-b {
+   538→   538→  padding-bottom: 0.5rem;
+   539→   539→}
+   540→   540→body.density-compact [data-slot="card-content"] {
+   541→   541→  padding-left: 0.875rem;
+   542→   542→  padding-right: 0.875rem;
+   543→   543→}
+   544→   544→body.density-compact [data-slot="card-footer"] {
+   545→   545→  padding-left: 0.875rem;
+   546→   546→  padding-right: 0.875rem;
+   547→   547→  padding-top: 0.5rem;
+   548→   548→}
+   549→   549→/* Tighten common grid gaps in compact mode */
+   550→   550→body.density-compact .grid {
+   551→   551→  gap: 0.5rem;
+   552→   552→}
+   553→   553→body.density-compact .space-y-6 > * + * {
+   554→   554→  margin-top: 0.75rem;
+   555→   555→}
+   556→   556→body.density-compact .space-y-4 > * + * {
+   557→   557→  margin-top: 0.5rem;
+   558→   558→}
+   559→   559→body.density-compact .space-y-3 > * + * {
+   560→   560→  margin-top: 0.375rem;
+   561→   561→}
+   562→   562→/* Body text shrinks slightly in compact mode */
+   563→   563→body.density-compact {
+   564→   564→  font-size: 0.875rem; /* 14px */
+   565→   565→}
+   566→   566→body.density-compact p,
+   567→   567→body.density-compact li,
+   568→   568→body.density-compact span,
+   569→   569→body.density-compact label {
+   570→   570→  line-height: 1.4;
+   571→   571→}
+   572→   572→body.density-compact .text-sm {
+   573→   573→  font-size: 0.8125rem; /* 13px */
+   574→   574→}
+   575→   575→
+   576→   576→/* Animations disabled: when the user turns off animations, kill all
+   577→   577→   animation/transition globally. Important so user choice wins over
+   578→   578→   component-level declarations. */
+   579→   579→body.animations-disabled *,
+   580→   580→body.animations-disabled *::before,
+   581→   581→body.animations-disabled *::after {
+   582→   582→  animation: none !important;
+   583→   583→  transition: none !important;
+   584→   584→  scroll-behavior: auto !important;
+   585→   585→}
+   586→   586→
+   587→   587→/* OS prefers-reduced-motion reflection (controlled by reduceMotion flag) */
+   588→   588→body.reduce-motion *,
+   589→   589→body.reduce-motion *::before,
+   590→   590→body.reduce-motion *::after {
+   591→   591→  animation-duration: 0.001ms !important;
+   592→   592→  animation-iteration-count: 1 !important;
+   593→   593→  transition-duration: 0.001ms !important;
+   594→   594→  scroll-behavior: auto !important;
+   595→   595→}
+   596→   596→
+   597→   597→/* Tooltips disabled: hide radix tooltip triggers' floating layer.
+   598→   598→   The Tooltip component renders into a portal so we can't easily gate it
+   599→   599→   from CSS alone — components that read showTooltips should skip rendering
+   600→   600→   the Tooltip wrapper. We leave this hook in place in case any inline
+   601→   601→   title attributes are used. */
+   602→   602→body.tooltips-disabled [data-radix-tooltip] {
+   603→   603→  display: none !important;
+   604→   604→}
+   605→   605→
+   606→   606→/* ============================================================
+   607→   607→   Task 14-e — Compare fuzzy matching + designer polish (appended)
+   608→   608→   Unique class names to avoid collisions with other agents.
+   609→   609→   ============================================================ */
+   610→   610→
+   611→   611→/* Consistent tooltip-content wrapper — applies a max width, balanced text,
+   612→   612→   and a subtle border tint so tooltips look uniform across views. */
+   613→   613→.tooltip-content-14e {
+   614→   614→  max-width: 18rem;
+   615→   615→  text-align: left;
+   616→   616→  line-height: 1.35;
+   617→   617→  white-space: normal;
+   618→   618→}
+   619→   619→
+   620→   620→/* Focus-ring utility — apply via className="focus-ring-14e" on any focusable
+   621→   621→   element. Uses outline (not box-shadow) so it doesn't get clipped by
+   622→   622→   overflow-hidden ancestors. */
+   623→   623→.focus-ring-14e:focus-visible {
+   624→   624→  outline: 2px solid color-mix(in oklch, var(--ring) 60%, transparent);
+   625→   625→  outline-offset: 2px;
+   626→   626→  border-radius: calc(var(--radius) - 2px);
+   627→   627→}
+   628→   628→
+   629→   629→/* Example-chip / example-card hover — subtle scale-105 lift + primary border.
+   630→   630→   Pairs with .card-hover-lift for full card effect. */
+   631→   631→.example-chip-14e {
+   632→   632→  transition: transform 0.15s ease, border-color 0.15s ease,
+   633→   633→    box-shadow 0.15s ease, background-color 0.15s ease;
+   634→   634→  cursor: pointer;
+   635→   635→  will-change: transform;
+   636→   636→}
+   637→   637→.example-chip-14e:hover {
+   638→   638→  transform: scale(1.05);
+   639→   639→  border-color: color-mix(in oklch, var(--primary) 55%, var(--border));
+   640→   640→  box-shadow: 0 6px 18px -8px color-mix(in oklch, var(--primary) 40%, transparent);
+   641→   641→}
+   642→   642→.example-chip-14e:active {
+   643→   643→  transform: scale(0.99);
+   644→   644→}
+   645→   645→
+   646→   646→/* Installing-pulse — animated striped progress bar (45deg stripes sliding
+   647→   647→   to the right). Use as the inner fill of a Progress component. */
+   648→   648→@keyframes installing-pulse-14e-stripes {
+   649→   649→  from { background-position: 0 0; }
+   650→   650→  to   { background-position: 28px 0; }
+   651→   651→}
+   652→   652→.installing-pulse-14e {
+   653→   653→  background-image: linear-gradient(
+   654→   654→    45deg,
+   655→   655→    color-mix(in oklch, var(--primary) 85%, transparent) 25%,
+   656→   656→    transparent 25%,
+   657→   657→    transparent 50%,
+   658→   658→    color-mix(in oklch, var(--primary) 85%, transparent) 50%,
+   659→   659→    color-mix(in oklch, var(--primary) 85%, transparent) 75%,
+   660→   660→    transparent 75%,
+   661→   661→    transparent
+   662→   662→  );
+   663→   663→  background-size: 28px 28px;
+   664→   664→  background-color: color-mix(in oklch, var(--primary) 60%, transparent);
+   665→   665→  animation: installing-pulse-14e-stripes 0.9s linear infinite;
+   666→   666→}
+   667→   667→
+   668→   668→/* Kbd hint — small bordered chip used for keyboard shortcut hints inside
+   669→   669→   tooltips / button captions. */
+   670→   670→.kbd-14e {
+   671→   671→  display: inline-flex;
+   672→   672→  align-items: center;
+   673→   673→  justify-content: center;
+   674→   674→  min-width: 1.25rem;
+   675→   675→  height: 1.1rem;
+   676→   676→  padding: 0 0.3rem;
+   677→   677→  border: 1px solid color-mix(in oklch, var(--border) 80%, transparent);
+   678→   678→  border-bottom-width: 2px;
+   679→   679→  border-radius: 4px;
+   680→   680→  background: color-mix(in oklch, var(--muted) 60%, transparent);
+   681→   681→  font-family: var(--font-mono);
+   682→   682→  font-size: 0.65rem;
+   683→   683→  line-height: 1;
+   684→   684→  color: var(--foreground);
+   685→   685→  user-select: none;
+   686→   686→}
+   687→   687→
+   688→   688→/* Section title with tooltip icon — keeps the icon vertically aligned with
+   689→   689→   the heading text and gives it a hover affordance. */
+   690→   690→.section-title-info-14e {
+   691→   691→  display: inline-flex;
+   692→   692→  align-items: center;
+   693→   693→  gap: 0.25rem;
+   694→   694→  cursor: help;
+   695→   695→  color: var(--muted-foreground);
+   696→   696→  transition: color 0.15s ease;
+   697→   697→}
+   698→   698→.section-title-info-14e:hover {
+   699→   699→  color: var(--primary);
+   700→   700→}
+   701→   701→
+   702→   702→/* Recent-jobs mini-list item — compact clickable row. */
+   703→   703→.recent-job-row-14e {
+   704→   704→  display: flex;
+   705→   705→  align-items: center;
+   706→   706→  gap: 0.5rem;
+   707→   707→  padding: 0.4rem 0.6rem;
+   708→   708→  border-radius: calc(var(--radius) - 4px);
+   709→   709→  border: 1px solid transparent;
+   710→   710→  cursor: pointer;
+   711→   711→  transition: background-color 0.15s ease, border-color 0.15s ease;
+   712→   712→  font-size: 0.75rem;
+   713→   713→}
+   714→   714→.recent-job-row-14e:hover {
+   715→   715→  background: color-mix(in oklch, var(--accent) 60%, transparent);
+   716→   716→  border-color: color-mix(in oklch, var(--primary) 30%, transparent);
+   717→   717→}
+   718→   718→
+   719→   719→/* Compare fuzzy-match group header — slight emphasis so canonical labels
+   720→   720→   stand out from the per-job variant labels shown in tooltips. */
+   721→   721→.compare-canonical-label-14e {
+   722→   722→  font-weight: 600;
+   723→   723→  color: var(--foreground);
+   724→   724→}
+   725→   725→.compare-variant-chip-14e {
+   726→   726→  display: inline-block;
+   727→   727→  margin-left: 0.25rem;
+   728→   728→  padding: 0 0.3rem;
+   729→   729→  border-radius: 3px;
+   730→   730→  background: color-mix(in oklch, var(--muted) 70%, transparent);
+   731→   731→  color: var(--muted-foreground);
+   732→   732→  font-size: 0.6rem;
+   733→   733→  font-family: var(--font-mono);
+   734→   734→  font-weight: 400;
+   735→   735→}
+   736→   736→
+   737→   737→/* prefers-reduced-motion — disable Task 14-e hover scales + animations */
+   738→   738→@media (prefers-reduced-motion: reduce) {
+   739→   739→  .example-chip-14e,
+   740→   740→  .example-chip-14e:hover,
+   741→   741→  .example-chip-14e:active,
+   742→   742→  .installing-pulse-14e,
+   743→   743→  .recent-job-row-14e {
+   744→   744→    animation: none !important;
+   745→   745→    transition: none !important;
+   746→   746→    transform: none !important;
+   747→   747→  }
+   748→   748→}
+   749→   749→
+   750→   750→/* ============================================================
+   751→   751→   Task 15-d — Styling polish round 15
+   752→   752→   Page transitions, table styling, micro-interactions, ambient
+   753→   753→   blobs, focus rings, glass effects, scroll shadows.
+   754→   754→   Unique -15d suffix to avoid collisions with prior rounds.
+   755→   755→   ============================================================ */
+   756→   756→
+   757→   757→/* --- Directional page-transition slides -------------------------------
+   758→   758→   Applied by <PageTransition viewKey=…> (page-transition.tsx).
+   759→   759→   Forward navigation (overview → rfd3) uses .page-transition-slide-left-15d
+   760→   760→   (content enters from the right and settles left into place).
+   761→   761→   Backward navigation uses .page-transition-slide-right-15d. */
+   762→   762→@keyframes page-slide-left-15d {
+   763→   763→  from { opacity: 0; transform: translateX(28px); }
+   764→   764→  to   { opacity: 1; transform: translateX(0); }
+   765→   765→}
+   766→   766→@keyframes page-slide-right-15d {
+   767→   767→  from { opacity: 0; transform: translateX(-28px); }
+   768→   768→  to   { opacity: 1; transform: translateX(0); }
+   769→   769→}
+   770→   770→.page-transition-slide-left-15d {
+   771→   771→  animation: page-slide-left-15d 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+   772→   772→}
+   773→   773→.page-transition-slide-right-15d {
+   774→   774→  animation: page-slide-right-15d 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+   775→   775→}
+   776→   776→
+   777→   777→/* --- Ambient floating blob --------------------------------------------
+   778→   778→   Slow vertical float (0 → -8px → 0 over 6s). Pair with .ambient-blob-15d
+   779→   779→   which renders the actual gradient blob via ::before. */
+   780→   780→@keyframes ambient-float-15d {
+   781→   781→  0%, 100% { transform: translateY(0) translateX(0); }
+   782→   782→  50%      { transform: translateY(-8px) translateX(4px); }
+   783→   783→}
+   784→   784→.ambient-float-15d {
+   785→   785→  animation: ambient-float-15d 6s ease-in-out infinite;
+   786→   786→  will-change: transform;
+   787→   787→}
+   788→   788→
+   789→   789→/* .ambient-blob-15d renders a large blurred radial blob in the background
+   790→   790→   of a card via ::before. The blob sits behind content (z-index: -1) and
+   791→   791→   is very subtle (8–12% opacity) so it never hurts readability.
+   792→   792→   The element itself should have `position: relative` and `overflow: hidden`
+   793→   793→   for the blob to be clipped correctly. */
+   794→   794→.ambient-blob-15d {
+   795→   795→  position: relative;
+   796→   796→  isolation: isolate;
+   797→   797→}
+   798→   798→.ambient-blob-15d::before {
+   799→   799→  content: '';
+   800→   800→  position: absolute;
+   801→   801→  inset: -20% -10% auto auto;
+   802→   802→  width: 60%;
+   803→   803→  height: 60%;
+   804→   804→  background: radial-gradient(
+   805→   805→    circle at center,
+   806→   806→    color-mix(in oklch, var(--primary) 18%, transparent) 0%,
+   807→   807→    color-mix(in oklch, var(--chart-2) 14%, transparent) 35%,
+   808→   808→    transparent 70%
+   809→   809→  );
+   810→   810→  filter: blur(28px);
+   811→   811→  opacity: 0.55;
+   812→   812→  pointer-events: none;
+   813→   813→  z-index: -1;
+   814→   814→  animation: ambient-float-15d 8s ease-in-out infinite;
+   815→   815→}
+   816→   816→.ambient-blob-15d.ambient-blob-anchor-bl::before {
+   817→   817→  inset: auto auto -20% -10%;
+   818→   818→}
+   819→   819→.ambient-blob-15d.ambient-blob-anchor-tl::before {
+   820→   820→  inset: -20% auto auto -10%;
+   821→   821→}
+   822→   822→
+   823→   823→/* --- Glass card ------------------------------------------------------- */
+   824→   824→.glass-card-15d {
+   825→   825→  background: color-mix(in oklch, var(--card) 72%, transparent);
+   826→   826→  backdrop-filter: blur(14px);
+   827→   827→  -webkit-backdrop-filter: blur(14px);
+   828→   828→  border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+   829→   829→  border-radius: calc(var(--radius) + 4px);
+   830→   830→  box-shadow:
+   831→   831→    inset 0 1px 0 0 color-mix(in oklch, var(--foreground) 6%, transparent),
+   832→   832→    0 4px 18px -10px color-mix(in oklch, var(--primary) 18%, transparent);
+   833→   833→}
+   834→   834→
+   835→   835→/* --- Table row hover --------------------------------------------------
+   836→   836→   Add to <tbody> or to individual <tr>. Soft primary-tinted bg + a 2px
+   837→   837→   left-edge accent bar that fades in on hover. */
+   838→   838→.table-row-hover-15d tbody tr,
+   839→   839→.table-row-hover-15d > tr {
+   840→   840→  position: relative;
+   841→   841→  transition: background-color 180ms ease;
+   842→   842→}
+   843→   843→.table-row-hover-15d tbody tr::before,
+   844→   844→.table-row-hover-15d > tr::before {
+   845→   845→  content: '';
+   846→   846→  position: absolute;
+   847→   847→  left: 0;
+   848→   848→  top: 0;
+   849→   849→  bottom: 0;
+   850→   850→  width: 2px;
+   851→   851→  background: linear-gradient(to bottom, var(--primary), var(--chart-2));
+   852→   852→  opacity: 0;
+   853→   853→  transition: opacity 180ms ease;
+   854→   854→  pointer-events: none;
+   855→   855→}
+   856→   856→.table-row-hover-15d tbody tr:hover,
+   857→   857→.table-row-hover-15d > tr:hover {
+   858→   858→  background: color-mix(in oklch, var(--primary) 4%, transparent);
+   859→   859→}
+   860→   860→.table-row-hover-15d tbody tr:hover::before,
+   861→   861→.table-row-hover-15d > tr:hover::before {
+   862→   862→  opacity: 1;
+   863→   863→}
+   864→   864→
+   865→   865→/* --- Selected row style ---------------------------------------------- */
+   866→   866→.table-row-selected-15d {
+   867→   867→  background: color-mix(in oklch, var(--primary) 5%, transparent) !important;
+   868→   868→  box-shadow: inset 2px 0 0 0 var(--primary);
+   869→   869→}
+   870→   870→
+   871→   871→/* --- Shimmer bar (top border for loading cards) ----------------------
+   872→   872→   Thin animated gradient strip that can be placed at the top of a card
+   873→   873→   (e.g. while data loads). Use as a 2px high element with `block`. */
+   874→   874→@keyframes shimmer-bar-sweep-15d {
+   875→   875→  0%   { background-position: -150% 0; }
+   876→   876→  100% { background-position: 250% 0; }
+   877→   877→}
+   878→   878→.shimmer-bar-15d {
+   879→   879→  display: block;
+   880→   880→  width: 100%;
+   881→   881→  height: 2px;
+   882→   882→  background: linear-gradient(
+   883→   883→    90deg,
+   884→   884→    transparent 0%,
+   885→   885→    color-mix(in oklch, var(--primary) 55%, transparent) 35%,
+   886→   886→    color-mix(in oklch, var(--chart-2) 65%, transparent) 50%,
+   887→   887→    color-mix(in oklch, var(--primary) 55%, transparent) 65%,
+   888→   888→    transparent 100%
+   889→   889→  );
+   890→   890→  background-size: 200% 100%;
+   891→   891→  animation: shimmer-bar-sweep-15d 2.4s linear infinite;
+   892→   892→  border-radius: 9999px;
+   893→   893→  pointer-events: none;
+   894→   894→}
+   895→   895→
+   896→   896→/* --- Button shine (sweep on hover) -----------------------------------
+   897→   897→   Add to any button. A diagonal light streak sweeps across on hover. */
+   898→   898→.btn-shine-15d {
+   899→   899→  position: relative;
+   900→   900→  overflow: hidden;
+   901→   901→  isolation: isolate;
+   902→   902→}
+   903→   903→.btn-shine-15d::after {
+   904→   904→  content: '';
+   905→   905→  position: absolute;
+   906→   906→  top: 0;
+   907→   907→  left: -75%;
+   908→   908→  width: 50%;
+   909→   909→  height: 100%;
+   910→   910→  background: linear-gradient(
+   911→   911→    120deg,
+   912→   912→    transparent 0%,
+   913→   913→    color-mix(in oklch, var(--primary-foreground) 35%, transparent) 50%,
+   914→   914→    transparent 100%
+   915→   915→  );
+   916→   916→  transform: skewX(-22deg);
+   917→   917→  pointer-events: none;
+   918→   918→  z-index: 1;
+   919→   919→  opacity: 0;
+   920→   920→  transition: left 520ms ease, opacity 220ms ease;
+   921→   921→}
+   922→   922→.btn-shine-15d:hover::after {
+   923→   923→  left: 130%;
+   924→   924→  opacity: 1;
+   925→   925→}
+   926→   926→
+   927→   927→/* --- Enhanced focus ring --------------------------------------------- */
+   928→   928→.focus-ring-15d:focus-visible {
+   929→   929→  outline: 2px solid color-mix(in oklch, var(--primary) 60%, transparent);
+   930→   930→  outline-offset: 2px;
+   931→   931→  box-shadow:
+   932→   932→    0 0 0 4px color-mix(in oklch, var(--primary) 20%, transparent);
+   933→   933→  border-radius: calc(var(--radius) - 2px);
+   934→   934→  transition: box-shadow 120ms ease, outline-color 120ms ease;
+   935→   935→}
+   936→   936→
+   937→   937→/* --- Icon-only button styling ---------------------------------------- */
+   938→   938→.icon-button-15d {
+   939→   939→  display: inline-flex;
+   940→   940→  align-items: center;
+   941→   941→  justify-content: center;
+   942→   942→  aspect-ratio: 1 / 1;
+   943→   943→  border-radius: calc(var(--radius) - 2px);
+   944→   944→  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+   945→   945→    background-color 180ms ease, color 180ms ease;
+   946→   946→  will-change: transform;
+   947→   947→}
+   948→   948→.icon-button-15d:hover {
+   949→   949→  transform: scale(1.05);
+   950→   950→}
+   951→   951→.icon-button-15d:active {
+   952→   952→  transform: scale(0.95);
+   953→   953→}
+   954→   954→.icon-button-15d:focus-visible {
+   955→   955→  outline: 2px solid color-mix(in oklch, var(--primary) 60%, transparent);
+   956→   956→  outline-offset: 2px;
+   957→   957→  box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 20%, transparent);
+   958→   958→}
+   959→   959→
+   960→   960→/* --- Badge pulse (for "running" / "live" indicators) ----------------- */
+   961→   961→@keyframes badge-pulse-15d {
+   962→   962→  0%   { transform: scale(1); opacity: 0.8; }
+   963→   963→  50%  { transform: scale(1.1); opacity: 1; }
+   964→   964→  100% { transform: scale(1); opacity: 0.8; }
+   965→   965→}
+   966→   966→.badge-pulse-15d {
+   967→   967→  animation: badge-pulse-15d 1.6s ease-in-out infinite;
+   968→   968→  transform-origin: center;
+   969→   969→  will-change: transform, opacity;
+   970→   970→}
+   971→   971→
+   972→   972→/* --- Gradient divider (fade in from edges) --------------------------- */
+   973→   973→.divider-gradient-15d {
+   974→   974→  height: 1px;
+   975→   975→  width: 100%;
+   976→   976→  background: linear-gradient(
+   977→   977→    to right,
+   978→   978→    transparent 0%,
+   979→   979→    color-mix(in oklch, var(--border) 90%, transparent) 18%,
+   980→   980→    color-mix(in oklch, var(--border) 90%, transparent) 82%,
+   981→   981→    transparent 100%
+   982→   982→  );
+   983→   983→  border: 0;
+   984→   984→  margin: 0;
+   985→   985→}
+   986→   986→
+   987→   987→/* --- Scroll shadows ---------------------------------------------------
+   988→   988→   Add .scroll-shadow-top-15d / .scroll-shadow-bottom-15d to elements
+   989→   989→   that scroll (or to a sticky header/footer inside a scroll container).
+   990→   990→   They paint a soft inner shadow indicating there's more content above
+   991→   991→   or below the visible region. */
+   992→   992→.scroll-shadow-top-15d {
+   993→   993→  position: sticky;
+   994→   994→  top: 0;
+   995→   995→  z-index: 1;
+   996→   996→  pointer-events: none;
+   997→   997→}
+   998→   998→.scroll-shadow-top-15d::before {
+   999→   999→  content: '';
+  1000→  1000→  position: absolute;
+  1001→  1001→  inset: 0;
+  1002→  1002→  height: 8px;
+  1003→  1003→  background: linear-gradient(
+  1004→  1004→    to bottom,
+  1005→  1005→    color-mix(in oklch, var(--foreground) 10%, transparent),
+  1006→  1006→    transparent
+  1007→  1007→  );
+  1008→  1008→  pointer-events: none;
+  1009→  1009→}
+  1010→  1010→.scroll-shadow-bottom-15d {
+  1011→  1011→  position: sticky;
+  1012→  1012→  bottom: 0;
+  1013→  1013→  z-index: 1;
+  1014→  1014→  pointer-events: none;
+  1015→  1015→}
+  1016→  1016→.scroll-shadow-bottom-15d::after {
+  1017→  1017→  content: '';
+  1018→  1018→  position: absolute;
+  1019→  1019→  inset: 0;
+  1020→  1020→  height: 8px;
+  1021→  1021→  background: linear-gradient(
+  1022→  1022→    to top,
+  1023→  1023→    color-mix(in oklch, var(--foreground) 10%, transparent),
+  1024→  1024→    transparent
+  1025→  1025→  );
+  1026→  1026→  pointer-events: none;
+  1027→  1027→}
+  1028→  1028→
+  1029→  1029→/* --- Metric value glow (subtle text-shadow) -------------------------- */
+  1030→  1030→.metric-value-glow-15d {
+  1031→  1031→  text-shadow:
+  1032→  1032→    0 0 1px color-mix(in oklch, var(--primary) 18%, transparent),
+  1033→  1033→    0 0 8px color-mix(in oklch, var(--primary) 8%, transparent);
+  1034→  1034→}
+  1035→  1035→
+  1036→  1036→/* --- Tooltip 15d ----------------------------------------------------- */
+  1037→  1037→.tooltip-15d {
+  1038→  1038→  background: color-mix(in oklch, var(--card) 88%, transparent);
+  1039→  1039→  backdrop-filter: blur(16px);
+  1040→  1040→  -webkit-backdrop-filter: blur(16px);
+  1041→  1041→  border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+  1042→  1042→  border-radius: calc(var(--radius) - 4px);
+  1043→  1043→  padding: 0.25rem 0.5rem;
+  1044→  1044→  font-size: 0.75rem;
+  1045→  1045→  line-height: 1.35;
+  1046→  1046→  color: var(--foreground);
+  1047→  1047→  box-shadow: 0 6px 18px -6px color-mix(in oklch, var(--primary) 22%, transparent);
+  1048→  1048→  animation: fade-in-up 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  1049→  1049→  max-width: 18rem;
+  1050→  1050→  text-align: left;
+  1051→  1051→}
+  1052→  1052→
+  1053→  1053→/* --- prefers-reduced-motion — disable all Task 15-d animations ------- */
+  1054→  1054→@media (prefers-reduced-motion: reduce) {
+  1055→  1055→  .page-transition-slide-left-15d,
+  1056→  1056→  .page-transition-slide-right-15d,
+  1057→  1057→  .ambient-float-15d,
+  1058→  1058→  .ambient-blob-15d::before,
+  1059→  1059→  .shimmer-bar-15d,
+  1060→  1060→  .btn-shine-15d::after,
+  1061→  1061→  .icon-button-15d,
+  1062→  1062→  .icon-button-15d:hover,
+  1063→  1063→  .icon-button-15d:active,
+  1064→  1064→  .badge-pulse-15d,
+  1065→  1065→  .tooltip-15d,
+  1066→  1066→  .table-row-hover-15d tbody tr,
+  1067→  1067→  .table-row-hover-15d > tr,
+  1068→  1068→  .table-row-hover-15d tbody tr::before,
+  1069→  1069→  .table-row-hover-15d > tr::before {
+  1070→  1070→    animation: none !important;
+  1071→  1071→    transition: none !important;
+  1072→  1072→    transform: none !important;
+  1073→  1073→  }
+  1074→  1074→}
+  1075→  1075→

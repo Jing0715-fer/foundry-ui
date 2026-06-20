@@ -23,7 +23,11 @@ import {
   Activity,
   BarChart3,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  Download,
+  FileJson,
+  FileText,
   Gauge,
   Lightbulb,
   ListChecks,
@@ -40,9 +44,19 @@ import type { Job, JobStatus, ModelType } from '@/lib/types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { ModelTypeBadge, StatusBadge, EmptyState } from '@/components/shared/ui';
 import { Sparkline } from '@/components/charts';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+import { downloadCSV, downloadJSON, exportFilename } from '@/lib/export-utils';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -303,7 +317,7 @@ function ChartCard({
   return (
     <Card
       className={cn(
-        'ambient-blob-15d relative overflow-hidden',
+        'depth-shadow-17r card-glow-16e ambient-blob-15d relative overflow-hidden',
         className,
       )}
     >
@@ -568,7 +582,7 @@ function JobsPerDayChart({ buckets }: { buckets: DayBucket[] }) {
       {/* Tooltip */}
       {hoverIdx !== null && hoverIdx >= 0 && hoverIdx < n && (
         <div
-          className="pointer-events-none absolute z-10 rounded-md border bg-popover/95 px-3 py-2 text-xs shadow-md backdrop-blur"
+          className="tooltip-card-16e pointer-events-none absolute z-10"
           style={{
             left: Math.min(
               Math.max(8, padL + (n > 1 ? hoverIdx * xStep : innerW / 2) - 70),
@@ -739,7 +753,7 @@ function ModelUsageDonut({ counts }: { counts: Map<ModelType, number> }) {
         </svg>
         {/* Center label */}
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <div className="text-2xl font-bold tabular-nums">
+          <div className="kpi-number-16e text-2xl font-bold tabular-nums">
             {hoverIdx !== null ? arcs[hoverIdx].count : total}
           </div>
           <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -987,7 +1001,7 @@ function DurationTrendChart({ days }: { days: DayDuration[] }) {
       {/* Tooltip */}
       {hoverIdx !== null && days[hoverIdx] && days[hoverIdx].count > 0 && (
         <div
-          className="pointer-events-none absolute z-10 rounded-md border bg-popover/95 px-3 py-2 text-xs shadow-md backdrop-blur"
+          className="tooltip-card-16e pointer-events-none absolute z-10"
           style={{
             left: Math.min(Math.max(8, xAt(hoverIdx) - 60), Math.max(8, width - 140)),
             top: 6,
@@ -1036,6 +1050,36 @@ function DurationTrendChart({ days }: { days: DayDuration[] }) {
 // (f) Confidence (pLDDT) histogram
 // ---------------------------------------------------------------------------
 
+interface PlddtBucket {
+  min: number;
+  max: number;
+  label: string;
+  color: string;
+  count: number;
+}
+
+/**
+ * Pure helper — buckets pLDDT metric values (across the supplied jobs) into
+ * the standard histogram ranges. Extracted from `ConfidenceHistogram` so the
+ * Analytics export dropdown (Task 16-c) can reuse the exact same bucketing
+ * logic when serializing pLDDT distribution to CSV.
+ */
+function computePlddtBuckets(jobs: Job[]): { buckets: PlddtBucket[]; total: number } {
+  const plddtValues = jobs
+    .map((j) => getMetricNumber(j, 'plddt'))
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+  const buckets: PlddtBucket[] = PLDDT_BUCKETS.map((b) => ({
+    ...b,
+    count: plddtValues.filter((v) => v >= b.min && v < b.max).length,
+  }));
+  // Values exactly at 100 fall outside `v < b.max` for the last bucket, so
+  // we top them up explicitly.
+  if (plddtValues.some((v) => v === 100) && buckets.length > 0) {
+    buckets[buckets.length - 1]!.count += plddtValues.filter((v) => v === 100).length;
+  }
+  return { buckets, total: plddtValues.length };
+}
+
 function ConfidenceHistogram({ jobs }: { jobs: Job[] }) {
   const [ref, w] = useElementWidth<HTMLDivElement>();
   const [hoverIdx, setHoverIdx] = React.useState<number | null>(null);
@@ -1048,19 +1092,9 @@ function ConfidenceHistogram({ jobs }: { jobs: Job[] }) {
   const innerW = Math.max(1, width - padL - padR);
   const innerH = Math.max(1, height - padT - padB);
 
-  // Collect pLDDT values from completed jobs
-  const plddtValues = jobs
-    .map((j) => getMetricNumber(j, 'plddt'))
-    .filter((v): v is number => v !== null && Number.isFinite(v));
-
-  const buckets = PLDDT_BUCKETS.map((b) => ({
-    ...b,
-    count: plddtValues.filter((v) => v >= b.min && v < b.max).length,
-  }));
-  // Values exactly at 100 go in the last bucket
-  if (plddtValues.some((v) => v === 100)) {
-    buckets[buckets.length - 1].count += plddtValues.filter((v) => v === 100).length;
-  }
+  const { buckets, total: plddtCount } = computePlddtBuckets(jobs);
+  // Reuse the same bucket array for rendering — `count` and `color`/`label`
+  // are stable across calls when the input jobs are unchanged.
 
   const maxCount = Math.max(1, ...buckets.map((b) => b.count));
   const niceMax = Math.ceil(maxCount / 4) * 4 || 4;
@@ -1070,10 +1104,10 @@ function ConfidenceHistogram({ jobs }: { jobs: Job[] }) {
   const barW = colW * 0.8;
   const barPad = (colW - barW) / 2;
 
-  const ariaLabel = `Histogram of pLDDT confidence scores across ${plddtValues.length} completed jobs. ` +
+  const ariaLabel = `Histogram of pLDDT confidence scores across ${plddtCount} completed jobs. ` +
     buckets.map((b) => `${b.label}: ${b.count}`).join('; ') + '.';
 
-  if (plddtValues.length === 0) {
+  if (plddtCount === 0) {
     return (
       <div className="flex h-48 flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
         <Gauge className="h-6 w-6 opacity-40" />
@@ -1356,7 +1390,7 @@ function TopJobsTable({
   }
 
   return (
-    <Card className="overflow-hidden">
+    <Card className="card-glow-16e overflow-hidden">
       <CardHeader className="pb-2">
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -1368,7 +1402,7 @@ function TopJobsTable({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="p-0">
+      <CardContent className="scrollbar-thin-16e p-0">
         {jobs.length === 0 ? (
           <div className="px-4 py-6 text-center text-xs text-muted-foreground">{emptyText}</div>
         ) : (
@@ -1655,6 +1689,162 @@ export function AnalyticsView() {
     dayBuckets,
   });
 
+  // Task 16-c — analytics export handlers. Each CSV option serializes the
+  // underlying data of its corresponding chart to a flat row list. The
+  // "All data as JSON" option bundles every dataset (plus the KPI block)
+  // into a single nested object so it round-trips cleanly through any
+  // downstream consumer. Filenames follow `foundry-analytics-{section}-YYYY-MM-DD-HHmm.{ext}`.
+  const plddtBuckets = computePlddtBuckets(completedJobs);
+
+  const handleExportJobsPerDay = () => {
+    if (dayBuckets.length === 0) {
+      toast.error('No jobs-per-day data to export.');
+      return;
+    }
+    const rows: Record<string, unknown>[] = dayBuckets.map((b) => {
+      const total =
+        b.counts.completed +
+        b.counts.failed +
+        b.counts.cancelled +
+        b.counts.running +
+        b.counts.queued;
+      return {
+        date: b.key,
+        label: b.label,
+        completed: b.counts.completed,
+        failed: b.counts.failed,
+        cancelled: b.counts.cancelled,
+        running: b.counts.running,
+        queued: b.counts.queued,
+        total,
+      };
+    });
+    downloadCSV(exportFilename('foundry-analytics-jobs-per-day', 'csv'), rows);
+    toast.success(`Exported ${rows.length} day${rows.length === 1 ? '' : 's'} of jobs-per-day data.`);
+  };
+
+  const handleExportModelUsage = () => {
+    const total = Array.from(modelCounts.values()).reduce((a, b) => a + b, 0);
+    if (total === 0) {
+      toast.error('No model-usage data to export.');
+      return;
+    }
+    const rows: Record<string, unknown>[] = MODEL_DISPLAY.map((m) => {
+      const count = modelCounts.get(m.type) ?? 0;
+      return {
+        modelType: m.type,
+        label: m.label,
+        count,
+        fraction: total > 0 ? count / total : 0,
+      };
+    });
+    downloadCSV(exportFilename('foundry-analytics-model-usage', 'csv'), rows);
+    toast.success(`Exported model usage across ${rows.length} model types.`);
+  };
+
+  const handleExportDurationTrend = () => {
+    const withData = dayDurations.filter((d) => d.count > 0);
+    if (withData.length === 0) {
+      toast.error('No duration-trend data to export.');
+      return;
+    }
+    const rows: Record<string, unknown>[] = dayDurations.map((d) => ({
+      date: d.key,
+      label: d.label,
+      avgSec: d.avg,
+      minSec: d.min,
+      maxSec: d.max,
+      jobCount: d.count,
+    }));
+    downloadCSV(exportFilename('foundry-analytics-duration-trend', 'csv'), rows);
+    toast.success(`Exported duration trend for ${dayDurations.length} day${dayDurations.length === 1 ? '' : 's'}.`);
+  };
+
+  const handleExportPlddtDistribution = () => {
+    if (plddtBuckets.total === 0) {
+      toast.error('No pLDDT distribution data to export.');
+      return;
+    }
+    const rows: Record<string, unknown>[] = plddtBuckets.buckets.map((b) => ({
+      label: b.label,
+      min: b.min,
+      max: b.max,
+      count: b.count,
+      fraction: plddtBuckets.total > 0 ? b.count / plddtBuckets.total : 0,
+    }));
+    downloadCSV(exportFilename('foundry-analytics-plddt-distribution', 'csv'), rows);
+    toast.success(`Exported pLDDT distribution (${plddtBuckets.total} value${plddtBuckets.total === 1 ? '' : 's'} across ${rows.length} buckets).`);
+  };
+
+  const handleExportAllJSON = () => {
+    if (filteredJobs.length === 0) {
+      toast.error('No analytics data to export.');
+      return;
+    }
+    const totalModelJobs = Array.from(modelCounts.values()).reduce((a, b) => a + b, 0);
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      range: typeof range === 'number' ? `${range}d` : 'all',
+      kpis: {
+        totalJobs,
+        completedJobs: completedJobs.length,
+        successRate,
+        totalComputeSec,
+        avgDuration,
+      },
+      jobsPerDay: dayBuckets.map((b) => ({
+        date: b.key,
+        label: b.label,
+        completed: b.counts.completed,
+        failed: b.counts.failed,
+        cancelled: b.counts.cancelled,
+        running: b.counts.running,
+        queued: b.counts.queued,
+      })),
+      modelUsage: MODEL_DISPLAY.map((m) => ({
+        modelType: m.type,
+        label: m.label,
+        count: modelCounts.get(m.type) ?? 0,
+        fraction: totalModelJobs > 0 ? (modelCounts.get(m.type) ?? 0) / totalModelJobs : 0,
+      })),
+      durationTrend: dayDurations.map((d) => ({
+        date: d.key,
+        label: d.label,
+        avgSec: d.avg,
+        minSec: d.min,
+        maxSec: d.max,
+        jobCount: d.count,
+      })),
+      plddtDistribution: plddtBuckets.buckets.map((b) => ({
+        label: b.label,
+        min: b.min,
+        max: b.max,
+        count: b.count,
+      })),
+      statusBreakdown: STATUS_ORDER.map((s) => ({
+        status: s,
+        count: statusCounts[s] ?? 0,
+        fraction: totalJobs > 0 ? (statusCounts[s] ?? 0) / totalJobs : 0,
+      })),
+      slowestJobs: slowest.map((j) => ({
+        id: j.id,
+        title: j.title,
+        modelType: j.modelType,
+        durationSec: jobDurationSec(j),
+        status: j.status,
+      })),
+      fastestJobs: fastest.map((j) => ({
+        id: j.id,
+        title: j.title,
+        modelType: j.modelType,
+        durationSec: jobDurationSec(j),
+        status: j.status,
+      })),
+    };
+    downloadJSON(exportFilename('foundry-analytics-all', 'json'), payload);
+    toast.success('Exported full analytics dataset as JSON.');
+  };
+
   // ---- Render ----
 
   if (jobsQ.isLoading) {
@@ -1675,7 +1865,7 @@ export function AnalyticsView() {
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <BarChart3 className="h-5 w-5 text-primary" />
-            <h1 className="text-xl font-semibold tracking-tight">Analytics</h1>
+            <h1 className="gradient-text-16e text-xl font-semibold tracking-tight">Analytics</h1>
           </div>
         </div>
         <EmptyState
@@ -1698,35 +1888,80 @@ export function AnalyticsView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <BarChart3 className="h-5 w-5 text-primary" />
-          <h1 className="text-xl font-semibold tracking-tight">Analytics</h1>
+          <h1 className="gradient-text-16e text-xl font-semibold tracking-tight">Analytics</h1>
           <Badge variant="outline" className="gap-1.5">
             <Activity className="h-3 w-3" />
             {filteredJobs.length} job{filteredJobs.length === 1 ? '' : 's'}
           </Badge>
         </div>
 
-        {/* Time range selector */}
-        <div
-          role="group"
-          aria-label="Time range selector"
-          className="inline-flex items-center rounded-lg border bg-card p-0.5 shadow-sm"
-        >
-          {TIME_RANGES.map((tr) => (
-            <button
-              key={String(tr.value)}
-              type="button"
-              onClick={() => setRange(tr.value)}
-              aria-pressed={range === tr.value}
-              className={cn(
-                'btn-press rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                range === tr.value
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-              )}
-            >
-              {tr.label}
-            </button>
-          ))}
+        {/* Right-side cluster: Export dropdown + Time range selector */}
+        <div className="flex items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                aria-label="Export analytics"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export
+                <ChevronDown className="h-3 w-3 opacity-60" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                Export analytics data
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={handleExportAllJSON}>
+                <FileJson className="h-3.5 w-3.5" />
+                All data as JSON
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={handleExportJobsPerDay}>
+                <FileText className="h-3.5 w-3.5" />
+                Jobs per day (CSV)
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={handleExportModelUsage}>
+                <FileText className="h-3.5 w-3.5" />
+                Model usage (CSV)
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={handleExportDurationTrend}>
+                <FileText className="h-3.5 w-3.5" />
+                Duration trend (CSV)
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={handleExportPlddtDistribution}>
+                <FileText className="h-3.5 w-3.5" />
+                pLDDT distribution (CSV)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* Time range selector */}
+          <div
+            role="group"
+            aria-label="Time range selector"
+            className="inline-flex items-center rounded-lg border bg-card p-0.5 shadow-sm"
+          >
+            {TIME_RANGES.map((tr) => (
+              <button
+                key={String(tr.value)}
+                type="button"
+                onClick={() => setRange(tr.value)}
+                aria-pressed={range === tr.value}
+                className={cn(
+                  'btn-press rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                  range === tr.value
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                )}
+              >
+                {tr.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

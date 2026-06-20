@@ -40,6 +40,7 @@ const VIEW_TITLES: Record<AppView, { title: string; subtitle: string }> = {
   analytics: { title: 'Analytics', subtitle: 'Trends, distributions and insights across all jobs' },
   lineage: { title: 'Job Lineage', subtitle: 'Visualize dependencies between jobs' },
   templates: { title: 'Templates', subtitle: 'Browse and apply pre-configured job templates' },
+  resources: { title: 'Resources', subtitle: 'FAQ, troubleshooting & glossary' },
 };
 
 export function Header() {
@@ -78,7 +79,7 @@ export function Header() {
           <button
             type="button"
             onClick={() => setCommandOpen(true)}
-            className="focus-ring-15d group relative inline-flex h-9 w-56 items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70"
+            className="input-focus-glow-16e focus-ring-15d group relative inline-flex h-9 w-56 items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70"
             aria-label="Open command palette"
           >
             <Search className="h-3.5 w-3.5" />
@@ -91,7 +92,7 @@ export function Header() {
           <Button
             variant="ghost"
             size="sm"
-            className="focus-ring-15d gap-1.5"
+            className="btn-press-16e focus-ring-15d gap-1.5"
             onClick={() => toggleHelp()}
             aria-label="Open Help & Search panel"
             title="Open Help & Search (Shift+?)"
@@ -102,7 +103,7 @@ export function Header() {
           <Button
             variant="ghost"
             size="sm"
-            className="focus-ring-15d gap-1.5"
+            className="btn-press-16e focus-ring-15d gap-1.5"
             onClick={() => startTour()}
             aria-label="Take the onboarding tour"
             title="Take the onboarding tour"
@@ -116,7 +117,7 @@ export function Header() {
             rel="noopener noreferrer"
             className="hidden lg:block"
           >
-            <Button variant="outline" size="sm" className="focus-ring-15d gap-2">
+            <Button variant="outline" size="sm" className="btn-press-16e focus-ring-15d gap-2">
               <Github className="h-3.5 w-3.5" />
               Repo
             </Button>
@@ -125,6 +126,7 @@ export function Header() {
 
         <div className="hidden items-center gap-2 rounded-md border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground lg:flex">
           <Sparkles className="h-3 w-3 text-primary" />
+          <span className="status-dot-pulse-16e ml-0.5 !h-1.5 !w-1.5 !bg-emerald-500 text-emerald-500" aria-hidden />
           <span className="font-mono tabular-nums">{time}</span>
         </div>
       </div>
@@ -176,7 +178,7 @@ function NotificationsButton() {
           variant="ghost"
           size="icon"
           aria-label="Notifications"
-          className="icon-button-15d focus-ring-15d relative"
+          className="btn-press-16e icon-button-15d focus-ring-15d relative"
         >
           <Bell className="h-4 w-4" />
           {activeCount > 0 && (

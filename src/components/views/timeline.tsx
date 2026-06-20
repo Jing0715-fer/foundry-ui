@@ -212,7 +212,7 @@ function StatCard({ label, value, hint, icon: Icon, iconClass }: StatCardProps) 
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             {label}
           </div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+          <div className="kpi-number-16e mt-1 text-2xl font-semibold tabular-nums">{value}</div>
           {hint && <div className="mt-1 text-[11px] text-muted-foreground">{hint}</div>}
         </div>
         <div className={cn('flex h-9 w-9 items-center justify-center rounded-full', iconClass)}>
@@ -323,7 +323,7 @@ function GanttChart({ jobs, range, onSelect }: GanttChartProps) {
 
   return (
     <div ref={containerRef} className="relative">
-      <div className="overflow-x-auto">
+      <div className="grid-pattern-16e scrollbar-thin-16e overflow-x-auto rounded-md">
         <svg
           width={width}
           height={height}
@@ -444,7 +444,7 @@ function GanttChart({ jobs, range, onSelect }: GanttChartProps) {
       {/* Hover tooltip */}
       {hoverJob && (
         <div
-          className="pointer-events-none absolute z-20 max-w-xs rounded-lg border bg-popover p-3 text-xs shadow-lg"
+          className="tooltip-card-16e pointer-events-none absolute z-20 max-w-xs"
           style={{
             left: Math.min(mouse.x + 14, width - 260),
             top: Math.max(4, mouse.y - 70),

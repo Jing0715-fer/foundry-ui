@@ -14,18 +14,28 @@ import {
   Dna,
   Download,
   FlaskConical,
+  LayoutTemplate,
   ListChecks,
   PlayCircle,
   Sparkles,
+  Star,
   Workflow,
   XCircle,
   Zap,
 } from 'lucide-react';
-import { useAppStore } from '@/lib/store';
+import { useAppStore, type AppView, type PendingTemplate } from '@/lib/store';
 import { useJobs, useCheckpoints } from '@/components/shared/hooks';
-import { MODELS } from '@/lib/foundry-data';
+import {
+  MODELS,
+  type JobTemplate,
+} from '@/lib/foundry-data';
 import { usePreferences } from '@/hooks/use-preferences';
 import type { DefaultModel } from '@/lib/preferences';
+import {
+  useFavoriteTemplates,
+  useRecentTemplates,
+} from '@/hooks/use-template-usage';
+import type { ModelType } from '@/lib/types';
 import {
   Card,
   CardContent,
@@ -104,12 +114,20 @@ function buildQuickStarts(defaultModel: DefaultModel): QuickStartAction[] {
 
 export function OverviewView() {
   const { setActiveView } = useAppStore();
+  const setActiveModel = useAppStore((s) => s.setActiveModel);
+  const setPendingTemplate = useAppStore((s) => s.setPendingTemplate);
   const jobsQ = useJobs();
   const ckptsQ = useCheckpoints();
   // Task 15-e — wire `defaultModel` preference into the hero quick-start
   // buttons so the user's preferred designer is always first (one click away).
   const defaultModel = usePreferences().defaultModel;
   const quickStarts = React.useMemo(() => buildQuickStarts(defaultModel), [defaultModel]);
+
+  // Task 16-b — recent + favorite templates. Pulled from the
+  // `foundry:template-usage` localStorage entry; both return [] until the
+  // store hydrates on the client so SSR + first paint match.
+  const recentTemplates = useRecentTemplates();
+  const favoriteTemplates = useFavoriteTemplates();
 
   const jobs = jobsQ.data ?? [];
   const ckpts = ckptsQ.data ?? [];
@@ -119,15 +137,45 @@ export function OverviewView() {
   const queued = jobs.filter((j) => j.status === 'queued');
   const recent = jobs.slice(0, 5);
 
+  /** Apply a template directly into the matching designer (mirrors the
+   *  Templates view's `openInDesigner` action). Used by the Recent Templates
+   *  section cards. */
+  const applyTemplate = React.useCallback(
+    (t: JobTemplate) => {
+      const payload: PendingTemplate = {
+        modelType: t.modelType,
+        inputPayload: t.inputPayload,
+        cliArgs: t.cliArgs,
+        title: t.title,
+      };
+      setPendingTemplate(payload);
+      let nextView: AppView;
+      let nextModel: ModelType | undefined;
+      if (t.modelType === 'rfd3' || t.modelType === 'rfd3na') {
+        nextView = 'rfd3';
+      } else if (t.modelType === 'rf3') {
+        nextView = 'rf3';
+      } else {
+        nextView = 'mpnn';
+        nextModel = t.modelType;
+      }
+      if (nextModel) setActiveModel(nextModel);
+      setActiveView(nextView);
+    },
+    [setActiveModel, setActiveView, setPendingTemplate],
+  );
+
   return (
     <div className="space-y-6 animate-fade-in-up">
       {/* Hero */}
       <Card
         data-tour="overview-hero"
-        className="ambient-blob-15d relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
+        className="gradient-border-17r ambient-glow-17r ambient-blob-15d noise-overlay-16e relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
       >
         {/* Animated mesh-gradient overlay (subtle drifting blobs) */}
         <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-50" aria-hidden />
+        {/* Task 16-e — subtle grid pattern overlay (graph paper feel) */}
+        <div className="grid-pattern-16e pointer-events-none absolute inset-0 opacity-40" aria-hidden />
         <div className="relative bg-grid">
           <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr]">
             <div>
@@ -135,7 +183,7 @@ export function OverviewView() {
                 <Sparkles className="mr-1 h-3 w-3" /> Foundry UI
               </Badge>
               <h2
-                className="text-2xl font-semibold tracking-tight sm:text-3xl gradient-text"
+                className="gradient-text-16e text-2xl font-semibold tracking-tight sm:text-3xl"
                 style={{
                   backgroundImage:
                     'linear-gradient(135deg, oklch(0.99 0 0), oklch(0.92 0.04 195))',
@@ -287,6 +335,17 @@ export function OverviewView() {
         </Card>
       )}
 
+      {/* Recent Templates section (Task 16-b) — surfaces the templates the
+          user has opened most recently so they can jump back into a designer
+          with one click. Renders a CTA card instead when the user has no
+          recent templates yet. */}
+      <RecentTemplatesSection
+        recentTemplates={recentTemplates.slice(0, 4)}
+        favoriteTemplates={favoriteTemplates.slice(0, 3)}
+        onOpenTemplate={applyTemplate}
+        onBrowseAll={() => setActiveView('templates')}
+      />
+
       {/* Models grid */}
       <div>
         <SectionTitle
@@ -308,7 +367,7 @@ export function OverviewView() {
             return (
               <Card
                 key={m.type}
-                className="group relative overflow-hidden card-hover-lift tilt-card"
+                className="card-glow-16e group relative overflow-hidden card-hover-lift tilt-card"
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-2">
@@ -473,6 +532,166 @@ export function OverviewView() {
         </div>
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Recent + Favorite Templates section (Task 16-b)
+// ---------------------------------------------------------------------------
+
+/**
+ * Recent Templates section. Renders one of two layouts:
+ *   - If the user has at least one recent template, show up to 4 horizontal
+ *     cards (icon + title + modelType badge + "Open" button). Clicking Open
+ *     fires `onOpenTemplate` which applies the template directly into the
+ *     matching designer via `setPendingTemplate` (see `applyTemplate` in the
+ *     OverviewView).
+ *   - If the user has no recent templates, render a single CTA card that
+ *     navigates to the Templates view ("Browse templates →").
+ *
+ * Below the recent row, if the user has any favorites, render a compact
+ * mini-row of up to 3 favorited templates (title + star). Clicking a favorite
+ * navigates to the Templates view (the user can star/unstar from there).
+ */
+function RecentTemplatesSection({
+  recentTemplates,
+  favoriteTemplates,
+  onOpenTemplate,
+  onBrowseAll,
+}: {
+  recentTemplates: JobTemplate[];
+  favoriteTemplates: JobTemplate[];
+  onOpenTemplate: (t: JobTemplate) => void;
+  onBrowseAll: () => void;
+}) {
+  const hasRecent = recentTemplates.length > 0;
+  const hasFavorites = favoriteTemplates.length > 0;
+
+  return (
+    <div className="space-y-3">
+      <SectionTitle
+        title="Recent templates"
+        subtitle={
+          hasRecent
+            ? 'Pick up where you left off — these open directly in the matching designer.'
+            : 'Curated starter specs for every model, ready to apply.'
+        }
+        right={
+          <Button variant="ghost" size="sm" onClick={onBrowseAll}>
+            Browse all <ArrowRight className="ml-1 h-3.5 w-3.5" />
+          </Button>
+        }
+      />
+
+      {hasRecent ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 stagger-children">
+          {recentTemplates.map((t) => (
+            <RecentTemplateCard
+              key={t.id}
+              template={t}
+              onOpen={() => onOpenTemplate(t)}
+            />
+          ))}
+        </div>
+      ) : (
+        <Card className="border-dashed bg-card/50">
+          <CardContent className="flex flex-col items-center gap-3 p-6 text-center">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <LayoutTemplate className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-medium">No recent templates yet</div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Browse the gallery to find a starter spec — favoriting & opening
+                templates will populate this section.
+              </p>
+            </div>
+            <Button size="sm" onClick={onBrowseAll}>
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" /> Browse templates
+              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Favorites mini-row — only when the user has at least one favorite.
+          Compact horizontal buttons that navigate to the Templates view. */}
+      {hasFavorites && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <Star className="h-3 w-3 fill-amber-400 text-amber-500" /> Favorites
+          </div>
+          {favoriteTemplates.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={onBrowseAll}
+              className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent/40 btn-press"
+              title={`Open Templates view · ${t.title}`}
+            >
+              <ModelIcon name={t.icon} className="h-3 w-3 text-muted-foreground" />
+              <span className="max-w-[160px] truncate">{t.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Compact card for a single recent template. */
+function RecentTemplateCard({
+  template,
+  onOpen,
+}: {
+  template: JobTemplate;
+  onOpen: () => void;
+}) {
+  return (
+    <Card className="hover-lift-16e group flex flex-col overflow-hidden card-hover-lift tilt-card">
+      <CardHeader className="pb-2">
+        <div className="flex items-start gap-2">
+          <div
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md"
+            style={{
+              backgroundColor: 'color-mix(in oklch, var(--chart-1) 12%, transparent)',
+              color: 'var(--chart-1)',
+            }}
+            aria-hidden
+          >
+            <ModelIcon name={template.icon} className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <CardTitle className="line-clamp-2 text-xs font-semibold leading-snug">
+              {template.title}
+            </CardTitle>
+            <div className="mt-1.5">
+              <ModelTypeBadge modelType={template.modelType} />
+            </div>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="flex-1 pb-2">
+        <p className="line-clamp-2 text-[11px] text-muted-foreground">
+          {template.description}
+        </p>
+      </CardContent>
+      <CardFooter className="flex items-center justify-between border-t bg-muted/30 px-3 py-2">
+        <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+          <Clock className="h-3 w-3" />
+          <span className="font-mono">{template.estimatedRuntime}</span>
+        </span>
+        <Button
+          variant="default"
+          size="sm"
+          className="btn-halo h-7 px-2.5 text-[11px]"
+          onClick={onOpen}
+          aria-label={`Open ${template.title} in designer`}
+        >
+          Open <ArrowRight className="ml-1 h-3 w-3" />
+        </Button>
+      </CardFooter>
+    </Card>
   );
 }
 

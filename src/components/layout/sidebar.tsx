@@ -27,6 +27,7 @@ import {
   X,
   Github,
   ExternalLink,
+  HelpCircle,
 } from 'lucide-react';
 import { useAppStore, type AppView } from '@/lib/store';
 import { loadPreferences } from '@/lib/preferences';
@@ -66,6 +67,7 @@ const NAV_GROUPS: {
     items: [
       { view: 'models', label: 'Checkpoints', icon: Package, description: 'Install & manage weights' },
       { view: 'docs', label: 'Docs & Examples', icon: BookOpen, description: 'CLI reference & tutorials' },
+      { view: 'resources', label: 'Resources', icon: HelpCircle, description: 'FAQ, troubleshooting & glossary' },
       { view: 'settings', label: 'Settings', icon: Settings, description: 'Environment & paths' },
     ],
   },
@@ -146,7 +148,7 @@ export function Sidebar() {
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4">
+        <nav className="scrollbar-thin-16e flex-1 overflow-y-auto px-3 py-4">
           {NAV_GROUPS.map((group) => (
             <div key={group.label} className="mb-5">
               <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -160,8 +162,9 @@ export function Sidebar() {
                     <button
                       key={item.view}
                       onClick={() => setActiveView(item.view)}
+                      data-active={active ? 'true' : undefined}
                       className={cn(
-                        'btn-shine-15d focus-ring-15d group relative flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors btn-press',
+                        'btn-shine-15d tab-underline-16e hover-lift-16e focus-ring-15d group relative flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors btn-press',
                         active
                           ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                           : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',

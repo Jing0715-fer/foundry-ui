@@ -31,6 +31,7 @@ const SHORTCUTS: { keys: string[]; label: string; group: string }[] = [
   { keys: ['G', 'M'], label: 'Go to MPNN Designer', group: 'Navigation' },
   { keys: ['G', 'C'], label: 'Go to Checkpoints', group: 'Navigation' },
   { keys: ['G', 'D'], label: 'Go to Docs', group: 'Navigation' },
+  { keys: ['G', 'H'], label: 'Go to Resources (Help Center)', group: 'Navigation' },
   { keys: ['G', 'S'], label: 'Go to Settings', group: 'Navigation' },
 
   { keys: ['?'], label: 'Toggle shortcuts (this overlay)', group: 'Help' },
@@ -81,6 +82,7 @@ export function ShortcutsOverlay() {
           m: 'mpnn',
           c: 'models',
           d: 'docs',
+          h: 'resources',
           s: 'settings',
         };
         const view = map[e.key.toLowerCase()];
@@ -133,6 +135,7 @@ export function ShortcutsOverlay() {
           m: 'mpnn',
           c: 'models',
           d: 'docs',
+          h: 'resources',
           s: 'settings',
         };
         const view = map[e.key.toLowerCase()];
@@ -159,8 +162,8 @@ export function ShortcutsOverlay() {
             <span className="text-base">⌨️</span> Keyboard shortcuts
           </DialogTitle>
           <DialogDescription>
-            Press <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">G</kbd> then a
-            letter to jump to a view. Press <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">?</kbd> any
+            Press <kbd className="kbd-key-17r">G</kbd> then a
+            letter to jump to a view. Press <kbd className="kbd-key-17r">?</kbd> any
             time to open this cheat sheet.
           </DialogDescription>
         </DialogHeader>
@@ -187,7 +190,7 @@ export function ShortcutsOverlay() {
           >
             <LifeBuoy className="h-3.5 w-3.5" aria-hidden />
             Search help articles
-            <kbd className="ml-1 rounded border border-primary-foreground/30 bg-primary-foreground/10 px-1 font-mono text-[10px]">
+            <kbd className="kbd-key-17r ml-1 !border-primary-foreground/30 !bg-primary-foreground/10 !text-primary-foreground">
               Shift+?
             </kbd>
           </Button>
@@ -209,7 +212,7 @@ export function ShortcutsOverlay() {
                       {s.keys.map((k, j) => (
                         <kbd
                           key={`${k}-${j}`}
-                          className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground/80"
+                          className="kbd-key-17r !text-[11px]"
                         >
                           {k}
                         </kbd>

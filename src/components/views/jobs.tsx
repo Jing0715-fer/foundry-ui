@@ -4,6 +4,7 @@ import * as React from 'react';
 import {
   ArrowDownToLine,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   FileJson,
@@ -44,6 +45,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   ModelTypeBadge,
   StatusBadge,
   EmptyState,
@@ -67,6 +76,7 @@ import {
   useAppliedSearch,
 } from '@/hooks/use-saved-searches';
 import type { SavedSearchSortDir } from '@/lib/saved-searches';
+import { downloadCSV, downloadJSON, exportFilename } from '@/lib/export-utils';
 
 export function JobsView() {
   const jobsQ = useJobs();
@@ -220,6 +230,37 @@ export function JobsView() {
       cancelText: 'Keep',
     });
 
+  // Task 16-c — export the currently filtered + sorted job list. Empty
+  // results surface a `toast.error` so the user understands why nothing
+  // downloaded. Both CSV and JSON use the same filtered/sorted snapshot,
+  // so what you see in the list is exactly what lands in the file.
+  const handleExport = (format: 'csv' | 'json') => {
+    if (sorted.length === 0) {
+      toast.error('No jobs to export — adjust your filters and try again.');
+      return;
+    }
+    if (format === 'csv') {
+      const rows: Record<string, unknown>[] = sorted.map((j) => ({
+        id: j.id,
+        modelType: j.modelType,
+        title: j.title,
+        status: j.status,
+        progress: j.progress,
+        createdAt: j.createdAt,
+        completedAt: j.completedAt ?? '',
+        outDir: j.outDir,
+        cliArgs: j.cliArgs,
+        inputPayload: j.inputPayload,
+      }));
+      downloadCSV(exportFilename('foundry-jobs', 'csv'), rows);
+    } else {
+      downloadJSON(exportFilename('foundry-jobs', 'json'), sorted);
+    }
+    toast.success(
+      `Exported ${sorted.length} job${sorted.length === 1 ? '' : 's'} as ${format.toUpperCase()}`,
+    );
+  };
+
   return (
     <div className="space-y-3">
       <SavedSearchesBar
@@ -233,7 +274,7 @@ export function JobsView() {
       {/* Left: jobs list */}
       <div className="space-y-3">
         <Card>
-          <CardContent className="space-y-2 p-3">
+          <CardContent className="input-focus-glow-16e space-y-2 rounded-lg border border-transparent p-3">
             <div className="relative">
               <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -271,9 +312,49 @@ export function JobsView() {
                   <SelectItem value="soluble_mpnn">SolubleMPNN</SelectItem>
                 </SelectContent>
               </Select>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="btn-press-16e h-8 shrink-0 gap-1 px-2.5 text-xs"
+                    aria-label="Export jobs"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Export
+                    <ChevronDown className="h-3 w-3 opacity-60" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                    Export {sorted.length} job{sorted.length === 1 ? '' : 's'}
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => handleExport('csv')}
+                    disabled={sorted.length === 0}
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    Export as CSV
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => handleExport('json')}
+                    disabled={sorted.length === 0}
+                  >
+                    <FileJson className="h-3.5 w-3.5" />
+                    Export as JSON
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </CardContent>
         </Card>
+
+        {/* Section divider — subtle visual separation between filter card
+            and the jobs list (Task 16-e polish). */}
+        <div className="section-divider-16e text-[10px] uppercase tracking-wider text-muted-foreground">
+          Jobs
+        </div>
 
         {jobsQ.isLoading ? (
           <JobListSkeleton />
@@ -285,19 +366,20 @@ export function JobsView() {
           )
         ) : (
           <Card className="overflow-hidden">
-            <ScrollArea className="max-h-[70vh]">
+            <ScrollArea className="scrollbar-thin-16e max-h-[70vh]">
               {/* Soft top/bottom scroll shadow indicators — fade in when
                   content overflows above/below the visible region. */}
               <div className="scroll-shadow-top-15d pointer-events-none sticky top-0" aria-hidden />
               <div className="divide-y">
-                {sorted.map((job) => (
+                {sorted.map((job, idx) => (
                   <button
                     key={job.id}
                     onClick={() => setSelectedId(job.id)}
                     className={cn(
-                      'focus-ring-15d flex w-full flex-col gap-1.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
+                      'stagger-fade-17r focus-ring-15d flex w-full flex-col gap-1.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
                       selectedId === job.id && 'table-row-selected-15d',
                     )}
+                    style={{ animationDelay: `${Math.min(idx * 30, 300)}ms` }}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <ModelTypeBadge modelType={job.modelType} />
@@ -400,14 +482,14 @@ function JobDetail({
                   size="sm"
                   onClick={onCancel}
                   disabled={isCancelling}
-                  className="text-destructive"
+                  className="btn-press-16e text-destructive"
                 >
                   <StopCircle className="mr-1.5 h-3.5 w-3.5" />
                   Cancel
                 </Button>
               )}
               {(job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') && (
-                <Button variant="outline" size="sm" onClick={onRerun} disabled={isRerunning}>
+                <Button variant="outline" size="sm" onClick={onRerun} disabled={isRerunning} className="btn-press-16e">
                   {isRerunning ? (
                     <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                   ) : (
@@ -421,7 +503,7 @@ function JobDetail({
                 size="sm"
                 onClick={onDelete}
                 disabled={isDeleting}
-                className="text-destructive hover:bg-destructive/10"
+                className="btn-press-16e text-destructive hover:bg-destructive/10"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
@@ -444,13 +526,13 @@ function JobDetail({
       {/* Tabs: Logs / Input / Result */}
       <Tabs defaultValue="logs">
         <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="logs" className="gap-1.5">
+          <TabsTrigger value="logs" className="tab-underline-16e gap-1.5">
             <ScrollText className="h-3.5 w-3.5" /> Logs
           </TabsTrigger>
-          <TabsTrigger value="input" className="gap-1.5">
+          <TabsTrigger value="input" className="tab-underline-16e gap-1.5">
             <FileJson className="h-3.5 w-3.5" /> Input
           </TabsTrigger>
-          <TabsTrigger value="result" className="gap-1.5">
+          <TabsTrigger value="result" className="tab-underline-16e gap-1.5">
             <CheckCircle2 className="h-3.5 w-3.5" /> Result
           </TabsTrigger>
         </TabsList>

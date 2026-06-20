@@ -1,0 +1,879 @@
+     1→'use client';
+     2→
+     3→import * as React from 'react';
+     4→import Link from 'next/link';
+     5→import {
+     6→  Activity,
+     7→  AlertCircle,
+     8→  ArrowRight,
+     9→  Atom,
+    10→  Beaker,
+    11→  Boxes,
+    12→  CheckCircle2,
+    13→  Clock,
+    14→  Dna,
+    15→  Download,
+    16→  FlaskConical,
+    17→  LayoutTemplate,
+    18→  ListChecks,
+    19→  PlayCircle,
+    20→  Sparkles,
+    21→  Star,
+    22→  Workflow,
+    23→  XCircle,
+    24→  Zap,
+    25→} from 'lucide-react';
+    26→import { useAppStore, type AppView, type PendingTemplate } from '@/lib/store';
+    27→import { useJobs, useCheckpoints } from '@/components/shared/hooks';
+    28→import {
+    29→  MODELS,
+    30→  type JobTemplate,
+    31→} from '@/lib/foundry-data';
+    32→import { usePreferences } from '@/hooks/use-preferences';
+    33→import type { DefaultModel } from '@/lib/preferences';
+    34→import {
+    35→  useFavoriteTemplates,
+    36→  useRecentTemplates,
+    37→} from '@/hooks/use-template-usage';
+    38→import type { ModelType } from '@/lib/types';
+    39→import {
+    40→  Card,
+    41→  CardContent,
+    42→  CardDescription,
+    43→  CardHeader,
+    44→  CardTitle,
+    45→  CardFooter,
+    46→} from '@/components/ui/card';
+    47→import { Button } from '@/components/ui/button';
+    48→import { Badge } from '@/components/ui/badge';
+    49→import { Progress } from '@/components/ui/progress';
+    50→import {
+    51→  ModelIcon,
+    52→  ModelTypeBadge,
+    53→  Stat,
+    54→  StatusBadge,
+    55→  SectionTitle,
+    56→  CategoryBadge,
+    57→  EmptyState,
+    58→} from '@/components/shared/ui';
+    59→import { cn } from '@/lib/utils';
+    60→
+    61→const MODEL_ICON_NAMES: Record<string, string> = {
+    62→  Atom: 'Atom',
+    63→  Dna: 'Dna',
+    64→  Boxes: 'Boxes',
+    65→  Workflow: 'Workflow',
+    66→  Beaker: 'Beaker',
+    67→  FlaskConical: 'FlaskConical',
+    68→};
+    69→
+    70→/**
+    71→ * Quick-start button descriptor used in the hero. `primary` controls the
+    72→ * prominent white-background variant; only the first button in the array is
+    73→ * primary. The first entry is always the user's `defaultModel` preference
+    74→ * (Task 15-e), so the preferred designer is one click away.
+    75→ */
+    76→interface QuickStartAction {
+    77→  key: DefaultModel;
+    78→  label: string;
+    79→  icon: React.ComponentType<{ className?: string }>;
+    80→  view: 'rfd3' | 'rf3' | 'mpnn';
+    81→}
+    82→
+    83→const QUICK_STARTS: Record<DefaultModel, QuickStartAction> = {
+    84→  rfd3: { key: 'rfd3', label: 'Design with RFD3', icon: Atom, view: 'rfd3' },
+    85→  rf3: { key: 'rf3', label: 'Fold with RF3', icon: Boxes, view: 'rf3' },
+    86→  protein_mpnn: { key: 'protein_mpnn', label: 'Run ProteinMPNN', icon: Workflow, view: 'mpnn' },
+    87→  ligand_mpnn: { key: 'ligand_mpnn', label: 'Run LigandMPNN', icon: Workflow, view: 'mpnn' },
+    88→  soluble_mpnn: { key: 'soluble_mpnn', label: 'Run SolubleMPNN', icon: Workflow, view: 'mpnn' },
+    89→};
+    90→
+    91→// Hero button order when the user's defaultModel is the first entry.
+    92→// We always show RFD3, RF3 and MPNN — the defaultModel just bubbles to front.
+    93→const FALLBACK_ORDER: DefaultModel[] = ['rfd3', 'rf3', 'protein_mpnn'];
+    94→
+    95→/** Build the 3 hero buttons with the user's defaultModel as the first. */
+    96→function buildQuickStarts(defaultModel: DefaultModel): QuickStartAction[] {
+    97→  const seen = new Set<DefaultModel>();
+    98→  const out: QuickStartAction[] = [];
+    99→  // Collapse the three MPNN variants down to one "Run MPNN" entry.
+   100→  const collapseKey = (k: DefaultModel): DefaultModel =>
+   101→    k === 'protein_mpnn' || k === 'ligand_mpnn' || k === 'soluble_mpnn'
+   102→      ? 'protein_mpnn'
+   103→      : k;
+   104→  const push = (k: DefaultModel) => {
+   105→    const c = collapseKey(k);
+   106→    if (seen.has(c)) return;
+   107→    seen.add(c);
+   108→    out.push(QUICK_STARTS[c]);
+   109→  };
+   110→  push(defaultModel);
+   111→  for (const k of FALLBACK_ORDER) push(k);
+   112→  return out.slice(0, 3);
+   113→}
+   114→
+   115→export function OverviewView() {
+   116→  const { setActiveView } = useAppStore();
+   117→  const setActiveModel = useAppStore((s) => s.setActiveModel);
+   118→  const setPendingTemplate = useAppStore((s) => s.setPendingTemplate);
+   119→  const jobsQ = useJobs();
+   120→  const ckptsQ = useCheckpoints();
+   121→  // Task 15-e — wire `defaultModel` preference into the hero quick-start
+   122→  // buttons so the user's preferred designer is always first (one click away).
+   123→  const defaultModel = usePreferences().defaultModel;
+   124→  const quickStarts = React.useMemo(() => buildQuickStarts(defaultModel), [defaultModel]);
+   125→
+   126→  // Task 16-b — recent + favorite templates. Pulled from the
+   127→  // `foundry:template-usage` localStorage entry; both return [] until the
+   128→  // store hydrates on the client so SSR + first paint match.
+   129→  const recentTemplates = useRecentTemplates();
+   130→  const favoriteTemplates = useFavoriteTemplates();
+   131→
+   132→  const jobs = jobsQ.data ?? [];
+   133→  const ckpts = ckptsQ.data ?? [];
+   134→  const installed = ckpts.filter((c) => c.installed);
+   135→  const running = jobs.filter((j) => j.status === 'running');
+   136→  const completed = jobs.filter((j) => j.status === 'completed');
+   137→  const queued = jobs.filter((j) => j.status === 'queued');
+   138→  const recent = jobs.slice(0, 5);
+   139→
+   140→  /** Apply a template directly into the matching designer (mirrors the
+   141→   *  Templates view's `openInDesigner` action). Used by the Recent Templates
+   142→   *  section cards. */
+   143→  const applyTemplate = React.useCallback(
+   144→    (t: JobTemplate) => {
+   145→      const payload: PendingTemplate = {
+   146→        modelType: t.modelType,
+   147→        inputPayload: t.inputPayload,
+   148→        cliArgs: t.cliArgs,
+   149→        title: t.title,
+   150→      };
+   151→      setPendingTemplate(payload);
+   152→      let nextView: AppView;
+   153→      let nextModel: ModelType | undefined;
+   154→      if (t.modelType === 'rfd3' || t.modelType === 'rfd3na') {
+   155→        nextView = 'rfd3';
+   156→      } else if (t.modelType === 'rf3') {
+   157→        nextView = 'rf3';
+   158→      } else {
+   159→        nextView = 'mpnn';
+   160→        nextModel = t.modelType;
+   161→      }
+   162→      if (nextModel) setActiveModel(nextModel);
+   163→      setActiveView(nextView);
+   164→    },
+   165→    [setActiveModel, setActiveView, setPendingTemplate],
+   166→  );
+   167→
+   168→  return (
+   169→    <div className="space-y-6 animate-fade-in-up">
+   170→      {/* Hero */}
+   171→      <Card
+   172→        data-tour="overview-hero"
+   173→        className="ambient-blob-15d relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
+   174→      >
+   175→        {/* Animated mesh-gradient overlay (subtle drifting blobs) */}
+   176→        <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-50" aria-hidden />
+   177→        <div className="relative bg-grid">
+   178→          <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr]">
+   179→            <div>
+   180→              <Badge className="mb-3 border-white/20 bg-white/15 text-primary-foreground backdrop-blur">
+   181→                <Sparkles className="mr-1 h-3 w-3" /> Foundry UI
+   182→              </Badge>
+   183→              <h2
+   184→                className="text-2xl font-semibold tracking-tight sm:text-3xl gradient-text"
+   185→                style={{
+   186→                  backgroundImage:
+   187→                    'linear-gradient(135deg, oklch(0.99 0 0), oklch(0.92 0.04 195))',
+   188→                  WebkitBackgroundClip: 'text',
+   189→                  backgroundClip: 'text',
+   190→                  color: 'transparent',
+   191→                }}
+   192→              >
+   193→                Design proteins, fold structures &amp; engineer sequences — all from one workspace.
+   194→              </h2>
+   195→              <p className="mt-2 max-w-2xl text-sm text-primary-foreground/85">
+   196→                An interactive frontend for{' '}
+   197→                <a
+   198→                  href="https://github.com/RosettaCommons/foundry"
+   199→                  target="_blank"
+   200→                  rel="noopener noreferrer"
+   201→                  className="underline underline-offset-2 hover:text-white"
+   202→                >
+   203→                  RosettaCommons/foundry
+   204→                </a>{' '}
+   205→                — drive RFD3, RF3 and the MPNN family through a friendly UI that mirrors the real CLI,
+   206→                with input specs, checkpoint management, live logs, and result exploration.
+   207→              </p>
+   208→              <div className="mt-4 flex flex-wrap gap-2">
+   209→                {quickStarts.map((qs, i) => {
+   210→                  const Icon = qs.icon;
+   211→                  const isPrimary = i === 0;
+   212→                  return (
+   213→                    <Button
+   214→                      key={qs.key}
+   215→                      variant={isPrimary ? 'secondary' : 'outline'}
+   216→                      className={cn(
+   217→                        'btn-halo transition-transform hover:scale-[1.02]',
+   218→                        isPrimary
+   219→                          ? 'bg-white text-primary hover:bg-white/90'
+   220→                          : 'border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground',
+   221→                      )}
+   222→                      onClick={() => setActiveView(qs.view)}
+   223→                      aria-label={qs.label}
+   224→                    >
+   225→                      <Icon className="mr-2 h-4 w-4" />
+   226→                      {qs.label}
+   227→                    </Button>
+   228→                  );
+   229→                })}
+   230→              </div>
+   231→            </div>
+   232→
+   233→            {/* Helix SVG illustration */}
+   234→            <div className="relative hidden items-center justify-center lg:flex">
+   235→              <div className="group relative">
+   236→                <div className="absolute inset-0 rounded-full bg-white/10 blur-2xl transition-opacity group-hover:opacity-80" />
+   237→                <HelixSVG className="relative h-56 w-56 opacity-90 transition-transform duration-700 group-hover:scale-105" />
+   238→              </div>
+   239→            </div>
+   240→          </div>
+   241→        </div>
+   242→      </Card>
+   243→
+   244→      {/* Stats */}
+   245→      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+   246→        <Stat
+   247→          label="Installed checkpoints"
+   248→          value={installed.length}
+   249→          hint={`of ${ckpts.length} available`}
+   250→          icon={Download}
+   251→          trend={{ value: `${ckpts.length - installed.length} pending`, positive: installed.length > 0 }}
+   252→        />
+   253→        <Stat
+   254→          label="Running jobs"
+   255→          value={running.length}
+   256→          hint={`${queued.length} queued`}
+   257→          icon={Activity}
+   258→        />
+   259→        <Stat
+   260→          label="Completed jobs"
+   261→          value={completed.length}
+   262→          icon={CheckCircle2}
+   263→          trend={completed.length > 0 ? { value: 'this session', positive: true } : undefined}
+   264→        />
+   265→        <Stat
+   266→          label="Avg. pLDDT (sim.)"
+   267→          value={avgPlddt(completed)}
+   268→          hint="across recent RF3 runs"
+   269→          icon={Zap}
+   270→        />
+   271→      </div>
+   272→
+   273→      {/* Soft gradient divider between major sections */}
+   274→      <hr className="divider-gradient-15d" />
+   275→
+   276→      {/* Activity sparkline strip */}
+   277→      {completed.length > 0 && (
+   278→        <Card className="overflow-hidden">
+   279→          <CardContent className="p-4">
+   280→            <div className="flex flex-wrap items-center justify-between gap-3">
+   281→              <div>
+   282→                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+   283→                  Activity · last {Math.min(completed.length, 12)} jobs
+   284→                </div>
+   285→                <div className="mt-0.5 text-xs text-muted-foreground">
+   286→                  Each bar = one completed/failed job, height = duration (seconds).
+   287→                </div>
+   288→              </div>
+   289→              <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+   290→                <span className="flex items-center gap-1">
+   291→                  <span className="h-2 w-2 rounded-sm bg-emerald-500" /> completed
+   292→                </span>
+   293→                <span className="flex items-center gap-1">
+   294→                  <span className="h-2 w-2 rounded-sm bg-rose-500" /> failed
+   295→                </span>
+   296→                <span className="flex items-center gap-1">
+   297→                  <span className="h-2 w-2 rounded-sm bg-amber-500" /> cancelled
+   298→                </span>
+   299→              </div>
+   300→            </div>
+   301→            <div className="mt-3 flex h-20 items-end gap-1">
+   302→              {completed
+   303→                .concat(jobs.filter((j) => j.status === 'failed' || j.status === 'cancelled'))
+   304→                .slice(0, 24)
+   305→                .map((j) => {
+   306→                  const dur = j.result?.durationSec ?? 1;
+   307→                  const maxDur = 20; // clamp
+   308→                  const h = Math.max(6, Math.min(100, (dur / maxDur) * 100));
+   309→                  const color =
+   310→                    j.status === 'completed'
+   311→                      ? 'bg-emerald-500/80 hover:bg-emerald-500'
+   312→                      : j.status === 'failed'
+   313→                        ? 'bg-rose-500/80 hover:bg-rose-500'
+   314→                        : 'bg-amber-500/80 hover:bg-amber-500';
+   315→                  return (
+   316→                    <button
+   317→                      key={j.id}
+   318→                      onClick={() => {
+   319→                        useAppStore.getState().setPendingJobId(j.id);
+   320→                        setActiveView('jobs');
+   321→                      }}
+   322→                      title={`${j.title} · ${j.status} · ${dur.toFixed(1)}s`}
+   323→                      className={cn(
+   324→                        'flex-1 rounded-t-sm transition-all',
+   325→                        color,
+   326→                      )}
+   327→                      style={{ height: `${h}%` }}
+   328→                    />
+   329→                  );
+   330→                })}
+   331→            </div>
+   332→          </CardContent>
+   333→        </Card>
+   334→      )}
+   335→
+   336→      {/* Recent Templates section (Task 16-b) — surfaces the templates the
+   337→          user has opened most recently so they can jump back into a designer
+   338→          with one click. Renders a CTA card instead when the user has no
+   339→          recent templates yet. */}
+   340→      <RecentTemplatesSection
+   341→        recentTemplates={recentTemplates.slice(0, 4)}
+   342→        favoriteTemplates={favoriteTemplates.slice(0, 3)}
+   343→        onOpenTemplate={applyTemplate}
+   344→        onBrowseAll={() => setActiveView('templates')}
+   345→      />
+   346→
+   347→      {/* Models grid */}
+   348→      <div>
+   349→        <SectionTitle
+   350→          title="Models"
+   351→          subtitle="Six models across four categories — design, folding, inverse folding & nucleic acids."
+   352→          right={
+   353→            <Button variant="ghost" size="sm" onClick={() => setActiveView('models')}>
+   354→              Manage checkpoints <ArrowRight className="ml-1 h-3.5 w-3.5" />
+   355→            </Button>
+   356→          }
+   357→        />
+   358→        <div
+   359→          data-tour="models-grid"
+   360→          className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 stagger-children"
+   361→        >
+   362→          {MODELS.map((m) => {
+   363→            const ckpt = ckpts.find((c) => c.modelType === m.type);
+   364→            const isInstalled = ckpts.some((c) => c.modelType === m.type && c.installed);
+   365→            return (
+   366→              <Card
+   367→                key={m.type}
+   368→                className="group relative overflow-hidden card-hover-lift tilt-card"
+   369→              >
+   370→                <CardHeader className="pb-3">
+   371→                  <div className="flex items-start justify-between gap-2">
+   372→                    <div className="flex items-center gap-2.5">
+   373→                      <div
+   374→                        className={cn(
+   375→                          'flex h-10 w-10 items-center justify-center rounded-lg',
+   376→                          `bg-${m.color}-500/10 text-${m.color}-600`,
+   377→                        )}
+   378→                        style={{
+   379→                          backgroundColor: `color-mix(in oklch, var(--chart-1) 12%, transparent)`,
+   380→                          color: 'var(--chart-1)',
+   381→                        }}
+   382→                      >
+   383→                        <ModelIcon name={m.icon} className="h-5 w-5" />
+   384→                      </div>
+   385→                      <div>
+   386→                        <CardTitle className="text-sm">{m.name}</CardTitle>
+   387→                        <CardDescription className="text-[11px]">{m.shortName}</CardDescription>
+   388→                      </div>
+   389→                    </div>
+   390→                    <CategoryBadge category={m.category} />
+   391→                  </div>
+   392→                </CardHeader>
+   393→                <CardContent className="pb-3">
+   394→                  <p className="line-clamp-2 text-xs text-muted-foreground">{m.tagline}</p>
+   395→                </CardContent>
+   396→                <CardFooter className="flex items-center justify-between border-t bg-muted/30 px-4 py-2.5">
+   397→                  <div className="flex items-center gap-2">
+   398→                    <Badge variant={isInstalled ? 'secondary' : 'outline'} className="gap-1">
+   399→                      <span
+   400→                        className={cn(
+   401→                          'h-1.5 w-1.5 rounded-full',
+   402→                          isInstalled ? 'bg-emerald-500' : 'bg-muted-foreground',
+   403→                        )}
+   404→                      />
+   405→                      {isInstalled ? 'Installed' : 'Not installed'}
+   406→                    </Badge>
+   407→                    {m.defaultCheckpointVariant && (
+   408→                      <span className="text-[10px] text-muted-foreground">
+   409→                        default: {m.defaultCheckpointVariant}
+   410→                      </span>
+   411→                    )}
+   412→                  </div>
+   413→                  <Button
+   414→                    variant="ghost"
+   415→                    size="sm"
+   416→                    className="h-7 px-2 text-xs"
+   417→                    onClick={() => {
+   418→                      if (m.type === 'rfd3' || m.type === 'rfd3na') setActiveView('rfd3');
+   419→                      else if (m.type === 'rf3') setActiveView('rf3');
+   420→                      else setActiveView('mpnn');
+   421→                    }}
+   422→                  >
+   423→                    Open <ArrowRight className="ml-1 h-3 w-3" />
+   424→                  </Button>
+   425→                </CardFooter>
+   426→              </Card>
+   427→            );
+   428→          })}
+   429→        </div>
+   430→      </div>
+   431→
+   432→      {/* Soft gradient divider between major sections */}
+   433→      <hr className="divider-gradient-15d" />
+   434→
+   435→      {/* Recent jobs */}
+   436→      <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
+   437→        <div>
+   438→          <SectionTitle
+   439→            title="Recent jobs"
+   440→            subtitle="Your latest design, folding, and inverse-folding runs."
+   441→            right={
+   442→              <Button variant="ghost" size="sm" onClick={() => setActiveView('jobs')}>
+   443→                View all <ArrowRight className="ml-1 h-3.5 w-3.5" />
+   444→              </Button>
+   445→            }
+   446→          />
+   447→          {recent.length === 0 ? (
+   448→            <EmptyState
+   449→              icon={ListChecks}
+   450→              title="No jobs yet"
+   451→              description="Start by designing a protein with RFD3, folding a sequence with RF3, or running inverse folding with MPNN."
+   452→              action={
+   453→                <Button size="sm" onClick={() => setActiveView('rfd3')}>
+   454→                  <PlayCircle className="mr-1.5 h-4 w-4" /> Start a job
+   455→                </Button>
+   456→              }
+   457→            />
+   458→          ) : (
+   459→            <Card>
+   460→              <CardContent className="divide-y p-0">
+   461→                {recent.map((job) => (
+   462→                  <button
+   463→                    key={job.id}
+   464→                    onClick={() => {
+   465→                      useAppStore.getState().setPendingJobId(job.id);
+   466→                      setActiveView('jobs');
+   467→                    }}
+   468→                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/50"
+   469→                  >
+   470→                    <ModelTypeBadge modelType={job.modelType} />
+   471→                    <div className="min-w-0 flex-1">
+   472→                      <div className="truncate text-sm font-medium">{job.title}</div>
+   473→                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+   474→                        <Clock className="h-3 w-3" />
+   475→                        {new Date(job.createdAt).toLocaleString()}
+   476→                        <span>·</span>
+   477→                        <span className="truncate font-mono">{job.outDir}</span>
+   478→                      </div>
+   479→                    </div>
+   480→                    {job.status === 'running' && (
+   481→                      <div className="hidden w-28 sm:block">
+   482→                        <Progress value={job.progress} className="h-1.5" />
+   483→                      </div>
+   484→                    )}
+   485→                    <StatusBadge status={job.status} progress={job.progress} />
+   486→                  </button>
+   487→                ))}
+   488→              </CardContent>
+   489→            </Card>
+   490→          )}
+   491→        </div>
+   492→
+   493→        {/* Pipeline + System Health column */}
+   494→        <div className="space-y-6">
+   495→          <div>
+   496→            <SectionTitle title="Design pipeline" subtitle="End-to-end recipe" />
+   497→            <Card>
+   498→              <CardContent className="space-y-3 p-4">
+   499→                <PipelineStep
+   500→                  n={1}
+   501→                  icon="Atom"
+   502→                  title="Generate backbone"
+   503→                  model="RFD3"
+   504→                  desc="Diffuse a de novo structure under constraints (binders, enzymes, symmetries)."
+   505→                  onClick={() => setActiveView('rfd3')}
+   506→                />
+   507→                <div className="ml-5 h-4 w-px bg-border" />
+   508→                <PipelineStep
+   509→                  n={2}
+   510→                  icon="Workflow"
+   511→                  title="Design sequence"
+   512→                  model="ProteinMPNN / LigandMPNN"
+   513→                  desc="Inverse-fold the RFD3 backbone to obtain diverse, low-energy sequences."
+   514→                  onClick={() => setActiveView('mpnn')}
+   515→                />
+   516→                <div className="ml-5 h-4 w-px bg-border" />
+   517→                <PipelineStep
+   518→                  n={3}
+   519→                  icon="Boxes"
+   520→                  title="Validate fold"
+   521→                  model="RF3"
+   522→                  desc="Self-fold the designed sequence and check pTM / pLDDT confidence."
+   523→                  onClick={() => setActiveView('rf3')}
+   524→                />
+   525→              </CardContent>
+   526→            </Card>
+   527→          </div>
+   528→
+   529→          <SystemHealthCard installedCount={installed.length} totalCount={ckpts.length} />
+   530→        </div>
+   531→      </div>
+   532→    </div>
+   533→  );
+   534→}
+   535→
+   536→// ---------------------------------------------------------------------------
+   537→// Recent + Favorite Templates section (Task 16-b)
+   538→// ---------------------------------------------------------------------------
+   539→
+   540→/**
+   541→ * Recent Templates section. Renders one of two layouts:
+   542→ *   - If the user has at least one recent template, show up to 4 horizontal
+   543→ *     cards (icon + title + modelType badge + "Open" button). Clicking Open
+   544→ *     fires `onOpenTemplate` which applies the template directly into the
+   545→ *     matching designer via `setPendingTemplate` (see `applyTemplate` in the
+   546→ *     OverviewView).
+   547→ *   - If the user has no recent templates, render a single CTA card that
+   548→ *     navigates to the Templates view ("Browse templates →").
+   549→ *
+   550→ * Below the recent row, if the user has any favorites, render a compact
+   551→ * mini-row of up to 3 favorited templates (title + star). Clicking a favorite
+   552→ * navigates to the Templates view (the user can star/unstar from there).
+   553→ */
+   554→function RecentTemplatesSection({
+   555→  recentTemplates,
+   556→  favoriteTemplates,
+   557→  onOpenTemplate,
+   558→  onBrowseAll,
+   559→}: {
+   560→  recentTemplates: JobTemplate[];
+   561→  favoriteTemplates: JobTemplate[];
+   562→  onOpenTemplate: (t: JobTemplate) => void;
+   563→  onBrowseAll: () => void;
+   564→}) {
+   565→  const hasRecent = recentTemplates.length > 0;
+   566→  const hasFavorites = favoriteTemplates.length > 0;
+   567→
+   568→  return (
+   569→    <div className="space-y-3">
+   570→      <SectionTitle
+   571→        title="Recent templates"
+   572→        subtitle={
+   573→          hasRecent
+   574→            ? 'Pick up where you left off — these open directly in the matching designer.'
+   575→            : 'Curated starter specs for every model, ready to apply.'
+   576→        }
+   577→        right={
+   578→          <Button variant="ghost" size="sm" onClick={onBrowseAll}>
+   579→            Browse all <ArrowRight className="ml-1 h-3.5 w-3.5" />
+   580→          </Button>
+   581→        }
+   582→      />
+   583→
+   584→      {hasRecent ? (
+   585→        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 stagger-children">
+   586→          {recentTemplates.map((t) => (
+   587→            <RecentTemplateCard
+   588→              key={t.id}
+   589→              template={t}
+   590→              onOpen={() => onOpenTemplate(t)}
+   591→            />
+   592→          ))}
+   593→        </div>
+   594→      ) : (
+   595→        <Card className="border-dashed bg-card/50">
+   596→          <CardContent className="flex flex-col items-center gap-3 p-6 text-center">
+   597→            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+   598→              <LayoutTemplate className="h-5 w-5" />
+   599→            </div>
+   600→            <div>
+   601→              <div className="text-sm font-medium">No recent templates yet</div>
+   602→              <p className="mt-1 text-xs text-muted-foreground">
+   603→                Browse the gallery to find a starter spec — favoriting & opening
+   604→                templates will populate this section.
+   605→              </p>
+   606→            </div>
+   607→            <Button size="sm" onClick={onBrowseAll}>
+   608→              <Sparkles className="mr-1.5 h-3.5 w-3.5" /> Browse templates
+   609→              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+   610→            </Button>
+   611→          </CardContent>
+   612→        </Card>
+   613→      )}
+   614→
+   615→      {/* Favorites mini-row — only when the user has at least one favorite.
+   616→          Compact horizontal buttons that navigate to the Templates view. */}
+   617→      {hasFavorites && (
+   618→        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
+   619→          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+   620→            <Star className="h-3 w-3 fill-amber-400 text-amber-500" /> Favorites
+   621→          </div>
+   622→          {favoriteTemplates.map((t) => (
+   623→            <button
+   624→              key={t.id}
+   625→              type="button"
+   626→              onClick={onBrowseAll}
+   627→              className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent/40 btn-press"
+   628→              title={`Open Templates view · ${t.title}`}
+   629→            >
+   630→              <ModelIcon name={t.icon} className="h-3 w-3 text-muted-foreground" />
+   631→              <span className="max-w-[160px] truncate">{t.title}</span>
+   632→            </button>
+   633→          ))}
+   634→        </div>
+   635→      )}
+   636→    </div>
+   637→  );
+   638→}
+   639→
+   640→/** Compact card for a single recent template. */
+   641→function RecentTemplateCard({
+   642→  template,
+   643→  onOpen,
+   644→}: {
+   645→  template: JobTemplate;
+   646→  onOpen: () => void;
+   647→}) {
+   648→  return (
+   649→    <Card className="group flex flex-col overflow-hidden card-hover-lift tilt-card">
+   650→      <CardHeader className="pb-2">
+   651→        <div className="flex items-start gap-2">
+   652→          <div
+   653→            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md"
+   654→            style={{
+   655→              backgroundColor: 'color-mix(in oklch, var(--chart-1) 12%, transparent)',
+   656→              color: 'var(--chart-1)',
+   657→            }}
+   658→            aria-hidden
+   659→          >
+   660→            <ModelIcon name={template.icon} className="h-4 w-4" />
+   661→          </div>
+   662→          <div className="min-w-0 flex-1">
+   663→            <CardTitle className="line-clamp-2 text-xs font-semibold leading-snug">
+   664→              {template.title}
+   665→            </CardTitle>
+   666→            <div className="mt-1.5">
+   667→              <ModelTypeBadge modelType={template.modelType} />
+   668→            </div>
+   669→          </div>
+   670→        </div>
+   671→      </CardHeader>
+   672→      <CardContent className="flex-1 pb-2">
+   673→        <p className="line-clamp-2 text-[11px] text-muted-foreground">
+   674→          {template.description}
+   675→        </p>
+   676→      </CardContent>
+   677→      <CardFooter className="flex items-center justify-between border-t bg-muted/30 px-3 py-2">
+   678→        <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+   679→          <Clock className="h-3 w-3" />
+   680→          <span className="font-mono">{template.estimatedRuntime}</span>
+   681→        </span>
+   682→        <Button
+   683→          variant="default"
+   684→          size="sm"
+   685→          className="btn-halo h-7 px-2.5 text-[11px]"
+   686→          onClick={onOpen}
+   687→          aria-label={`Open ${template.title} in designer`}
+   688→        >
+   689→          Open <ArrowRight className="ml-1 h-3 w-3" />
+   690→        </Button>
+   691→      </CardFooter>
+   692→    </Card>
+   693→  );
+   694→}
+   695→
+   696→function SystemHealthCard({
+   697→  installedCount,
+   698→  totalCount,
+   699→}: {
+   700→  installedCount: number;
+   701→  totalCount: number;
+   702→}) {
+   703→  const checkpointDir = useAppStore((s) => s.checkpointDir);
+   704→  // Derive health from installed/total ratio
+   705→  const ratio = totalCount > 0 ? installedCount / totalCount : 0;
+   706→  const status = ratio >= 0.5 ? 'healthy' : ratio > 0 ? 'partial' : 'empty';
+   707→  const statusMeta = {
+   708→    healthy: { label: 'Ready', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300', dot: 'bg-emerald-500' },
+   709→    partial: { label: 'Partial', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300', dot: 'bg-amber-500' },
+   710→    empty: { label: 'Empty', cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300', dot: 'bg-rose-500' },
+   711→  }[status];
+   712→
+   713→  const checks: { label: string; status: 'ok' | 'warn' | 'err'; detail: string }[] = [
+   714→    {
+   715→      label: 'Foundry CLI',
+   716→      status: 'ok',
+   717→      detail: 'simulated · would shell out to foundry/rfd3/rf3/mpnn',
+   718→    },
+   719→    {
+   720→      label: 'Checkpoint dir',
+   721→      status: installedCount > 0 ? 'ok' : 'warn',
+   722→      detail: checkpointDir,
+   723→    },
+   724→    {
+   725→      label: 'Weights installed',
+   726→      status: ratio >= 0.5 ? 'ok' : ratio > 0 ? 'warn' : 'err',
+   727→      detail: `${installedCount} / ${totalCount} ready`,
+   728→    },
+   729→    {
+   730→      label: 'CUDA device',
+   731→      status: 'ok',
+   732→      detail: 'simulated · 1× GPU (NVIDIA)',
+   733→    },
+   734→    {
+   735→      label: 'HBPLUS / PDB mirror',
+   736→      status: 'warn',
+   737→      detail: 'optional · not configured',
+   738→    },
+   739→  ];
+   740→
+   741→  return (
+   742→    <div>
+   743→      <SectionTitle title="System health" subtitle="Pre-flight check" />
+   744→      <Card>
+   745→        <CardContent className="space-y-3 p-4">
+   746→          <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
+   747→            <div className="flex items-center gap-2">
+   748→              <span
+   749→                className={cn(
+   750→                  'h-2 w-2 rounded-full animate-pulse-soft',
+   751→                  status === 'healthy' && 'badge-pulse-15d',
+   752→                  statusMeta.dot,
+   753→                )}
+   754→              />
+   755→              <span className="text-sm font-medium">Foundry runtime</span>
+   756→            </div>
+   757→            <Badge variant="outline" className={cn('gap-1.5 border', statusMeta.cls)}>
+   758→              {statusMeta.label}
+   759→            </Badge>
+   760→          </div>
+   761→          <div className="space-y-1.5">
+   762→            {checks.map((c) => {
+   763→              const icon = c.status === 'ok' ? CheckCircle2 : c.status === 'warn' ? AlertCircle : XCircle;
+   764→              const Icon = icon;
+   765→              const color =
+   766→                c.status === 'ok'
+   767→                  ? 'text-emerald-600 dark:text-emerald-400'
+   768→                  : c.status === 'warn'
+   769→                    ? 'text-amber-600 dark:text-amber-400'
+   770→                    : 'text-rose-600 dark:text-rose-400';
+   771→              return (
+   772→                <div
+   773→                  key={c.label}
+   774→                  className="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-1.5"
+   775→                >
+   776→                  <div className="flex items-center gap-2">
+   777→                    <Icon className={cn('h-3.5 w-3.5', color)} />
+   778→                    <span className="text-xs font-medium">{c.label}</span>
+   779→                  </div>
+   780→                  <span className="truncate text-[10px] text-muted-foreground">{c.detail}</span>
+   781→                </div>
+   782→              );
+   783→            })}
+   784→          </div>
+   785→        </CardContent>
+   786→      </Card>
+   787→    </div>
+   788→  );
+   789→}
+   790→
+   791→function avgPlddt(completed: { result: { metrics: { label: string; value: string }[] } | null }[]): string {
+   792→  const values = completed
+   793→    .map((j) => j.result?.metrics?.find((m) => m.label.toLowerCase().includes('plddt'))?.value)
+   794→    .filter((v): v is string => !!v)
+   795→    .map((v) => parseFloat(v))
+   796→    .filter((n) => !Number.isNaN(n));
+   797→  if (values.length === 0) return '—';
+   798→  return (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1);
+   799→}
+   800→
+   801→function PipelineStep({
+   802→  n,
+   803→  icon,
+   804→  title,
+   805→  model,
+   806→  desc,
+   807→  onClick,
+   808→}: {
+   809→  n: number;
+   810→  icon: string;
+   811→  title: string;
+   812→  model: string;
+   813→  desc: string;
+   814→  onClick: () => void;
+   815→}) {
+   816→  return (
+   817→    <button
+   818→      onClick={onClick}
+   819→      className="group flex w-full items-start gap-3 rounded-lg p-2 text-left transition-colors hover:bg-accent/50 hover-glow"
+   820→    >
+   821→      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+   822→        <ModelIcon name={icon} className="h-4 w-4" />
+   823→        <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
+   824→          {n}
+   825→        </span>
+   826→      </div>
+   827→      <div className="min-w-0 flex-1">
+   828→        <div className="flex items-center gap-2">
+   829→          <span className="text-sm font-medium">{title}</span>
+   830→          <Badge variant="outline" className="text-[10px]">{model}</Badge>
+   831→        </div>
+   832→        <p className="mt-0.5 text-[11px] text-muted-foreground">{desc}</p>
+   833→      </div>
+   834→      <ArrowRight className="mt-2 h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+   835→    </button>
+   836→  );
+   837→}
+   838→
+   839→function HelixSVG({ className }: { className?: string }) {
+   840→  // Simple stylized DNA double-helix SVG
+   841→  const strands = Array.from({ length: 18 }, (_, i) => i);
+   842→  return (
+   843→    <svg
+   844→      viewBox="0 0 200 240"
+   845→      className={className}
+   846→      fill="none"
+   847→      stroke="currentColor"
+   848→      strokeWidth="2"
+   849→      strokeLinecap="round"
+   850→    >
+   851→      <path
+   852→        d="M40 10 C 160 40, 40 80, 160 110 C 40 140, 160 180, 40 210"
+   853→        className="opacity-80"
+   854→      />
+   855→      <path
+   856→        d="M160 10 C 40 40, 160 80, 40 110 C 160 140, 40 180, 160 210"
+   857→        className="opacity-50"
+   858→      />
+   859→      {strands.map((i) => {
+   860→        const y = 12 + i * 12;
+   861→        const t = (i / 17) * Math.PI * 2;
+   862→        const x1 = 100 + Math.sin(t) * 55;
+   863→        const x2 = 100 - Math.sin(t) * 55;
+   864→        return (
+   865→          <line
+   866→            key={i}
+   867→            x1={x1}
+   868→            y1={y}
+   869→            x2={x2}
+   870→            y2={y}
+   871→            strokeWidth="1.5"
+   872→            className={i % 3 === 0 ? 'opacity-90' : 'opacity-40'}
+   873→          />
+   874→        );
+   875→      })}
+   876→    </svg>
+   877→  );
+   878→}
+   879→

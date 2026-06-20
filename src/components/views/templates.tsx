@@ -9,6 +9,7 @@ import {
   Beaker,
   Boxes,
   Check,
+  Clock,
   Copy,
   Dna,
   FlaskConical,
@@ -16,6 +17,8 @@ import {
   LayoutTemplate,
   Search,
   Sparkles,
+  Star,
+  StarOff,
   Terminal,
   Workflow,
   X,
@@ -30,6 +33,13 @@ import {
   type JobTemplateDifficulty,
 } from '@/lib/foundry-data';
 import type { ModelType } from '@/lib/types';
+import {
+  useAddRecent,
+  useFavoriteTemplates,
+  useIsFavorite,
+  useRecentTemplates,
+  useToggleFavorite,
+} from '@/hooks/use-template-usage';
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -189,6 +199,15 @@ export function TemplatesView() {
   const setActiveView = useAppStore((s) => s.setActiveView);
   const setActiveModel = useAppStore((s) => s.setActiveModel);
   const setPendingTemplate = useAppStore((s) => s.setPendingTemplate);
+  const favoritesFilter = useAppStore((s) => s.favoritesFilter);
+  const setFavoritesFilter = useAppStore((s) => s.setFavoritesFilter);
+
+  // ---- Favorites + recent (Task 16-b) ------------------------------------
+  const favoriteTemplates = useFavoriteTemplates();
+  const recentTemplates = useRecentTemplates();
+  const isFavorite = useIsFavorite();
+  const toggleFavorite = useToggleFavorite();
+  const addRecent = useAddRecent();
 
   // ---- Filter state -------------------------------------------------------
   const [query, setQuery] = React.useState('');
@@ -209,7 +228,10 @@ export function TemplatesView() {
   // ---- Derived filtered + sorted list ------------------------------------
   const visible = React.useMemo(() => {
     const q = query.trim().toLowerCase();
+    const favoriteIdSet = new Set(favoriteTemplates.map((t) => t.id));
     let list = JOB_TEMPLATES.filter((t) => {
+      // Favorites-only filter (Task 16-b)
+      if (favoritesFilter && !favoriteIdSet.has(t.id)) return false;
       // Text search across title / description / tags / category
       if (q) {
         const hay = `${t.title} ${t.description} ${t.tags.join(' ')} ${t.category} ${t.modelType}`.toLowerCase();
@@ -232,7 +254,7 @@ export function TemplatesView() {
       return d !== 0 ? d : a.title.localeCompare(b.title);
     });
     return list;
-  }, [query, selectedModels, selectedCategories, selectedDifficulties, sortKey]);
+  }, [query, selectedModels, selectedCategories, selectedDifficulties, sortKey, favoritesFilter, favoriteTemplates]);
 
   // ---- Filter mutators ----------------------------------------------------
   function toggleModel(m: ModelType) {
@@ -273,10 +295,18 @@ export function TemplatesView() {
     query.trim() !== '' ||
     selectedModels.size > 0 ||
     selectedCategories.size > 0 ||
-    selectedDifficulties.size > 0;
+    selectedDifficulties.size > 0 ||
+    favoritesFilter;
 
-  // ---- "Open in Designer" action -----------------------------------------
+  // ---- Open preview dialog (records recent usage) ------------------------
+  function openPreview(t: JobTemplate) {
+    addRecent(t.id);
+    setPreviewTemplate(t);
+  }
+
+  // ---- "Open in Designer" action (records recent usage) ------------------
   function openInDesigner(t: JobTemplate) {
+    addRecent(t.id);
     setPendingTemplate({
       modelType: t.modelType,
       inputPayload: t.inputPayload,
@@ -373,6 +403,37 @@ export function TemplatesView() {
         {/* Filter sidebar */}
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <div className="glass space-y-5 rounded-lg border p-4 shadow-sm">
+            {/* Favorites-only filter toggle (Task 16-b) */}
+            <div>
+              <div className="mb-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                Quick filter
+              </div>
+              <button
+                type="button"
+                onClick={() => setFavoritesFilter(!favoritesFilter)}
+                aria-pressed={favoritesFilter}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors btn-press',
+                  favoritesFilter
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                    : 'border-border bg-card text-muted-foreground hover:bg-accent/40',
+                )}
+              >
+                <Star
+                  className={cn(
+                    'h-3.5 w-3.5',
+                    favoritesFilter && 'fill-amber-400 text-amber-500',
+                  )}
+                />
+                <span className="flex-1 text-left">Favorites only</span>
+                {favoriteTemplates.length > 0 && (
+                  <span className="text-[10px] text-muted-foreground">
+                    {favoriteTemplates.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
             {/* Search */}
             <div>
               <Label htmlFor="tpl-search" className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -511,13 +572,81 @@ export function TemplatesView() {
 
         {/* Main area */}
         <section>
+          {/* Recent templates strip (Task 16-b) — only renders when the user
+              has recently opened at least one template. Horizontal scroll on
+              small viewports; wraps on large ones. */}
+          {recentTemplates.length > 0 && (
+            <div className="mb-5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  <Clock className="h-3.5 w-3.5" /> Recent
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-[11px] text-muted-foreground"
+                  onClick={() => setActiveView('overview')}
+                  aria-label="See all recent on the Overview"
+                >
+                  Overview <ArrowRight className="ml-1 h-3 w-3" />
+                </Button>
+              </div>
+              <div className="scrollbar-thin-16e flex gap-2 overflow-x-auto pb-2">
+                {recentTemplates.map((t) => {
+                  const Icon = TEMPLATE_ICONS[t.icon] ?? Atom;
+                  const accentVar = MODEL_CHART_VAR[t.modelType];
+                  const fav = isFavorite(t.id);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => openPreview(t)}
+                      className="group flex w-56 shrink-0 flex-col gap-1.5 rounded-md border bg-card p-2.5 text-left shadow-sm transition-colors hover:border-primary/40 hover:bg-accent/40 btn-press"
+                      aria-label={`Open preview for ${t.title}`}
+                    >
+                      <div className="flex items-start gap-2">
+                        <div
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded"
+                          style={{
+                            backgroundColor: `color-mix(in oklch, ${accentVar} 14%, transparent)`,
+                            color: accentVar,
+                          }}
+                          aria-hidden
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                        </div>
+                        <h4 className="line-clamp-2 flex-1 text-xs font-medium leading-snug">
+                          {t.title}
+                        </h4>
+                        <span
+                          className={cn(
+                            'shrink-0',
+                            fav ? 'text-amber-500' : 'text-muted-foreground/60',
+                          )}
+                          aria-hidden
+                        >
+                          {fav ? (
+                            <Star className="h-3.5 w-3.5 fill-amber-400" />
+                          ) : (
+                            <Star className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                      </div>
+                      <ModelTypeBadge modelType={t.modelType} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Toolbar */}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="gap-1.5">
+              <span className="badge-soft-16e gap-1.5">
                 <Check className="h-3 w-3" />
                 {visible.length} {visible.length === 1 ? 'template' : 'templates'}
-              </Badge>
+              </span>
               {hasActiveFilters && (
                 <span className="text-[11px] text-muted-foreground">
                   of {JOB_TEMPLATES.length} total
@@ -545,9 +674,13 @@ export function TemplatesView() {
           {/* Grid or empty state */}
           {visible.length === 0 ? (
             <EmptyState
-              icon={Search}
-              title="No templates match"
-              description="Try removing a filter or searching for something broader — e.g. just 'binder' or 'rf3'."
+              icon={favoritesFilter ? Star : Search}
+              title={favoritesFilter ? 'No favorite templates yet' : 'No templates match'}
+              description={
+                favoritesFilter
+                  ? 'Star templates you use often — they will show up here. Click the star icon on any card.'
+                  : 'Try removing a filter or searching for something broader — e.g. just \'binder\' or \'rf3\'.'
+              }
               action={
                 <Button variant="outline" size="sm" onClick={clearAllFilters}>
                   <X className="mr-1.5 h-3.5 w-3.5" /> Clear filters
@@ -560,7 +693,9 @@ export function TemplatesView() {
                 <TemplateCard
                   key={t.id}
                   template={t}
-                  onPreview={() => setPreviewTemplate(t)}
+                  isFavorite={isFavorite(t.id)}
+                  onToggleFavorite={() => toggleFavorite(t.id)}
+                  onPreview={() => openPreview(t)}
                   onOpen={() => openInDesigner(t)}
                   onCopy={() => copyJson(t)}
                 />
@@ -587,12 +722,21 @@ export function TemplatesView() {
 
 interface TemplateCardProps {
   template: JobTemplate;
+  isFavorite: boolean;
+  onToggleFavorite: () => void;
   onPreview: () => void;
   onOpen: () => void;
   onCopy: () => void;
 }
 
-function TemplateCard({ template, onPreview, onOpen, onCopy }: TemplateCardProps) {
+function TemplateCard({
+  template,
+  isFavorite,
+  onToggleFavorite,
+  onPreview,
+  onOpen,
+  onCopy,
+}: TemplateCardProps) {
   const Icon = TEMPLATE_ICONS[template.icon] ?? Atom;
   const accentVar = MODEL_CHART_VAR[template.modelType];
   const diffMeta = DIFFICULTY_META[template.difficulty];
@@ -600,11 +744,37 @@ function TemplateCard({ template, onPreview, onOpen, onCopy }: TemplateCardProps
   return (
     <article
       className={cn(
-        'group relative flex flex-col overflow-hidden rounded-lg border bg-card shadow-sm',
-        'card-hover-lift tilt-card',
+        'group relative flex flex-col overflow-hidden rounded-lg border bg-card',
+        'depth-shadow-17r card-hover-lift tilt-card hover-lift-16e',
       )}
     >
-      <CardHeader className="pb-3">
+      {/* Favorite toggle (Task 16-b) — absolute top-right so it doesn't
+          interfere with the title/icon header layout. Stops propagation so
+          clicking the star never triggers the card body / preview button. */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleFavorite();
+        }}
+        aria-pressed={isFavorite}
+        aria-label={isFavorite ? `Remove ${template.title} from favorites` : `Add ${template.title} to favorites`}
+        title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+        className={cn(
+          'absolute right-2.5 top-2.5 z-10 inline-flex h-7 w-7 items-center justify-center rounded-full border bg-card/80 backdrop-blur transition-colors btn-press',
+          isFavorite
+            ? 'border-amber-500/40 text-amber-500 hover:bg-amber-500/10'
+            : 'border-border text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+        )}
+      >
+        {isFavorite ? (
+          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+        ) : (
+          <StarOff className="h-3.5 w-3.5" />
+        )}
+      </button>
+
+      <CardHeader className="pb-3 pr-12">
         <div className="flex items-start gap-3">
           <div
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
@@ -708,7 +878,7 @@ function PreviewDialog({ template, onClose, onOpen, onCopy }: PreviewDialogProps
 
   return (
     <Dialog open={!!template} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="card-glow-16e max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         {template && (
           <>
             <DialogHeader>

@@ -772,13 +772,13 @@ interface StatCardProps {
 
 function StatCard({ label, value, hint, icon: Icon }: StatCardProps) {
   return (
-    <div className="card-hover-lift rounded-lg border bg-card p-3 shadow-sm">
+    <div className="card-glow-16e card-hover-lift rounded-lg border bg-card p-3 shadow-sm">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             {label}
           </div>
-          <div className="mt-0.5 text-xl font-semibold tabular-nums">{value}</div>
+          <div className="kpi-number-16e mt-0.5 text-xl font-semibold tabular-nums">{value}</div>
           {hint && <div className="mt-0.5 truncate text-[10px] text-muted-foreground">{hint}</div>}
         </div>
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -1444,7 +1444,7 @@ export function LineageView() {
         {/* Graph canvas */}
         <div
           ref={svgWrapRef}
-          className="glass bg-grid relative h-[560px] overflow-hidden rounded-lg border lg:h-[640px]"
+          className="glass bg-grid grid-pattern-16e relative h-[560px] overflow-hidden rounded-lg border lg:h-[640px]"
           style={{ cursor: isPanning ? 'grabbing' : 'grab' }}
           aria-label="Job lineage graph canvas"
           role="application"
@@ -1671,8 +1671,8 @@ export function LineageView() {
         </div>
 
         {/* Detail panel */}
-        <div className="glass overflow-hidden rounded-lg border border-l-2 border-l-primary/40">
-          <ScrollArea className="h-[560px] lg:h-[640px]">
+        <div className="glass card-glow-16e overflow-hidden rounded-lg border border-l-2 border-l-primary/40">
+          <ScrollArea className="scrollbar-thin-16e h-[560px] lg:h-[640px]">
             {selectedJob ? (
               <DetailPanel
                 job={selectedJob}
@@ -2049,7 +2049,7 @@ function NodeTooltip({
 
   return (
     <div
-      className="glass-strong pointer-events-none absolute z-30 w-60 rounded-md border p-2.5 shadow-md"
+      className="tooltip-card-16e pointer-events-none absolute z-30 w-60"
       style={{ left: pos.x, top: pos.y }}
       role="tooltip"
     >
@@ -2100,7 +2100,7 @@ function EdgeTooltip({
   const meta = EDGE_KIND_META[edge.kind];
   return (
     <div
-      className="glass-strong pointer-events-none absolute bottom-3 left-1/2 z-30 -translate-x-1/2 rounded-md border px-3 py-1.5 text-xs shadow-md"
+      className="tooltip-card-16e pointer-events-none absolute bottom-3 left-1/2 z-30 -translate-x-1/2"
       role="tooltip"
     >
       <div className="flex items-center gap-1.5">

@@ -483,7 +483,7 @@ function StageCard({
   return (
     <article
       className={cn(
-        'relative flex w-[260px] flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow',
+        'card-glow-16e relative flex w-[260px] flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow',
         stage.status === 'running' && 'shadow-md ring-2 ring-primary/40',
         stage.status === 'done' && 'border-emerald-500/40',
       )}
@@ -1313,9 +1313,9 @@ export function PipelineBuilderView() {
             </Button>
           </div>
         ) : (
-          <div className="overflow-x-auto pb-2">
+          <div className="scrollbar-thin-16e overflow-x-auto pb-2">
             {/* Horizontal layout on lg+, vertical on mobile */}
-            <div className="flex flex-col items-stretch gap-2 lg:flex-row lg:items-start lg:gap-0">
+            <div className="grid-pattern-16e flex flex-col items-stretch gap-2 rounded-lg p-2 lg:flex-row lg:items-start lg:gap-0">
               {pipeline.stages.map((stage, i) => (
                 <React.Fragment key={stage.id}>
                   <StageCard
@@ -1343,7 +1343,7 @@ export function PipelineBuilderView() {
                   size="sm"
                   onClick={handleAddStage}
                   disabled={running}
-                  className="h-[260px] w-[120px] flex-col gap-2 border-dashed text-muted-foreground hover:border-primary hover:text-primary lg:w-[60px]"
+                  className="btn-press-16e h-[260px] w-[120px] flex-col gap-2 border-dashed text-muted-foreground hover:border-primary hover:text-primary lg:w-[60px]"
                   aria-label="Add a new stage"
                 >
                   <Plus className="h-5 w-5" />
@@ -1356,7 +1356,7 @@ export function PipelineBuilderView() {
 
         {pipeline.stages.length > 0 && (
           <div className="mt-4 flex items-center justify-end">
-            <Button size="sm" variant="ghost" onClick={handleAddStage} disabled={running}>
+            <Button size="sm" variant="ghost" onClick={handleAddStage} disabled={running} className="btn-press-16e">
               <Plus className="h-4 w-4" />
               Add stage
             </Button>

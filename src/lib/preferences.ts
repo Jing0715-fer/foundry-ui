@@ -1,13 +1,14 @@
 /**
- * User Preferences system (Task 14-d)
+ * User Preferences system (Task 14-d, extended in 16-d)
  *
  * Persists UI customizations (accent color, density, animations, landing view,
  * default model, sidebar default state, font size, tooltip & confirm-destructive
- * toggles) to localStorage. Applies accent / font-size / density / animations
- * to the DOM via CSS custom properties and body classes.
+ * toggles, optional custom accent color) to localStorage. Applies accent /
+ * font-size / density / animations to the DOM via CSS custom properties and
+ * body classes.
  *
- * Files in this module are EXCLUSIVE to Task 14-d (no other subagent touches
- * them), so we keep the surface narrow and stable.
+ * Files in this module are EXCLUSIVE to Task 14-d / 16-d (no other subagent
+ * touches them), so we keep the surface narrow and stable.
  */
 
 export type AccentColor =
@@ -45,6 +46,19 @@ export type DefaultModel =
 
 export type FontSize = 'sm' | 'base' | 'lg';
 
+/**
+ * Custom accent color override (Task 16-d). When set, this takes precedence
+ * over the preset-based accent (the `accent` field remains on record so users
+ * can switch back without losing their preset selection).
+ *
+ * `primary` is a CSS color (typically a `#rrggbb` hex string). `label` is a
+ * short human-readable label shown in the Settings UI.
+ */
+export interface CustomAccent {
+  primary: string;
+  label: string;
+}
+
 export interface UserPreferences {
   accent: AccentColor;
   density: Density;
@@ -57,6 +71,8 @@ export interface UserPreferences {
   showTooltips: boolean;
   fontSize: FontSize;
   confirmDestructive: boolean;
+  /** Optional custom accent color that overrides the preset-based accent. */
+  customAccent?: CustomAccent;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -70,6 +86,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   showTooltips: true,
   fontSize: 'base',
   confirmDestructive: true,
+  customAccent: undefined,
 };
 
 const STORAGE_KEY = 'foundry:preferences';
@@ -184,6 +201,81 @@ function isBoolean(v: unknown): v is boolean {
 }
 
 /**
+ * Accepts `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgba(...)`, `oklch(...)`, named colors.
+ * We intentionally keep this permissive — the DOM apply step will simply refuse
+ * to use a value if the browser can't parse it.
+ */
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const FUNCTION_COLOR_RE = /^(oklch|oklab|rgb|rgba|hsl|hsla|lab|lch|color)\([^)]+\)$/i;
+const NAMED_COLOR_RE = /^[a-z]+$/i;
+
+export function isValidColor(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length === 0 || v.length > 64) return false;
+  const trimmed = v.trim();
+  if (HEX_COLOR_RE.test(trimmed)) return true;
+  if (FUNCTION_COLOR_RE.test(trimmed)) return true;
+  if (NAMED_COLOR_RE.test(trimmed) && trimmed.length <= 24) return true;
+  return false;
+}
+
+function isCustomAccent(v: unknown): v is CustomAccent {
+  if (typeof v !== 'object' || v === null) return false;
+  const obj = v as Record<string, unknown>;
+  return isValidColor(obj.primary) && typeof obj.label === 'string' && obj.label.length > 0;
+}
+
+/**
+ * Converts a `#rrggbb` hex color to an `oklch(L C H)` string using a minimal
+ * sRGB→OKLCH conversion. If anything goes wrong (bad input, NaN, etc.), we
+ * fall back to returning the hex string itself — modern browsers happily
+ * accept `#hex` for CSS custom properties, so the apply step still works.
+ */
+export function hexToOklch(hex: string): string {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!m) return hex;
+  const int = parseInt(m[1], 16);
+  const r = ((int >> 16) & 0xff) / 255;
+  const g = ((int >> 8) & 0xff) / 255;
+  const b = (int & 0xff) / 255;
+
+  // sRGB → linear
+  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const lr = lin(r);
+  const lg = lin(g);
+  const lb = lin(b);
+
+  // linear sRGB → LMS (Björn Ottosson's matrix), then OKLab via cube roots
+  const L = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb;
+  const M = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb;
+  const S = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb;
+
+  const lCbrt = Math.cbrt(L);
+  const mCbrt = Math.cbrt(M);
+  const sCbrt = Math.cbrt(S);
+
+  const labL = 0.2104542553 * lCbrt + 0.793617785 * mCbrt - 0.0040720468 * sCbrt;
+  const labA = 1.9779984951 * lCbrt - 2.428592205 * mCbrt + 0.4505937099 * sCbrt;
+  const labB = 0.0259040371 * lCbrt + 0.7827717662 * mCbrt - 0.808675766 * sCbrt;
+
+  const C = Math.sqrt(labA * labA + labB * labB);
+  const H = (Math.atan2(labB, labA) * 180) / Math.PI;
+  const h = H < 0 ? H + 360 : H;
+
+  if (!Number.isFinite(labL) || !Number.isFinite(C) || !Number.isFinite(h)) {
+    return hex;
+  }
+  return `oklch(${labL.toFixed(4)} ${C.toFixed(4)} ${h.toFixed(2)})`;
+}
+
+/**
+ * Returns a copy of `prefs` with `customAccent` cleared. Pure helper — does
+ * NOT persist or touch the DOM.
+ */
+export function clearCustomAccent(prefs: UserPreferences): UserPreferences {
+  return { ...prefs, customAccent: undefined };
+}
+
+/**
  * Reads preferences from localStorage and merges with defaults. Invalid or
  * missing keys fall back to DEFAULT_PREFERENCES values, so this never throws.
  * Safe to call on the server (returns DEFAULT_PREFERENCES if window is undefined).
@@ -207,6 +299,9 @@ export function loadPreferences(): UserPreferences {
     if (isBoolean(parsed.reduceMotion)) merged.reduceMotion = parsed.reduceMotion;
     if (isBoolean(parsed.showTooltips)) merged.showTooltips = parsed.showTooltips;
     if (isBoolean(parsed.confirmDestructive)) merged.confirmDestructive = parsed.confirmDestructive;
+    if (isCustomAccent(parsed.customAccent)) {
+      merged.customAccent = { primary: parsed.customAccent.primary, label: parsed.customAccent.label };
+    }
     return merged;
   } catch {
     return { ...DEFAULT_PREFERENCES };
@@ -241,10 +336,19 @@ export function applyPreferencesToDOM(prefs: UserPreferences): void {
   const body = document.body;
   if (!root || !body) return;
 
-  const preset = ACCENT_PRESETS[prefs.accent] ?? ACCENT_PRESETS.emerald;
-  root.style.setProperty('--primary', preset.primary);
-  root.style.setProperty('--ring', preset.ring);
-  root.style.setProperty('--chart-1', preset.chart1);
+  if (prefs.customAccent && isValidColor(prefs.customAccent.primary)) {
+    // Custom accent — convert hex to OKLCH when possible (falls back to the
+    // raw hex value, which CSS custom properties also accept).
+    const primary = hexToOklch(prefs.customAccent.primary);
+    root.style.setProperty('--primary', primary);
+    root.style.setProperty('--ring', primary);
+    root.style.setProperty('--chart-1', primary);
+  } else {
+    const preset = ACCENT_PRESETS[prefs.accent] ?? ACCENT_PRESETS.emerald;
+    root.style.setProperty('--primary', preset.primary);
+    root.style.setProperty('--ring', preset.ring);
+    root.style.setProperty('--chart-1', preset.chart1);
+  }
 
   root.style.setProperty('--font-size-base', FONT_SIZE_PX[prefs.fontSize] ?? FONT_SIZE_PX.base);
 

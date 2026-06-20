@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   Palette,
   PanelLeft,
+  Pipette,
   RotateCcw,
   Save,
   Sparkles,
@@ -46,16 +47,17 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 import {
   ACCENT_PRESETS,
   DEFAULT_PREFERENCES,
+  applyPreferencesToDOM,
   type AccentColor,
   type DefaultModel,
   type Density,
   type FontSize,
   type LandingView,
+  type UserPreferences,
 } from '@/lib/preferences';
 import {
   usePreferences,
@@ -94,13 +96,14 @@ export function SettingsView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex gap-2">
+          <div className="input-focus-glow-16e flex gap-2 rounded-md border border-transparent">
             <Input value={dir} onChange={(e) => setDir(e.target.value)} className="font-mono text-sm" />
             <Button
               onClick={() => {
                 setCheckpointDir(dir);
                 toast.success('Checkpoint directory updated', { description: dir });
               }}
+              className="btn-press-16e"
             >
               <Save className="mr-1.5 h-3.5 w-3.5" /> Save
             </Button>
@@ -111,7 +114,7 @@ export function SettingsView() {
                 key={p}
                 variant="outline"
                 size="sm"
-                className="h-7 font-mono text-[11px]"
+                className="btn-press-16e h-7 font-mono text-[11px]"
                 onClick={() => setDir(p)}
               >
                 {p}
@@ -128,7 +131,7 @@ export function SettingsView() {
         </CardHeader>
         <CardContent className="space-y-3">
           {Object.entries(envVars).map(([k, v]) => (
-            <div key={k} className="grid items-center gap-2 sm:grid-cols-[260px_1fr]">
+            <div key={k} className="input-focus-glow-16e grid items-center gap-2 rounded-md border border-transparent sm:grid-cols-[260px_1fr]">
               <Label className="font-mono text-xs">{k}</Label>
               <Input
                 value={v}
@@ -140,6 +143,7 @@ export function SettingsView() {
           <Button
             variant="outline"
             size="sm"
+            className="btn-press-16e"
             onClick={() => toast.success('Environment saved (simulated)')}
           >
             <Check className="mr-1.5 h-3.5 w-3.5" /> Save env
@@ -247,7 +251,7 @@ function PreferencesSection() {
   const [resetOpen, setResetOpen] = React.useState(false);
 
   return (
-    <Card className="animate-fade-in-up overflow-hidden">
+    <Card className="card-glow-16e animate-fade-in-up overflow-hidden">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -255,7 +259,7 @@ function PreferencesSection() {
               <Palette className="h-4 w-4" />
             </div>
             <div>
-              <CardTitle className="text-base">Preferences</CardTitle>
+              <CardTitle className="gradient-text-16e text-base">Preferences</CardTitle>
               <CardDescription>
                 Customize the UI to your liking. Changes are saved automatically.
               </CardDescription>
@@ -280,10 +284,11 @@ function PreferencesSection() {
                   <button
                     key={c}
                     type="button"
-                    onClick={() => update({ accent: c })}
+                    onClick={() => update({ accent: c, customAccent: undefined })}
                     className={cn(
                       'relative h-8 w-8 rounded-full border-2 border-white shadow-sm transition-transform hover:scale-110 focus-visible:outline-none dark:border-card',
                       selected && 'ring-2 ring-offset-2 ring-primary',
+                      prefs.customAccent && 'opacity-50 hover:opacity-100',
                     )}
                     style={{ backgroundColor: preset.swatch }}
                     aria-label={preset.label}
@@ -294,14 +299,32 @@ function PreferencesSection() {
                   </button>
                 );
               })}
+              {prefs.customAccent && (
+                <Badge
+                  variant="secondary"
+                  className="ml-1 gap-1 border-primary/30 bg-primary/10 text-primary"
+                  title="A custom color is overriding the preset selection above."
+                >
+                  <Pipette className="h-3 w-3" /> Custom
+                </Badge>
+              )}
               <button
                 type="button"
-                onClick={() => update({ accent: DEFAULT_PREFERENCES.accent })}
+                onClick={() => update({ accent: DEFAULT_PREFERENCES.accent, customAccent: undefined })}
                 className="ml-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
               >
                 Reset to default
               </button>
             </div>
+          </PrefRow>
+
+          {/* Custom accent color (Task 16-d) */}
+          <PrefRow
+            icon={Pipette}
+            label="Custom color"
+            description="Define your own accent color. Live preview updates instantly; click Apply to persist."
+          >
+            <CustomColorControls prefs={prefs} update={update} />
           </PrefRow>
 
           {/* Density toggle */}
@@ -526,6 +549,154 @@ function LivePreviewBadge() {
         <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
       </span>
       Changes apply instantly
+    </div>
+  );
+}
+
+/* ============================================================
+   Task 16-d — Custom accent color picker
+   ============================================================ */
+
+const HEX6_RE = /^#[0-9a-fA-F]{6}$/;
+
+function CustomColorControls({
+  prefs,
+  update,
+}: {
+  prefs: UserPreferences;
+  update: (patch: Partial<UserPreferences>) => void;
+}) {
+  const presetSwatch = ACCENT_PRESETS[prefs.accent]?.swatch ?? '#10b981';
+  const persistedHex = prefs.customAccent?.primary ?? presetSwatch;
+  const [hexInput, setHexInput] = React.useState(persistedHex);
+
+  // Sync local hex input when the persisted accent source changes externally
+  // (e.g. user clicks a preset, clicks Reset to preset, or resets all prefs).
+  React.useEffect(() => {
+    setHexInput(persistedHex);
+  }, [persistedHex]);
+
+  const isValidHex = HEX6_RE.test(hexInput.trim());
+  const normalizedHex = hexInput.trim().toLowerCase();
+  const isApplied =
+    prefs.customAccent != null && prefs.customAccent.primary.toLowerCase() === normalizedHex;
+  const colorInputValue = isValidHex ? normalizedHex : presetSwatch;
+
+  // Live preview: apply a temp prefs object to the DOM (NOT persisted) so the
+  // user sees the effect of their color choice immediately.
+  const previewToDOM = React.useCallback(
+    (hex: string) => {
+      if (!HEX6_RE.test(hex)) return;
+      applyPreferencesToDOM({
+        ...prefs,
+        customAccent: { primary: hex, label: 'Custom' },
+      });
+    },
+    [prefs],
+  );
+
+  const handleColorInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const v = e.target.value;
+    setHexInput(v);
+    previewToDOM(v);
+  };
+
+  const handleHexInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    setHexInput(raw);
+    const trimmed = raw.trim();
+    if (HEX6_RE.test(trimmed)) {
+      previewToDOM(trimmed);
+    }
+  };
+
+  const handleApply = () => {
+    if (!isValidHex) return;
+    update({ customAccent: { primary: normalizedHex, label: 'Custom' } });
+    toast.success('Custom accent applied', { description: normalizedHex });
+  };
+
+  const handleResetToPreset = () => {
+    update({ customAccent: undefined });
+    setHexInput(presetSwatch);
+    toast.success('Reverted to preset accent', { description: presetSwatch });
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {/* HTML5 color picker */}
+      <label
+        className="relative inline-flex h-8 w-8 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-input bg-background shadow-sm transition-colors hover:border-primary/40 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2"
+        title="Open color picker"
+      >
+        <input
+          type="color"
+          value={colorInputValue}
+          onChange={handleColorInputChange}
+          className="absolute -inset-2 h-[calc(100%+1rem)] w-[calc(100%+1rem)] cursor-pointer border-0 bg-transparent p-0"
+          aria-label="Open color picker"
+        />
+      </label>
+
+      {/* Hex text input */}
+      <div className="flex items-center gap-1">
+        <span className="text-xs text-muted-foreground" aria-hidden>
+          HEX
+        </span>
+        <Input
+          value={hexInput}
+          onChange={handleHexInputChange}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              handleApply();
+            }
+          }}
+          placeholder="#10b981"
+          maxLength={7}
+          spellCheck={false}
+          className={cn(
+            'h-8 w-28 font-mono text-xs',
+            !isValidHex && hexInput.length > 0 && 'border-rose-400 focus-visible:ring-rose-400/30',
+          )}
+          aria-label="Custom accent hex code"
+          aria-invalid={!isValidHex && hexInput.length > 0}
+        />
+      </div>
+
+      {/* Live preview swatch (24x24 rounded) */}
+      <div
+        className="h-6 w-6 rounded-md border border-white/30 shadow-sm ring-1 ring-black/5"
+        style={{ backgroundColor: isValidHex ? normalizedHex : presetSwatch }}
+        title={`Preview: ${isValidHex ? normalizedHex : presetSwatch}`}
+        aria-label={`Preview swatch ${isValidHex ? normalizedHex : presetSwatch}`}
+      />
+
+      <div className="mx-1 h-6 w-px bg-border" aria-hidden />
+
+      {/* Apply */}
+      <Button
+        type="button"
+        size="sm"
+        className="h-8"
+        disabled={!isValidHex || isApplied}
+        onClick={handleApply}
+      >
+        <Check className="mr-1.5 h-3.5 w-3.5" /> Apply custom color
+      </Button>
+
+      {/* Reset to preset (only when customAccent is set) */}
+      {prefs.customAccent && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-8"
+          onClick={handleResetToPreset}
+        >
+          <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Reset to preset
+        </Button>
+      )}
     </div>
   );
 }

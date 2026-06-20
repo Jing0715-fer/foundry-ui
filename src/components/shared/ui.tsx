@@ -71,7 +71,7 @@ export function StatusBadge({ status, progress }: { status: JobStatus; progress?
         className={cn(
           'h-1.5 w-1.5 rounded-full',
           meta.dot,
-          status === 'running' && 'badge-pulse-15d',
+          status === 'running' && 'status-dot-pulse-16e badge-pulse-15d',
         )}
       />
       {meta.label}
@@ -155,17 +155,17 @@ export function Stat({
   trend?: { value: string; positive: boolean };
 }) {
   return (
-    <div className="rounded-lg border bg-card p-4 shadow-sm">
+    <div className="depth-shadow-17r rounded-lg border bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             {label}
           </div>
-          <div className="metric-value-glow-15d mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+          <div className="kpi-number-16e metric-value-glow-15d mt-1 text-2xl font-semibold tabular-nums">{value}</div>
           {hint && <div className="mt-1 text-[11px] text-muted-foreground">{hint}</div>}
         </div>
         {Icon && (
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="icon-tile-17r flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <Icon className="h-4 w-4" />
           </div>
         )}

@@ -17,7 +17,8 @@ export type AppView =
   | 'pipeline'
   | 'analytics'
   | 'lineage'
-  | 'templates';
+  | 'templates'
+  | 'resources';
 
 /** Cross-view template hand-off payload. Set by the Templates gallery, consumed
  *  by the matching designer (rfd3 / rf3 / mpnn) on mount. */
@@ -83,6 +84,12 @@ interface AppState {
   prevTourStep: () => void;
   startTour: () => void;
   endTour: () => void;
+
+  // Templates view — "Favorites only" filter toggle (Task 16-b). When true,
+  // the Templates grid shows only templates whose id is in the user's
+  // favoriteIds (sourced from `foundry:template-usage` localStorage).
+  favoritesFilter: boolean;
+  setFavoritesFilter: (v: boolean) => void;
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -147,4 +154,7 @@ export const useAppStore = create<AppState>((set) => ({
     }
     set({ tourActive: false, tourStep: 0 });
   },
+
+  favoritesFilter: false,
+  setFavoritesFilter: (v) => set({ favoritesFilter: v }),
 }));

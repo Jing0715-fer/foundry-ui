@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { BookOpen, ExternalLink, FileCode2, Terminal } from 'lucide-react';
+import { BookOpen, ExternalLink, FileCode2, Terminal, Copy, Check } from 'lucide-react';
 import { FOUNDRY_CLI_REFERENCE, MODELS, RFD3_EXAMPLES, RF3_EXAMPLES } from '@/lib/foundry-data';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -9,28 +9,77 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SectionTitle, ModelIcon } from '@/components/shared/ui';
 import { useAppStore } from '@/lib/store';
+import { toast } from 'sonner';
+
+/** A CLI command card with a copy-to-clipboard button. */
+function CliCommandCard({ command, description }: { command: string; description: string }) {
+  const [copied, setCopied] = React.useState(false);
+
+  const handleCopy = React.useCallback(async () => {
+    try {
+      await navigator.clipboard?.writeText(command);
+      setCopied(true);
+      toast.success('Command copied to clipboard');
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error('Could not copy to clipboard');
+    }
+  }, [command]);
+
+  return (
+    <Card className="depth-shadow-17r transition-all hover:border-primary/30">
+      <CardContent className="p-3">
+        <div className="group relative">
+          <pre className="scrollbar-thin-16e overflow-x-auto rounded-md bg-muted/40 p-2.5 pr-10 font-mono text-xs">
+            <span className="text-primary">$</span> {command}
+          </pre>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleCopy}
+            className="btn-press-16e absolute right-1 top-1 h-7 w-7 p-0 opacity-70 transition-opacity hover:opacity-100"
+            title="Copy command"
+            aria-label={`Copy command: ${command}`}
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-emerald-500" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+          </Button>
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">{description}</p>
+      </CardContent>
+    </Card>
+  );
+}
 
 export function DocsView() {
   return (
     <div className="space-y-6">
-      <Card className="overflow-hidden border-none bg-gradient-to-br from-chart-3/90 to-primary/90 text-primary-foreground">
-        <CardContent className="p-6">
-          <Badge className="mb-2 border-white/20 bg-white/15 text-primary-foreground">
-            <BookOpen className="mr-1 h-3 w-3" /> Documentation
-          </Badge>
-          <h2 className="text-xl font-semibold">Foundry CLI &amp; input specs</h2>
-          <p className="mt-1 max-w-2xl text-sm text-primary-foreground/85">
-            Reference for the commands this UI drives. The official documentation lives at{' '}
-            <a
-              href="https://rosettacommons.github.io/foundry/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline hover:text-white"
-            >
-              rosettacommons.github.io/foundry
-            </a>
-            .
-          </p>
+      <Card className="gradient-border-17r ambient-glow-17r overflow-hidden border-none bg-gradient-to-br from-chart-3/90 to-primary/90 text-primary-foreground noise-overlay-16e">
+        <CardContent className="relative p-6">
+          <div className="grid-pattern-16e pointer-events-none absolute inset-0 opacity-30" />
+          <div className="relative">
+            <Badge className="mb-2 border-white/20 bg-white/15 text-primary-foreground">
+              <BookOpen className="mr-1 h-3 w-3" /> Documentation
+            </Badge>
+            <h2 className="shimmer-accent-17r gradient-text-16e text-xl font-semibold text-white">
+              Foundry CLI &amp; input specs
+            </h2>
+            <p className="mt-1 max-w-2xl text-sm text-primary-foreground/85">
+              Reference for the commands this UI drives. The official documentation lives at{' '}
+              <a
+                href="https://rosettacommons.github.io/foundry/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-white"
+              >
+                rosettacommons.github.io/foundry
+              </a>
+              .
+            </p>
+          </div>
         </CardContent>
       </Card>
 
@@ -50,14 +99,7 @@ export function DocsView() {
           />
           <div className="space-y-2">
             {FOUNDRY_CLI_REFERENCE.map((c) => (
-              <Card key={c.command}>
-                <CardContent className="p-3">
-                  <pre className="overflow-x-auto rounded-md bg-muted/40 p-2.5 font-mono text-xs">
-                    <span className="text-primary">$</span> {c.command}
-                  </pre>
-                  <p className="mt-2 text-xs text-muted-foreground">{c.description}</p>
-                </CardContent>
-              </Card>
+              <CliCommandCard key={c.command} command={c.command} description={c.description} />
             ))}
           </div>
         </TabsContent>

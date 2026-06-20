@@ -1043,7 +1043,7 @@ export function Rf3Folder() {
                 <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                   <Terminal className="h-3 w-3" /> Command preview
                 </div>
-                <pre className="overflow-x-auto rounded-md border bg-muted/40 px-3 py-2.5 font-mono text-[11px] leading-5 text-foreground">
+                <pre className="scrollbar-thin-16e overflow-x-auto rounded-md border bg-muted/40 px-3 py-2.5 font-mono text-[11px] leading-5 text-foreground">
                   <code>{cliPreview}</code>
                 </pre>
               </div>
@@ -1051,7 +1051,7 @@ export function Rf3Folder() {
           </Card>
 
           {/* Launch job */}
-          <Card className="border-cyan-500/30">
+          <Card className="card-glow-16e border-cyan-500/30">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
                 <Tooltip>
@@ -1082,7 +1082,7 @@ export function Rf3Folder() {
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
+                <div className="input-focus-glow-16e space-y-1.5 rounded-md border border-transparent">
                   <Label htmlFor="rf3-title" className="text-xs">
                     Job title
                   </Label>
@@ -1094,7 +1094,7 @@ export function Rf3Folder() {
                     className="focus-ring-14e"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="input-focus-glow-16e space-y-1.5 rounded-md border border-transparent">
                   <div className="flex items-center justify-between">
                     <Label htmlFor="rf3-outdir" className="text-xs">
                       Output directory
@@ -1102,7 +1102,7 @@ export function Rf3Folder() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-6 px-2 text-[11px] focus-ring-14e"
+                      className="btn-press-16e h-6 px-2 text-[11px] focus-ring-14e"
                       onClick={useDefaultOut}
                       aria-label="Reset output directory to default"
                     >
@@ -1123,7 +1123,7 @@ export function Rf3Folder() {
                   <Button
                     onClick={handleRun}
                     disabled={!canRun}
-                    className="w-full bg-cyan-600 text-white hover:bg-cyan-700 focus-ring-14e"
+                    className="btn-press-16e w-full bg-cyan-600 text-white hover:bg-cyan-700 focus-ring-14e"
                     size="lg"
                     aria-label="Run RF3 fold job"
                   >

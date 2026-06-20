@@ -14,6 +14,7 @@ import {
   FlaskConical,
   Github,
   GraduationCap,
+  HelpCircle,
   LayoutDashboard,
   LifeBuoy,
   LayoutTemplate,
@@ -172,6 +173,7 @@ export function CommandPalette() {
       { id: 'nav-mpnn', label: 'MPNN Inverse Folder', hint: 'Sequence design', icon: Workflow, group: 'Navigation', shortcut: 'G M', run: () => go('mpnn') },
       { id: 'nav-models', label: 'Checkpoints', hint: 'Install & manage weights', icon: Package, group: 'Navigation', shortcut: 'G C', run: () => go('models') },
       { id: 'nav-docs', label: 'Docs & Examples', hint: 'CLI reference & tutorials', icon: BookOpen, group: 'Navigation', shortcut: 'G D', run: () => go('docs') },
+      { id: 'nav-resources', label: 'Resources', hint: 'FAQ, troubleshooting & glossary', icon: HelpCircle, group: 'Navigation', shortcut: 'G H', run: () => go('resources') },
       { id: 'nav-settings', label: 'Settings', hint: 'Environment & paths', icon: Settings, group: 'Navigation', shortcut: 'G S', run: () => go('settings') },
     ];
 
