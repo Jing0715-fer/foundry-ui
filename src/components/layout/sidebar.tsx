@@ -1,0 +1,222 @@
+'use client';
+
+import * as React from 'react';
+import Link from 'next/link';
+import {
+  Atom,
+  Beaker,
+  Boxes,
+  Dna,
+  FlaskConical,
+  LayoutDashboard,
+  ListChecks,
+  Package,
+  Settings,
+  BookOpen,
+  Workflow,
+  Menu,
+  X,
+  Github,
+  ExternalLink,
+} from 'lucide-react';
+import { useAppStore, type AppView } from '@/lib/store';
+import { MODELS } from '@/lib/foundry-data';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+
+const NAV_GROUPS: {
+  label: string;
+  items: { view: AppView; label: string; icon: React.ElementType; description: string; modelType?: string }[];
+}[] = [
+  {
+    label: 'Workspace',
+    items: [
+      { view: 'overview', label: 'Overview', icon: LayoutDashboard, description: 'Dashboard & quick stats' },
+      { view: 'jobs', label: 'Jobs', icon: ListChecks, description: 'Queue & history' },
+    ],
+  },
+  {
+    label: 'Models',
+    items: [
+      { view: 'rfd3', label: 'RFD3 Designer', icon: Atom, description: 'RFdiffusion3 — de novo design', modelType: 'rfd3' },
+      { view: 'rf3', label: 'RF3 Folder', icon: Boxes, description: 'RosettaFold3 — structure prediction', modelType: 'rf3' },
+      { view: 'mpnn', label: 'MPNN Inverse Folder', icon: Workflow, description: 'ProteinMPNN / LigandMPNN / SolubleMPNN', modelType: 'protein_mpnn' },
+    ],
+  },
+  {
+    label: 'Manage',
+    items: [
+      { view: 'models', label: 'Checkpoints', icon: Package, description: 'Install & manage weights' },
+      { view: 'docs', label: 'Docs & Examples', icon: BookOpen, description: 'CLI reference & tutorials' },
+      { view: 'settings', label: 'Settings', icon: Settings, description: 'Environment & paths' },
+    ],
+  },
+];
+
+const MODEL_ICON: Record<string, React.ElementType> = {
+  Atom,
+  Beaker,
+  Dna,
+  Boxes,
+  Workflow,
+  FlaskConical,
+};
+
+export function Sidebar() {
+  const { activeView, setActiveView, sidebarOpen, setSidebarOpen } = useAppStore();
+
+  return (
+    <>
+      {/* Mobile overlay */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden
+        />
+      )}
+
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r bg-sidebar text-sidebar-foreground transition-transform duration-300 lg:static lg:translate-x-0',
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+        )}
+      >
+        {/* Brand */}
+        <div className="flex items-center justify-between gap-2 border-b px-5 py-5">
+          <Link href="/" className="flex items-center gap-3">
+            <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-chart-2 text-primary-foreground shadow-sm">
+              <Dna className="h-5 w-5" />
+              <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-chart-4 ring-2 ring-sidebar" />
+            </div>
+            <div>
+              <div className="text-base font-semibold leading-tight">Foundry</div>
+              <div className="text-[11px] text-muted-foreground leading-tight">Protein Design Toolkit</div>
+            </div>
+          </Link>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="lg:hidden"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close sidebar"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+
+        {/* Nav */}
+        <nav className="flex-1 overflow-y-auto px-3 py-4">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label} className="mb-5">
+              <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {group.label}
+              </div>
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeView === item.view;
+                  return (
+                    <button
+                      key={item.view}
+                      onClick={() => setActiveView(item.view)}
+                      className={cn(
+                        'group flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors',
+                        active
+                          ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                          : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          'mt-0.5 h-4 w-4 shrink-0',
+                          active ? 'text-primary' : 'text-muted-foreground group-hover:text-primary',
+                        )}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium leading-tight">{item.label}</div>
+                        <div className="truncate text-[11px] text-muted-foreground">{item.description}</div>
+                      </div>
+                      {active && <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-primary" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          {/* Model status mini-list */}
+          <div className="mb-3 rounded-lg border bg-card/60 p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Models
+              </span>
+              <Badge variant="secondary" className="text-[10px]">{MODELS.length}</Badge>
+            </div>
+            <div className="space-y-1">
+              {MODELS.map((m) => {
+                const Icon = MODEL_ICON[m.icon] ?? Atom;
+                return (
+                  <button
+                    key={m.type}
+                    onClick={() => {
+                      if (m.type === 'rfd3' || m.type === 'rfd3na') setActiveView('rfd3');
+                      else if (m.type === 'rf3') setActiveView('rf3');
+                      else setActiveView('mpnn');
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent"
+                  >
+                    <Icon className="h-3.5 w-3.5 text-primary" />
+                    <span className="truncate font-medium">{m.shortName}</span>
+                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{m.variant ?? '·'}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </nav>
+
+        {/* Footer */}
+        <div className="border-t p-3">
+          <a
+            href="https://github.com/RosettaCommons/foundry"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-between rounded-lg px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <span className="flex items-center gap-2">
+              <Github className="h-3.5 w-3.5" />
+              RosettaCommons/foundry
+            </span>
+            <ExternalLink className="h-3 w-3" />
+          </a>
+          <div className="mt-1 px-3 text-[10px] text-muted-foreground">
+            UI · v0.1 · simulated CLI
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+export function MobileTopBar() {
+  const setSidebarOpen = useAppStore((s) => s.setSidebarOpen);
+  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  return (
+    <div className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur lg:hidden">
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={() => setSidebarOpen(!sidebarOpen)}
+        aria-label="Toggle navigation"
+      >
+        <Menu className="h-5 w-5" />
+      </Button>
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <Dna className="h-4 w-4 text-primary" />
+        Foundry
+      </div>
+    </div>
+  );
+}

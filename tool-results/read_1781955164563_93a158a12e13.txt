@@ -1,0 +1,893 @@
+     1→     1→'use client';
+     2→     2→
+     3→     3→import * as React from 'react';
+     4→     4→import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+     5→     5→import { toast } from 'sonner';
+     6→     6→import {
+     7→     7→  AlertTriangle,
+     8→     8→  Atom,
+     9→     9→  Check,
+    10→    10→  Dna,
+    11→    11→  ExternalLink,
+    12→    12→  FileJson,
+    13→    13→  Info,
+    14→    14→  Loader2,
+    15→    15→  Play,
+    16→    16→  RotateCcw,
+    17→    17→  Save,
+    18→    18→  Settings2,
+    19→    19→  Sparkles,
+    20→    20→  Terminal,
+    21→    21→  Trash2,
+    22→    22→} from 'lucide-react';
+    23→    23→import { cn } from '@/lib/utils';
+    24→    24→import { RFD3_EXAMPLES, getModel } from '@/lib/foundry-data';
+    25→    25→import { presetsApi, validateApi } from '@/lib/api';
+    26→    26→import { useCreateAndRunJob } from '@/components/shared/hooks';
+    27→    27→import type { ModelType, Preset } from '@/lib/types';
+    28→    28→import { JsonEditor } from '@/components/json-editor';
+    29→    29→import { CategoryBadge, SectionTitle } from '@/components/shared/ui';
+    30→    30→import {
+    31→    31→  Card,
+    32→    32→  CardContent,
+    33→    33→  CardDescription,
+    34→    34→  CardHeader,
+    35→    35→  CardTitle,
+    36→    36→} from '@/components/ui/card';
+    37→    37→import { Button } from '@/components/ui/button';
+    38→    38→import { Input } from '@/components/ui/input';
+    39→    39→import { Label } from '@/components/ui/label';
+    40→    40→import { Textarea } from '@/components/ui/textarea';
+    41→    41→import { Badge } from '@/components/ui/badge';
+    42→    42→import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+    43→    43→import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
+    44→    44→import {
+    45→    45→  Dialog,
+    46→    46→  DialogContent,
+    47→    47→  DialogDescription,
+    48→    48→  DialogFooter,
+    49→    49→  DialogHeader,
+    50→    50→  DialogTitle,
+    51→    51→} from '@/components/ui/dialog';
+    52→    52→
+    53→    53→// ---------------------------------------------------------------------------
+    54→    54→// Static data
+    55→    55→// ---------------------------------------------------------------------------
+    56→    56→
+    57→    57→interface OverrideChip {
+    58→    58→  key: string;
+    59→    59→  value: string;
+    60→    60→  label: string;
+    61→    61→  description: string;
+    62→    62→}
+    63→    63→
+    64→    64→const OVERRIDE_CHIPS: OverrideChip[] = [
+    65→    65→  {
+    66→    66→    key: 'num_designs',
+    67→    67→    value: '8',
+    68→    68→    label: 'num_designs=8',
+    69→    69→    description: 'Number of designs to generate per input spec.',
+    70→    70→  },
+    71→    71→  {
+    72→    72→    key: 'num_timesteps',
+    73→    73→    value: '200',
+    74→    74→    label: 'num_timesteps=200',
+    75→    75→    description: 'Number of diffusion timesteps. Higher = more refined but slower.',
+    76→    76→  },
+    77→    77→  {
+    78→    78→    key: 'n_recycle',
+    79→    79→    value: '3',
+    80→    80→    label: 'n_recycle=3',
+    81→    81→    description: 'Number of recycle iterations through the SE(3) module.',
+    82→    82→  },
+    83→    83→  {
+    84→    84→    key: 'dump_trajectories',
+    85→    85→    value: 'True',
+    86→    86→    label: 'dump_trajectories=True',
+    87→    87→    description: 'Save intermediate trajectory frames (great for animations).',
+    88→    88→  },
+    89→    89→  {
+    90→    90→    key: 'prevalidate_inputs',
+    91→    91→    value: 'True',
+    92→    92→    label: 'prevalidate_inputs=True',
+    93→    93→    description: 'Validate the JSON input before running the model.',
+    94→    94→  },
+    95→    95→  {
+    96→    96→    key: 'skip_existing',
+    97→    97→    value: 'False',
+    98→    98→    label: 'skip_existing=False',
+    99→    99→    description: 'If True, skip designs whose output already exists. Set False to always re-run.',
+   100→   100→  },
+   101→   101→];
+   102→   102→
+   103→   103→const TIPS: { title: string; body: string }[] = [
+   104→   104→  {
+   105→   105→    title: 'Contig syntax',
+   106→   106→    body:
+   107→   107→      'Use "A1-100/0 B1-10" to design a 100-residue binder (chain A) against residues 1–10 of chain B. "/0" marks a chain break; "10-30" allows a variable linker.',
+   108→   108→  },
+   109→   109→  {
+   110→   110→    title: 'Inpainting',
+   111→   111→    body:
+   112→   112→      'Provide an "inpaint" list of residue indices to fix their structure during diffusion. Use this to scaffold motifs, active sites, or interface hotspots.',
+   113→   113→  },
+   114→   114→  {
+   115→   115→    title: 'Symmetry',
+   116→   116→    body:
+   117→   117→      'Add a "symmetry" object with "kind" (cyclic, dihedral, cyclic_and_reflect) and "order" to design symmetric assemblies. The contig describes one asymmetric unit.',
+   118→   118→  },
+   119→   119→  {
+   120→   120→    title: 'Small molecules',
+   121→   121→    body:
+   122→   122→      'Include "[SMALL_MOLECULE:1]" in the contig and define the ligand under "small_molecules" to design binders around a ligand.',
+   123→   123→  },
+   124→   124→  {
+   125→   125→    title: 'Nucleic acids (RFD3NA)',
+   126→   126→    body:
+   127→   127→      'Define DNA/RNA chains under "components" with chain_id and length. RFD3NA jointly designs the protein–NA interface.',
+   128→   128→  },
+   129→   129→  {
+   130→   130→    title: 'Defaults vs CLI',
+   131→   131→    body:
+   132→   132→      'The "defaults" object in JSON sets num_designs, num_timesteps and n_recycle. Hydra CLI overrides (left) take precedence over the JSON defaults.',
+   133→   133→  },
+   134→   134→];
+   135→   135→
+   136→   136→// ---------------------------------------------------------------------------
+   137→   137→// Helpers
+   138→   138→// ---------------------------------------------------------------------------
+   139→   139→
+   140→   140→function isOverrideActive(text: string, key: string): boolean {
+   141→   141→  const re = new RegExp(`^\\s*${key}\\s*=`, 'm');
+   142→   142→  return re.test(text);
+   143→   143→}
+   144→   144→
+   145→   145→function toggleOverride(text: string, chip: OverrideChip): string {
+   146→   146→  const lines = text.split('\n');
+   147→   147→  const idx = lines.findIndex((l) => {
+   148→   148→    const t = l.trim();
+   149→   149→    return t.startsWith(`${chip.key}=`) || t.startsWith(`${chip.key} =`);
+   150→   150→  });
+   151→   151→  if (idx >= 0) {
+   152→   152→    return lines.filter((_, i) => i !== idx).join('\n');
+   153→   153→  }
+   154→   154→  const cleaned = lines
+   155→   155→    .map((l) => l.trim())
+   156→   156→    .filter((l) => l && !l.startsWith('#'));
+   157→   157→  return [...cleaned, `${chip.key}=${chip.value}`].join('\n');
+   158→   158→}
+   159→   159→
+   160→   160→function timestampStr(): string {
+   161→   161→  const d = new Date();
+   162→   162→  const pad = (n: number) => n.toString().padStart(2, '0');
+   163→   163→  return (
+   164→   164→    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-` +
+   165→   165→    `${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`
+   166→   166→  );
+   167→   167→}
+   168→   168→
+   169→   169→function defaultOutDir(model: ModelType): string {
+   170→   170→  const dir = model === 'rfd3' ? 'logs/rfd3' : 'logs/rfd3na';
+   171→   171→  return `${dir}/${timestampStr()}`;
+   172→   172→}
+   173→   173→
+   174→   174→function defaultTitle(model: ModelType, exampleName?: string): string {
+   175→   175→  const name = model === 'rfd3' ? 'RFD3' : 'RFD3NA';
+   176→   176→  return exampleName ? `${name} — ${exampleName}` : `${name} design — ${timestampStr()}`;
+   177→   177→}
+   178→   178→
+   179→   179→function parseOverrides(text: string): string[] {
+   180→   180→  return text
+   181→   181→    .split('\n')
+   182→   182→    .map((l) => l.trim())
+   183→   183→    .filter((l) => l && !l.startsWith('#'));
+   184→   184→}
+   185→   185→
+   186→   186→// ---------------------------------------------------------------------------
+   187→   187→// Main component
+   188→   188→// ---------------------------------------------------------------------------
+   189→   189→
+   190→   190→export function Rfd3Designer() {
+   191→   191→  const [modelType, setModelType] = React.useState<ModelType>('rfd3');
+   192→   192→  const [activeExampleId, setActiveExampleId] = React.useState<string>(RFD3_EXAMPLES[0].id);
+   193→   193→  const [payload, setPayload] = React.useState<string>(RFD3_EXAMPLES[0].payload);
+   194→   194→  const [overrides, setOverrides] = React.useState<string>(
+   195→   195→    'dump_trajectories=True\nprevalidate_inputs=True',
+   196→   196→  );
+   197→   197→  // Start empty to avoid SSR/client hydration mismatch (new Date() differs).
+   198→   198→  const [outDir, setOutDir] = React.useState<string>('');
+   199→   199→  const [title, setTitle] = React.useState<string>('');
+   200→   200→  const [validation, setValidation] = React.useState<{
+   201→   201→    status: 'unchecked' | 'valid' | 'invalid';
+   202→   202→    error?: string;
+   203→   203→  }>({ status: 'unchecked' });
+   204→   204→  const [isValidating, setIsValidating] = React.useState(false);
+   205→   205→
+   206→   206→  // Populate timestamp-based defaults only on the client (initial mount).
+   207→   207→  React.useEffect(() => {
+   208→   208→    const ex = RFD3_EXAMPLES.find((e) => e.id === activeExampleId);
+   209→   209→    setOutDir(defaultOutDir(modelType));
+   210→   210→    setTitle(defaultTitle(modelType, ex?.name));
+   211→   211→  }, []);
+   212→   212→
+   213→   213→  const createAndRun = useCreateAndRunJob();
+   214→   214→
+   215→   215→  const activeExample = RFD3_EXAMPLES.find((e) => e.id === activeExampleId);
+   216→   216→
+   217→   217→  function loadExample(id: string) {
+   218→   218→    const ex = RFD3_EXAMPLES.find((e) => e.id === id);
+   219→   219→    if (!ex) return;
+   220→   220→    setActiveExampleId(id);
+   221→   221→    setPayload(ex.payload);
+   222→   222→    setValidation({ status: 'unchecked' });
+   223→   223→    setOutDir(defaultOutDir(modelType));
+   224→   224→    setTitle(defaultTitle(modelType, ex.name));
+   225→   225→  }
+   226→   226→
+   227→   227→  function resetToExample() {
+   228→   228→    if (!activeExample) return;
+   229→   229→    setPayload(activeExample.payload);
+   230→   230→    setValidation({ status: 'unchecked' });
+   231→   231→    toast.info('Reverted to example payload', { description: activeExample.name });
+   232→   232→  }
+   233→   233→
+   234→   234→  function handleModelChange(v: string) {
+   235→   235→    const next = v as ModelType;
+   236→   236→    setModelType(next);
+   237→   237→    setValidation({ status: 'unchecked' });
+   238→   238→    const ex = RFD3_EXAMPLES.find((e) => e.id === activeExampleId);
+   239→   239→    setOutDir(defaultOutDir(next));
+   240→   240→    setTitle(defaultTitle(next, ex?.name));
+   241→   241→  }
+   242→   242→
+   243→   243→  function useDefaultOut() {
+   244→   244→    setOutDir(defaultOutDir(modelType));
+   245→   245→    toast.success('Output directory reset to default');
+   246→   246→  }
+   247→   247→
+   248→   248→  async function handleValidate() {
+   249→   249→    setIsValidating(true);
+   250→   250→    try {
+   251→   251→      const res = await validateApi.validate(payload, modelType);
+   252→   252→      if (res.ok) {
+   253→   253→        setValidation({ status: 'valid' });
+   254→   254→        toast.success('Input is valid', {
+   255→   255→          description: `${modelType.toUpperCase()} JSON parsed cleanly.`,
+   256→   256→        });
+   257→   257→      } else {
+   258→   258→        setValidation({ status: 'invalid', error: res.error });
+   259→   259→        toast.error('Validation failed', { description: res.error });
+   260→   260→      }
+   261→   261→    } catch (e) {
+   262→   262→      const msg = e instanceof Error ? e.message : String(e);
+   263→   263→      setValidation({ status: 'invalid', error: msg });
+   264→   264→      toast.error('Validation failed', { description: msg });
+   265→   265→    } finally {
+   266→   266→      setIsValidating(false);
+   267→   267→    }
+   268→   268→  }
+   269→   269→
+   270→   270→  function handleRun() {
+   271→   271→    if (!title.trim()) {
+   272→   272→      toast.error('Job title is required');
+   273→   273→      return;
+   274→   274→    }
+   275→   275→    if (!outDir.trim()) {
+   276→   276→      toast.error('Output directory is required');
+   277→   277→      return;
+   278→   278→    }
+   279→   279→    if (!payload.trim()) {
+   280→   280→      toast.error('Input payload is empty');
+   281→   281→      return;
+   282→   282→    }
+   283→   283→    const cliArgs = parseOverrides(overrides).join(' ');
+   284→   284→    createAndRun.mutate({
+   285→   285→      modelType,
+   286→   286→      title: title.trim(),
+   287→   287→      inputPayload: payload,
+   288→   288→      cliArgs,
+   289→   289→      outDir: outDir.trim(),
+   290→   290→    });
+   291→   291→  }
+   292→   292→
+   293→   293→  const overridesList = parseOverrides(overrides);
+   294→   294→  const cliPreview =
+   295→   295→    `rfd3 design out_dir=${outDir || '<out_dir>'} inputs=rfd3_input.json` +
+   296→   296→    (overridesList.length ? ` ${overridesList.join(' ')}` : '');
+   297→   297→
+   298→   298→  const canRun =
+   299→   299→    title.trim() !== '' &&
+   300→   300→    outDir.trim() !== '' &&
+   301→   301→    payload.trim() !== '' &&
+   302→   302→    !createAndRun.isPending;
+   303→   303→
+   304→   304→  return (
+   305→   305→    <div className="space-y-6">
+   306→   306→      {/* Model selector */}
+   307→   307→      <Card className="overflow-hidden">
+   308→   308→        <CardHeader className="pb-4">
+   309→   309→          <div className="mb-3 flex items-center justify-between gap-3">
+   310→   310→            <div className="flex items-center gap-2">
+   311→   311→              <Badge
+   312→   312→                variant="outline"
+   313→   313→                className="gap-1 border-primary/30 bg-primary/10 text-primary"
+   314→   314→              >
+   315→   315→                <Sparkles className="h-3 w-3" /> Designer
+   316→   316→              </Badge>
+   317→   317→              <span className="text-xs text-muted-foreground">
+   318→   318→                Compose &amp; launch diffusion jobs
+   319→   319→              </span>
+   320→   320→            </div>
+   321→   321→            <Tooltip>
+   322→   322→              <TooltipTrigger asChild>
+   323→   323→                <Button
+   324→   324→                  variant="ghost"
+   325→   325→                  size="sm"
+   326→   326→                  className="h-7 text-xs"
+   327→   327→                  onClick={resetToExample}
+   328→   328→                  disabled={!activeExample}
+   329→   329→                >
+   330→   330→                  <RotateCcw className="mr-1 h-3 w-3" /> Reset
+   331→   331→                </Button>
+   332→   332→              </TooltipTrigger>
+   333→   333→              <TooltipContent>Revert input payload to the active example</TooltipContent>
+   334→   334→            </Tooltip>
+   335→   335→          </div>
+   336→   336→          <Tabs value={modelType} onValueChange={handleModelChange}>
+   337→   337→            <TabsList className="grid w-full grid-cols-2 sm:w-auto">
+   338→   338→              <TabsTrigger value="rfd3">
+   339→   339→                <Atom className="h-3.5 w-3.5" /> RFD3
+   340→   340→              </TabsTrigger>
+   341→   341→              <TabsTrigger value="rfd3na">
+   342→   342→                <Dna className="h-3.5 w-3.5" /> RFD3NA
+   343→   343→              </TabsTrigger>
+   344→   344→            </TabsList>
+   345→   345→            <TabsContent value="rfd3" className="mt-3">
+   346→   346→              <ModelBlurb modelType="rfd3" />
+   347→   347→            </TabsContent>
+   348→   348→            <TabsContent value="rfd3na" className="mt-3">
+   349→   349→              <ModelBlurb modelType="rfd3na" />
+   350→   350→            </TabsContent>
+   351→   351→          </Tabs>
+   352→   352→        </CardHeader>
+   353→   353→      </Card>
+   354→   354→
+   355→   355→      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+   356→   356→        {/* Left column: editor + overrides + run */}
+   357→   357→        <div className="space-y-6">
+   358→   358→          {/* Example gallery */}
+   359→   359→          <div>
+   360→   360→            <SectionTitle
+   361→   361→              title="Example gallery"
+   362→   362→              subtitle="Load a starter input spec — then tweak contigs, inpaint residues, and overrides."
+   363→   363→            />
+   364→   364→            <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
+   365→   365→              {RFD3_EXAMPLES.map((ex) => {
+   366→   366→                const active = ex.id === activeExampleId;
+   367→   367→                return (
+   368→   368→                  <button
+   369→   369→                    key={ex.id}
+   370→   370→                    type="button"
+   371→   371→                    onClick={() => loadExample(ex.id)}
+   372→   372→                    aria-pressed={active}
+   373→   373→                    className={cn(
+   374→   374→                      'group relative w-72 shrink-0 rounded-lg border bg-card p-3 text-left transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+   375→   375→                      active
+   376→   376→                        ? 'border-primary ring-1 ring-primary/40 shadow-sm'
+   377→   377→                        : 'border-border hover:border-primary/40',
+   378→   378→                    )}
+   379→   379→                  >
+   380→   380→                    <div className="mb-1.5 flex items-center justify-between gap-2">
+   381→   381→                      <span className={cn('text-sm font-medium', active && 'text-primary')}>
+   382→   382→                        {ex.name}
+   383→   383→                      </span>
+   384→   384→                      {active && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+   385→   385→                    </div>
+   386→   386→                    <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+   387→   387→                      <CategoryBadge category={ex.category} />
+   388→   388→                      <Badge variant="outline" className="text-[10px] font-mono">
+   389→   389→                        {ex.contigHint}
+   390→   390→                      </Badge>
+   391→   391→                    </div>
+   392→   392→                    <p className="line-clamp-2 text-[11px] text-muted-foreground">
+   393→   393→                      {ex.description}
+   394→   394→                    </p>
+   395→   395→                  </button>
+   396→   396→                );
+   397→   397→              })}
+   398→   398→            </div>
+   399→   399→          </div>
+   400→   400→
+   401→   401→          {/* Input editor */}
+   402→   402→          <Card>
+   403→   403→            <CardHeader className="pb-3">
+   404→   404→              <div className="flex items-start justify-between gap-3">
+   405→   405→                <div className="min-w-0">
+   406→   406→                  <CardTitle className="flex items-center gap-2 text-sm">
+   407→   407→                    <FileJson className="h-4 w-4 text-primary" />
+   408→   408→                    Input spec
+   409→   409→                    {activeExample && (
+   410→   410→                      <span className="truncate text-xs font-normal text-muted-foreground">
+   411→   411→                        · {activeExample.name}
+   412→   412→                      </span>
+   413→   413→                    )}
+   414→   414→                  </CardTitle>
+   415→   415→                  <CardDescription className="mt-0.5 text-[11px]">
+   416→   416→                    JSON payload passed to <code className="font-mono">rfd3 design inputs=…</code>
+   417→   417→                  </CardDescription>
+   418→   418→                </div>
+   419→   419→                <ValidationBadge status={validation.status} />
+   420→   420→              </div>
+   421→   421→            </CardHeader>
+   422→   422→            <CardContent className="space-y-3">
+   423→   423→              <JsonEditor
+   424→   424→                value={payload}
+   425→   425→                onChange={(v) => {
+   426→   426→                  setPayload(v);
+   427→   427→                  if (validation.status !== 'unchecked') {
+   428→   428→                    setValidation({ status: 'unchecked' });
+   429→   429→                  }
+   430→   430→                }}
+   431→   431→                language="json"
+   432→   432→                minHeight={360}
+   433→   433→                ariaLabel="RFD3 input JSON"
+   434→   434→              />
+   435→   435→              {validation.status === 'invalid' && validation.error && (
+   436→   436→                <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+   437→   437→                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+   438→   438→                  <code className="font-mono break-all">{validation.error}</code>
+   439→   439→                </div>
+   440→   440→              )}
+   441→   441→              <div className="flex items-center justify-end gap-2">
+   442→   442→                <Button
+   443→   443→                  variant="outline"
+   444→   444→                  size="sm"
+   445→   445→                  onClick={handleValidate}
+   446→   446→                  disabled={isValidating}
+   447→   447→                >
+   448→   448→                  {isValidating ? (
+   449→   449→                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+   450→   450→                  ) : (
+   451→   451→                    <Check className="mr-1.5 h-3.5 w-3.5" />
+   452→   452→                  )}
+   453→   453→                  Validate
+   454→   454→                </Button>
+   455→   455→              </div>
+   456→   456→            </CardContent>
+   457→   457→          </Card>
+   458→   458→
+   459→   459→          {/* Hydra CLI overrides */}
+   460→   460→          <Card>
+   461→   461→            <CardHeader className="pb-3">
+   462→   462→              <CardTitle className="flex items-center gap-2 text-sm">
+   463→   463→                <Settings2 className="h-4 w-4 text-primary" />
+   464→   464→                Hydra CLI overrides
+   465→   465→              </CardTitle>
+   466→   466→              <CardDescription className="mt-0.5 text-[11px]">
+   467→   467→                Toggle common overrides or free-edit one{' '}
+   468→   468→                <code className="font-mono">key=value</code> per line.
+   469→   469→              </CardDescription>
+   470→   470→            </CardHeader>
+   471→   471→            <CardContent className="space-y-4">
+   472→   472→              <div className="flex flex-wrap gap-2">
+   473→   473→                {OVERRIDE_CHIPS.map((chip) => {
+   474→   474→                  const active = isOverrideActive(overrides, chip.key);
+   475→   475→                  return (
+   476→   476→                    <Tooltip key={chip.key}>
+   477→   477→                      <TooltipTrigger asChild>
+   478→   478→                        <button
+   479→   479→                          type="button"
+   480→   480→                          onClick={() => setOverrides((t) => toggleOverride(t, chip))}
+   481→   481→                          aria-pressed={active}
+   482→   482→                          className={cn(
+   483→   483→                            'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+   484→   484→                            active
+   485→   485→                              ? 'border-primary bg-primary/10 text-primary'
+   486→   486→                              : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
+   487→   487→                          )}
+   488→   488→                        >
+   489→   489→                          {active && <Check className="h-3 w-3" />}
+   490→   490→                          <span className="font-mono">{chip.label}</span>
+   491→   491→                        </button>
+   492→   492→                      </TooltipTrigger>
+   493→   493→                      <TooltipContent className="max-w-xs">{chip.description}</TooltipContent>
+   494→   494→                    </Tooltip>
+   495→   495→                  );
+   496→   496→                })}
+   497→   497→              </div>
+   498→   498→
+   499→   499→              <div>
+   500→   500→                <Label htmlFor="rfd3-overrides" className="sr-only">
+   501→   501→                  Hydra overrides (one key=value per line)
+   502→   502→                </Label>
+   503→   503→                <Textarea
+   504→   504→                  id="rfd3-overrides"
+   505→   505→                  value={overrides}
+   506→   506→                  onChange={(e) => setOverrides(e.target.value)}
+   507→   507→                  rows={5}
+   508→   508→                  spellCheck={false}
+   509→   509→                  className="font-mono text-xs"
+   510→   510→                  placeholder="num_designs=8, num_timesteps=200, n_recycle=3…"
+   511→   511→                  aria-label="Hydra CLI overrides"
+   512→   512→                />
+   513→   513→              </div>
+   514→   514→
+   515→   515→              <div>
+   516→   516→                <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+   517→   517→                  <Terminal className="h-3 w-3" /> Command preview
+   518→   518→                </div>
+   519→   519→                <pre className="overflow-x-auto rounded-md border bg-muted/40 px-3 py-2.5 font-mono text-[11px] leading-5 text-foreground">
+   520→   520→                  <code>{cliPreview}</code>
+   521→   521→                </pre>
+   522→   522→              </div>
+   523→   523→            </CardContent>
+   524→   524→          </Card>
+   525→   525→
+   526→   526→          {/* Launch job */}
+   527→   527→          <Card className="border-primary/30">
+   528→   528→            <CardHeader className="pb-3">
+   529→   529→              <CardTitle className="flex items-center gap-2 text-sm">
+   530→   530→                <Play className="h-4 w-4 text-primary" />
+   531→   531→                Launch job
+   532→   532→              </CardTitle>
+   533→   533→              <CardDescription className="mt-0.5 text-[11px]">
+   534→   534→                Submit to the Foundry runner — you&apos;ll be taken to the Jobs view to watch progress.
+   535→   535→              </CardDescription>
+   536→   536→            </CardHeader>
+   537→   537→            <CardContent className="space-y-3">
+   538→   538→              <div className="grid gap-3 sm:grid-cols-2">
+   539→   539→                <div className="space-y-1.5">
+   540→   540→                  <Label htmlFor="rfd3-title" className="text-xs">
+   541→   541→                    Job title
+   542→   542→                  </Label>
+   543→   543→                  <Input
+   544→   544→                    id="rfd3-title"
+   545→   545→                    value={title}
+   546→   546→                    onChange={(e) => setTitle(e.target.value)}
+   547→   547→                    placeholder="RFD3 — Protein binder design"
+   548→   548→                  />
+   549→   549→                </div>
+   550→   550→                <div className="space-y-1.5">
+   551→   551→                  <div className="flex items-center justify-between">
+   552→   552→                    <Label htmlFor="rfd3-outdir" className="text-xs">
+   553→   553→                      Output directory
+   554→   554→                    </Label>
+   555→   555→                    <Button
+   556→   556→                      variant="ghost"
+   557→   557→                      size="sm"
+   558→   558→                      className="h-6 px-2 text-[11px]"
+   559→   559→                      onClick={useDefaultOut}
+   560→   560→                    >
+   561→   561→                      Use default
+   562→   562→                    </Button>
+   563→   563→                  </div>
+   564→   564→                  <Input
+   565→   565→                    id="rfd3-outdir"
+   566→   566→                    value={outDir}
+   567→   567→                    onChange={(e) => setOutDir(e.target.value)}
+   568→   568→                    placeholder="logs/rfd3/2024-01-01-12-00-00"
+   569→   569→                    className="font-mono text-xs"
+   570→   570→                  />
+   571→   571→                </div>
+   572→   572→              </div>
+   573→   573→              <Button
+   574→   574→                onClick={handleRun}
+   575→   575→                disabled={!canRun}
+   576→   576→                className="w-full"
+   577→   577→                size="lg"
+   578→   578→              >
+   579→   579→                {createAndRun.isPending ? (
+   580→   580→                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+   581→   581→                ) : (
+   582→   582→                  <Play className="mr-2 h-4 w-4" />
+   583→   583→                )}
+   584→   584→                {createAndRun.isPending
+   585→   585→                  ? 'Starting…'
+   586→   586→                  : `Run ${modelType === 'rfd3' ? 'RFD3' : 'RFD3NA'} design`}
+   587→   587→              </Button>
+   588→   588→            </CardContent>
+   589→   589→          </Card>
+   590→   590→        </div>
+   591→   591→
+   592→   592→        {/* Right column: tips + presets */}
+   593→   593→        <div className="space-y-6">
+   594→   594→          <TipsCard />
+   595→   595→          <PresetsCard
+   596→   596→            modelType={modelType}
+   597→   597→            currentPayload={payload}
+   598→   598→            onLoadPreset={(p) => {
+   599→   599→              setPayload(p.payload);
+   600→   600→              setActiveExampleId('');
+   601→   601→              setValidation({ status: 'unchecked' });
+   602→   602→              toast.success(`Loaded preset: ${p.name}`);
+   603→   603→            }}
+   604→   604→          />
+   605→   605→        </div>
+   606→   606→      </div>
+   607→   607→    </div>
+   608→   608→  );
+   609→   609→}
+   610→   610→
+   611→   611→// ---------------------------------------------------------------------------
+   612→   612→// Sub-components
+   613→   613→// ---------------------------------------------------------------------------
+   614→   614→
+   615→   615→function ModelBlurb({ modelType }: { modelType: ModelType }) {
+   616→   616→  const m = getModel(modelType);
+   617→   617→  if (!m) return null;
+   618→   618→  const Icon = modelType === 'rfd3' ? Atom : Dna;
+   619→   619→  return (
+   620→   620→    <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+   621→   621→      <div className="flex items-start gap-3">
+   622→   622→        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+   623→   623→          <Icon className="h-4 w-4" />
+   624→   624→        </div>
+   625→   625→        <div className="min-w-0">
+   626→   626→          <div className="flex flex-wrap items-center gap-2">
+   627→   627→            <span className="text-sm font-semibold">{m.name}</span>
+   628→   628→            <CategoryBadge category={m.category} />
+   629→   629→          </div>
+   630→   630→          <p className="mt-0.5 text-[11px] text-muted-foreground">{m.tagline}</p>
+   631→   631→        </div>
+   632→   632→      </div>
+   633→   633→      <a
+   634→   634→        href={m.paperUrl}
+   635→   635→        target="_blank"
+   636→   636→        rel="noopener noreferrer"
+   637→   637→        className="inline-flex shrink-0 items-center gap-1 text-xs text-primary hover:underline"
+   638→   638→      >
+   639→   639→        Paper <ExternalLink className="h-3 w-3" />
+   640→   640→      </a>
+   641→   641→    </div>
+   642→   642→  );
+   643→   643→}
+   644→   644→
+   645→   645→function ValidationBadge({
+   646→   646→  status,
+   647→   647→}: {
+   648→   648→  status: 'unchecked' | 'valid' | 'invalid';
+   649→   649→}) {
+   650→   650→  if (status === 'valid') {
+   651→   651→    return (
+   652→   652→      <Badge
+   653→   653→        variant="outline"
+   654→   654→        className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+   655→   655→      >
+   656→   656→        <Check className="h-3 w-3" /> Valid
+   657→   657→      </Badge>
+   658→   658→    );
+   659→   659→  }
+   660→   660→  if (status === 'invalid') {
+   661→   661→    return (
+   662→   662→      <Badge
+   663→   663→        variant="outline"
+   664→   664→        className="gap-1 border-destructive/30 bg-destructive/10 text-destructive"
+   665→   665→      >
+   666→   666→        <AlertTriangle className="h-3 w-3" /> Invalid
+   667→   667→      </Badge>
+   668→   668→    );
+   669→   669→  }
+   670→   670→  return (
+   671→   671→    <Badge variant="outline" className="gap-1">
+   672→   672→      <Info className="h-3 w-3" /> Unchecked
+   673→   673→    </Badge>
+   674→   674→  );
+   675→   675→}
+   676→   676→
+   677→   677→function TipsCard() {
+   678→   678→  return (
+   679→   679→    <Card>
+   680→   680→      <CardHeader className="pb-3">
+   681→   681→        <CardTitle className="flex items-center gap-2 text-sm">
+   682→   682→          <Info className="h-4 w-4 text-primary" />
+   683→   683→          Tips &amp; syntax
+   684→   684→        </CardTitle>
+   685→   685→        <CardDescription className="mt-0.5 text-[11px]">
+   686→   686→          RFD3 input-spec cheatsheet
+   687→   687→        </CardDescription>
+   688→   688→      </CardHeader>
+   689→   689→      <CardContent className="space-y-2.5">
+   690→   690→        {TIPS.map((t) => (
+   691→   691→          <div
+   692→   692→            key={t.title}
+   693→   693→            className="rounded-md border border-dashed bg-muted/20 p-2.5"
+   694→   694→          >
+   695→   695→            <div className="text-xs font-semibold">{t.title}</div>
+   696→   696→            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+   697→   697→              {t.body}
+   698→   698→            </p>
+   699→   699→          </div>
+   700→   700→        ))}
+   701→   701→      </CardContent>
+   702→   702→    </Card>
+   703→   703→  );
+   704→   704→}
+   705→   705→
+   706→   706→function PresetsCard({
+   707→   707→  modelType,
+   708→   708→  currentPayload,
+   709→   709→  onLoadPreset,
+   710→   710→}: {
+   711→   711→  modelType: ModelType;
+   712→   712→  currentPayload: string;
+   713→   713→  onLoadPreset: (p: Preset) => void;
+   714→   714→}) {
+   715→   715→  const qc = useQueryClient();
+   716→   716→  const [saveOpen, setSaveOpen] = React.useState(false);
+   717→   717→  const [name, setName] = React.useState('');
+   718→   718→  const [description, setDescription] = React.useState('');
+   719→   719→
+   720→   720→  const presetsQ = useQuery({
+   721→   721→    queryKey: ['presets', modelType],
+   722→   722→    queryFn: () => presetsApi.list(modelType),
+   723→   723→  });
+   724→   724→
+   725→   725→  const saveMutation = useMutation({
+   726→   726→    mutationFn: () =>
+   727→   727→      presetsApi.create({
+   728→   728→        name: name.trim(),
+   729→   729→        modelType,
+   730→   730→        description: description.trim() || undefined,
+   731→   731→        payload: currentPayload,
+   732→   732→      }),
+   733→   733→    onSuccess: () => {
+   734→   734→      qc.invalidateQueries({ queryKey: ['presets', modelType] });
+   735→   735→      setSaveOpen(false);
+   736→   736→      setName('');
+   737→   737→      setDescription('');
+   738→   738→      toast.success('Preset saved');
+   739→   739→    },
+   740→   740→    onError: (e: Error) => toast.error(`Save failed: ${e.message}`),
+   741→   741→  });
+   742→   742→
+   743→   743→  const removeMutation = useMutation({
+   744→   744→    mutationFn: (id: string) => presetsApi.remove(id),
+   745→   745→    onSuccess: () => {
+   746→   746→      qc.invalidateQueries({ queryKey: ['presets', modelType] });
+   747→   747→      toast.success('Preset removed');
+   748→   748→    },
+   749→   749→    onError: (e: Error) => toast.error(`Remove failed: ${e.message}`),
+   750→   750→  });
+   751→   751→
+   752→   752→  const presets = presetsQ.data ?? [];
+   753→   753→
+   754→   754→  return (
+   755→   755→    <Card>
+   756→   756→      <CardHeader className="pb-3">
+   757→   757→        <div className="flex items-center justify-between gap-2">
+   758→   758→          <div className="min-w-0">
+   759→   759→            <CardTitle className="flex items-center gap-2 text-sm">
+   760→   760→              <Save className="h-4 w-4 text-primary" />
+   761→   761→              Recent presets
+   762→   762→            </CardTitle>
+   763→   763→            <CardDescription className="mt-0.5 text-[11px]">
+   764→   764→              Saved {modelType === 'rfd3' ? 'RFD3' : 'RFD3NA'} input specs
+   765→   765→            </CardDescription>
+   766→   766→          </div>
+   767→   767→          <Button
+   768→   768→            variant="outline"
+   769→   769→            size="sm"
+   770→   770→            className="h-7 shrink-0 text-xs"
+   771→   771→            onClick={() => setSaveOpen(true)}
+   772→   772→            disabled={!currentPayload.trim()}
+   773→   773→          >
+   774→   774→            <Save className="mr-1 h-3 w-3" /> Save current
+   775→   775→          </Button>
+   776→   776→        </div>
+   777→   777→      </CardHeader>
+   778→   778→      <CardContent>
+   779→   779→        {presetsQ.isLoading ? (
+   780→   780→          <div className="flex items-center justify-center py-6 text-xs text-muted-foreground">
+   781→   781→            <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Loading…
+   782→   782→          </div>
+   783→   783→        ) : presets.length === 0 ? (
+   784→   784→          <div className="rounded-md border border-dashed bg-muted/20 px-3 py-6 text-center">
+   785→   785→            <p className="text-xs text-muted-foreground">No presets yet.</p>
+   786→   786→            <p className="mt-1 text-[11px] text-muted-foreground">
+   787→   787→              Save the current payload to reuse it later.
+   788→   788→            </p>
+   789→   789→          </div>
+   790→   790→        ) : (
+   791→   791→          <ul className="max-h-96 space-y-2 overflow-y-auto pr-1">
+   792→   792→            {presets.map((p) => (
+   793→   793→              <li
+   794→   794→                key={p.id}
+   795→   795→                className="group rounded-md border bg-card p-2.5 transition-colors hover:border-primary/40"
+   796→   796→              >
+   797→   797→                <div className="flex items-start justify-between gap-2">
+   798→   798→                  <div className="min-w-0 flex-1">
+   799→   799→                    <div className="truncate text-xs font-medium">{p.name}</div>
+   800→   800→                    {p.description && (
+   801→   801→                      <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
+   802→   802→                        {p.description}
+   803→   803→                      </p>
+   804→   804→                    )}
+   805→   805→                  </div>
+   806→   806→                  <div className="flex shrink-0 items-center gap-1">
+   807→   807→                    <Button
+   808→   808→                      variant="ghost"
+   809→   809→                      size="sm"
+   810→   810→                      className="h-7 px-2 text-[11px]"
+   811→   811→                      onClick={() => onLoadPreset(p)}
+   812→   812→                    >
+   813→   813→                      Load
+   814→   814→                    </Button>
+   815→   815→                    <Tooltip>
+   816→   816→                      <TooltipTrigger asChild>
+   817→   817→                        <Button
+   818→   818→                          variant="ghost"
+   819→   819→                          size="sm"
+   820→   820→                          className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+   821→   821→                          onClick={() => removeMutation.mutate(p.id)}
+   822→   822→                          disabled={removeMutation.isPending}
+   823→   823→                          aria-label={`Remove preset ${p.name}`}
+   824→   824→                        >
+   825→   825→                          <Trash2 className="h-3 w-3" />
+   826→   826→                        </Button>
+   827→   827→                      </TooltipTrigger>
+   828→   828→                      <TooltipContent>Remove preset</TooltipContent>
+   829→   829→                    </Tooltip>
+   830→   830→                  </div>
+   831→   831→                </div>
+   832→   832→              </li>
+   833→   833→            ))}
+   834→   834→          </ul>
+   835→   835→        )}
+   836→   836→      </CardContent>
+   837→   837→
+   838→   838→      <Dialog open={saveOpen} onOpenChange={setSaveOpen}>
+   839→   839→        <DialogContent>
+   840→   840→          <DialogHeader>
+   841→   841→            <DialogTitle>Save preset</DialogTitle>
+   842→   842→            <DialogDescription>
+   843→   843→              Save the current{' '}
+   844→   844→              {modelType === 'rfd3' ? 'RFD3' : 'RFD3NA'} payload as a reusable preset.
+   845→   845→            </DialogDescription>
+   846→   846→          </DialogHeader>
+   847→   847→          <div className="space-y-3">
+   848→   848→            <div className="space-y-1.5">
+   849→   849→              <Label htmlFor="preset-name" className="text-xs">
+   850→   850→                Name
+   851→   851→              </Label>
+   852→   852→              <Input
+   853→   853→                id="preset-name"
+   854→   854→                value={name}
+   855→   855→                onChange={(e) => setName(e.target.value)}
+   856→   856→                placeholder="e.g. C3-symmetric binder v2"
+   857→   857→                autoFocus
+   858→   858→              />
+   859→   859→            </div>
+   860→   860→            <div className="space-y-1.5">
+   861→   861→              <Label htmlFor="preset-desc" className="text-xs">
+   862→   862→                Description (optional)
+   863→   863→              </Label>
+   864→   864→              <Input
+   865→   865→                id="preset-desc"
+   866→   866→                value={description}
+   867→   867→                onChange={(e) => setDescription(e.target.value)}
+   868→   868→                placeholder="Short note about what this preset does"
+   869→   869→              />
+   870→   870→            </div>
+   871→   871→          </div>
+   872→   872→          <DialogFooter>
+   873→   873→            <Button variant="outline" onClick={() => setSaveOpen(false)}>
+   874→   874→              Cancel
+   875→   875→            </Button>
+   876→   876→            <Button
+   877→   877→              onClick={() => saveMutation.mutate()}
+   878→   878→              disabled={!name.trim() || saveMutation.isPending}
+   879→   879→            >
+   880→   880→              {saveMutation.isPending ? (
+   881→   881→                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+   882→   882→              ) : (
+   883→   883→                <Save className="mr-1.5 h-3.5 w-3.5" />
+   884→   884→              )}
+   885→   885→              Save
+   886→   886→            </Button>
+   887→   887→          </DialogFooter>
+   888→   888→        </DialogContent>
+   889→   889→      </Dialog>
+   890→   890→    </Card>
+   891→   891→  );
+   892→   892→}
+   893→   893→

@@ -1,0 +1,69 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// A design / fold / inverse-folding job submitted to a Foundry model.
+model Job {
+  id          String   @id @default(cuid())
+  // rfd3 | rfd3na | rf3 | protein_mpnn | ligand_mpnn | soluble_mpnn
+  modelType   String
+  // A friendly human title
+  title       String
+  // The raw input payload (JSON or YAML string, or path to input file)
+  inputPayload String
+  // Hydra-style key=value CLI overrides (one per line)
+  cliArgs     String
+  // Output directory the CLI would write to
+  outDir      String
+  // queued | running | completed | failed | cancelled
+  status      String   @default("queued")
+  // 0..100
+  progress    Int      @default(0)
+  // Mock log lines joined by \n
+  logs        String   @default("")
+  // Mock result summary JSON
+  result      String?
+  // Path/identifier for the produced structure file (mock)
+  outputStructure String?
+  createdAt   DateTime @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+  updatedAt   DateTime @updatedAt
+}
+
+// Saved input preset for a given model type.
+model Preset {
+  id        String   @id @default(cuid())
+  name      String
+  modelType String
+  description String?
+  payload   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Cached checkpoint info (mirrors `foundry list-available` / `foundry list-installed`).
+model Checkpoint {
+  id          String   @id @default(cuid())
+  // rfd3 | rfd3na | rf3 | protein_mpnn | ligand_mpnn | soluble_mpnn
+  modelType   String
+  name        String
+  // variant label, e.g. "Latest", "Preprint", "Benchmark", "v_48_020"
+  variant     String?
+  description String?
+  size        String?
+  url         String?
+  installed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([modelType, name])
+}
