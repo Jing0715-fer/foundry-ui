@@ -60,6 +60,13 @@ import { NoJobsEmptyState, NoSearchResultsEmptyState } from '@/components/empty-
 import { toast } from 'sonner';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
+import { useConfirmDestructive } from '@/hooks/use-confirm-destructive';
+import { SavedSearchesBar } from '@/components/saved-searches-bar';
+import {
+  useAppliedSavedSearchNonce,
+  useAppliedSearch,
+} from '@/hooks/use-saved-searches';
+import type { SavedSearchSortDir } from '@/lib/saved-searches';
 
 export function JobsView() {
   const jobsQ = useJobs();
@@ -71,6 +78,30 @@ export function JobsView() {
   const [statusFilter, setStatusFilter] = React.useState<string>('all');
   const [modelFilter, setModelFilter] = React.useState<string>('all');
   const [query, setQuery] = React.useState('');
+  // Sort state — surfaced to SavedSearchesBar so a saved smart filter can
+  // restore not just the query/status/model but also the sort. There's no
+  // sort UI in this view (yet); defaults match the API's natural order.
+  const [sortBy, setSortBy] = React.useState<string>('createdAt');
+  const [sortDir, setSortDir] = React.useState<SavedSearchSortDir>('desc');
+
+  // Task 15-a — apply a saved search when the user clicks a chip. The
+  // SavedSearchesBar calls `useApplySavedSearch`, which bumps `appliedNonce`
+  // + stores the search in the saved-searches Zustand store. We watch the
+  // nonce (via a ref) and sync the local filter state on change. The toast
+  // confirmation is fired from the SavedSearchesBar (avoids duplicate toasts).
+  const appliedNonce = useAppliedSavedSearchNonce();
+  const appliedSearch = useAppliedSearch();
+  const lastAppliedNonceRef = React.useRef(appliedNonce);
+  React.useEffect(() => {
+    if (!appliedSearch) return;
+    if (appliedNonce === lastAppliedNonceRef.current) return;
+    lastAppliedNonceRef.current = appliedNonce;
+    setQuery(appliedSearch.query);
+    setStatusFilter(appliedSearch.status);
+    setModelFilter(appliedSearch.modelType);
+    setSortBy(appliedSearch.sortBy);
+    setSortDir(appliedSearch.sortDir);
+  }, [appliedSearch, appliedNonce]);
 
   const jobs = jobsQ.data ?? [];
 
@@ -93,6 +124,49 @@ export function JobsView() {
     }
     return true;
   });
+
+  // Apply the sort saved alongside the smart filter. Defaults preserve the
+  // API's natural order (createdAt desc) — the list looks identical until a
+  // user applies a saved search with a different sort.
+  const sorted = React.useMemo(() => {
+    const arr = [...filtered];
+    const dir = sortDir === 'asc' ? 1 : -1;
+    arr.sort((a, b) => {
+      let av: string | number;
+      let bv: string | number;
+      switch (sortBy) {
+        case 'title':
+          av = a.title.toLowerCase();
+          bv = b.title.toLowerCase();
+          break;
+        case 'status':
+          av = a.status;
+          bv = b.status;
+          break;
+        case 'modelType':
+          av = a.modelType;
+          bv = b.modelType;
+          break;
+        case 'progress':
+          av = a.progress;
+          bv = b.progress;
+          break;
+        case 'updatedAt':
+          av = a.updatedAt;
+          bv = b.updatedAt;
+          break;
+        case 'createdAt':
+        default:
+          av = a.createdAt;
+          bv = b.createdAt;
+          break;
+      }
+      if (av < bv) return -1 * dir;
+      if (av > bv) return 1 * dir;
+      return 0;
+    });
+    return arr;
+  }, [filtered, sortBy, sortDir]);
 
   const selected = jobs.find((j) => j.id === selectedId) ?? null;
 
@@ -122,8 +196,40 @@ export function JobsView() {
     },
   });
 
+  // Task 15-e — wire the `confirmDestructive` preference flag into delete and
+  // cancel operations. The dialog element is rendered at the end of this
+  // component. When the flag is off, `confirm` calls the action immediately.
+  const { confirm: confirmDestructive, dialog: confirmDestructiveDialog } =
+    useConfirmDestructive();
+
+  const handleCancel = () =>
+    confirmDestructive(() => cancelMutation.mutate(selected?.id ?? ''), {
+      title: 'Cancel running job?',
+      description:
+        'The job will be marked as cancelled. This cannot be undone — partial outputs (if any) remain on disk.',
+      confirmText: 'Cancel job',
+      cancelText: 'Keep running',
+    });
+
+  const handleDelete = () =>
+    confirmDestructive(() => deleteMutation.mutate(selected?.id ?? ''), {
+      title: 'Delete this job?',
+      description:
+        'The job record, logs and output reference will be permanently removed from the UI. Files on disk are not touched.',
+      confirmText: 'Delete',
+      cancelText: 'Keep',
+    });
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
+    <div className="space-y-3">
+      <SavedSearchesBar
+        currentQuery={query}
+        currentStatus={statusFilter}
+        currentModelType={modelFilter}
+        currentSortBy={sortBy}
+        currentSortDir={sortDir}
+      />
+      <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
       {/* Left: jobs list */}
       <div className="space-y-3">
         <Card>
@@ -171,7 +277,7 @@ export function JobsView() {
 
         {jobsQ.isLoading ? (
           <JobListSkeleton />
-        ) : filtered.length === 0 ? (
+        ) : sorted.length === 0 ? (
           query ? (
             <NoSearchResultsEmptyState query={query} onClear={() => setQuery('')} />
           ) : (
@@ -180,14 +286,17 @@ export function JobsView() {
         ) : (
           <Card className="overflow-hidden">
             <ScrollArea className="max-h-[70vh]">
+              {/* Soft top/bottom scroll shadow indicators — fade in when
+                  content overflows above/below the visible region. */}
+              <div className="scroll-shadow-top-15d pointer-events-none sticky top-0" aria-hidden />
               <div className="divide-y">
-                {filtered.map((job) => (
+                {sorted.map((job) => (
                   <button
                     key={job.id}
                     onClick={() => setSelectedId(job.id)}
                     className={cn(
-                      'flex w-full flex-col gap-1.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
-                      selectedId === job.id && 'bg-accent',
+                      'focus-ring-15d flex w-full flex-col gap-1.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
+                      selectedId === job.id && 'table-row-selected-15d',
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -205,6 +314,7 @@ export function JobsView() {
                   </button>
                 ))}
               </div>
+              <div className="scroll-shadow-bottom-15d pointer-events-none sticky bottom-0" aria-hidden />
             </ScrollArea>
           </Card>
         )}
@@ -221,14 +331,16 @@ export function JobsView() {
         ) : (
           <JobDetail
             job={selected}
-            onCancel={() => cancelMutation.mutate(selected.id)}
+            onCancel={handleCancel}
             onRerun={() => rerunMutation.mutate(selected.id)}
-            onDelete={() => deleteMutation.mutate(selected.id)}
+            onDelete={handleDelete}
             isCancelling={cancelMutation.isPending}
             isRerunning={rerunMutation.isPending}
             isDeleting={deleteMutation.isPending}
           />
         )}
+      </div>
+      {confirmDestructiveDialog}
       </div>
     </div>
   );
@@ -503,7 +615,7 @@ function JobResultPanel({ job }: { job: Job }) {
                   <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
                     {m.label}
                   </div>
-                  <div className="mt-0.5 text-lg font-semibold tabular-nums">{m.value}</div>
+                  <div className="metric-value-glow-15d mt-0.5 text-lg font-semibold tabular-nums">{m.value}</div>
                   {m.hint && <div className="text-[10px] text-muted-foreground">{m.hint}</div>}
                   {trace && trace.length > 1 && (
                     <div className="mt-1.5 h-7 opacity-80">

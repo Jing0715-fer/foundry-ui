@@ -51,6 +51,8 @@ import {
   TooltipTrigger as ShadTooltipTrigger,
   TooltipContent as ShadTooltipContent,
 } from '@/components/ui/tooltip';
+import { useConfirmDestructive } from '@/hooks/use-confirm-destructive';
+import { SmartTooltip } from '@/components/ui/smart-tooltip';
 
 // ---------------------------------------------------------------------------
 // Constants & helpers
@@ -544,6 +546,12 @@ export function CompareView() {
 
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
 
+  // Task 15-e — wire `confirmDestructive` preference into the Clear-selection
+  // action. With 0–1 jobs selected clearing is trivial (no confirmation); with
+  // 2+ selected jobs and confirmDestructive on, ask the user first.
+  const { confirm: confirmDestructive, dialog: confirmDestructiveDialog } =
+    useConfirmDestructive();
+
   // Clamp selection if jobs disappear after refresh
   React.useEffect(() => {
     setSelectedIds((prev) => {
@@ -564,6 +572,21 @@ export function CompareView() {
   };
 
   const clearSelection = () => {
+    if (selectedIds.length >= 2) {
+      confirmDestructive(
+        () => {
+          setSelectedIds([]);
+          toast.info('Selection cleared');
+        },
+        {
+          title: 'Clear job selection?',
+          description: `You currently have ${selectedIds.length} jobs selected for comparison. Clearing will deselect all of them — you can re-pick them from the list afterwards.`,
+          confirmText: 'Clear selection',
+          cancelText: 'Keep selection',
+        },
+      );
+      return;
+    }
     setSelectedIds([]);
     toast.info('Selection cleared');
   };
@@ -630,6 +653,7 @@ export function CompareView() {
             </div>
           }
         />
+        {confirmDestructiveDialog}
       </div>
     );
   }
@@ -732,26 +756,28 @@ export function CompareView() {
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <Trophy className="h-4 w-4 text-primary" />
                   Metric comparison
-                  <ShadTooltip>
-                    <ShadTooltipTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label="How metric matching works"
-                        className="section-title-info-14e focus-ring-14e rounded-sm"
-                      >
-                        <Info className="h-3.5 w-3.5" />
-                      </button>
-                    </ShadTooltipTrigger>
-                    <ShadTooltipContent className="tooltip-content-14e">
-                      <span className="font-medium">Fuzzy metric matching</span>
-                      <br />
-                      Labels are normalised (lowercased, parenthetical suffixes stripped,
-                      non-alphanumeric chars removed) and then grouped. So “Mean pLDDT” and
-                      “Mean pLDDT (RF3 self-fold)” collapse into one comparison row. The
-                      canonical label shown is the first job’s wording minus the parenthetical.
-                      Groups with fewer than 2 contributing jobs are hidden.
-                    </ShadTooltipContent>
-                  </ShadTooltip>
+                  <SmartTooltip
+                    content={
+                      <span>
+                        <span className="font-medium">Fuzzy metric matching</span>
+                        <br />
+                        Labels are normalised (lowercased, parenthetical suffixes stripped,
+                        non-alphanumeric chars removed) and then grouped. So “Mean pLDDT” and
+                        “Mean pLDDT (RF3 self-fold)” collapse into one comparison row. The
+                        canonical label shown is the first job’s wording minus the parenthetical.
+                        Groups with fewer than 2 contributing jobs are hidden.
+                      </span>
+                    }
+                    contentClassName="tooltip-content-14e"
+                  >
+                    <button
+                      type="button"
+                      aria-label="How metric matching works"
+                      className="section-title-info-14e focus-ring-14e rounded-sm"
+                    >
+                      <Info className="h-3.5 w-3.5" />
+                    </button>
+                  </SmartTooltip>
                 </CardTitle>
                 <CardDescription className="text-xs">
                   Best value per row is highlighted. Hover the trophy to see why.
@@ -1018,6 +1044,7 @@ export function CompareView() {
           </div>
         </>
       )}
+      {confirmDestructiveDialog}
     </div>
   );
 }

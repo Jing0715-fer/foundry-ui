@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils';
 import { RFD3_EXAMPLES, getModel } from '@/lib/foundry-data';
 import { presetsApi, validateApi } from '@/lib/api';
 import { useCreateAndRunJob } from '@/components/shared/hooks';
+import { useAppStore } from '@/lib/store';
 import type { ModelType, Preset } from '@/lib/types';
 import { JsonEditor } from '@/components/json-editor';
 import { CategoryBadge, SectionTitle } from '@/components/shared/ui';
@@ -41,6 +42,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
+import { SmartTooltip } from '@/components/ui/smart-tooltip';
 import {
   Dialog,
   DialogContent,
@@ -209,6 +211,28 @@ export function Rfd3Designer() {
     setOutDir(defaultOutDir(modelType));
     setTitle(defaultTitle(modelType, ex?.name));
   }, []);
+
+  // Consume a pending template (set by the Templates gallery / command palette).
+  // Subscribes to pendingTemplate so it fires both on a fresh mount AND when
+  // the user is already on the rfd3 designer and selects another rfd3/rfd3na
+  // template from the command palette (which doesn't trigger a remount).
+  const pendingTemplate = useAppStore((s) => s.pendingTemplate);
+  React.useEffect(() => {
+    if (!pendingTemplate) return;
+    const mt = pendingTemplate.modelType as ModelType;
+    if (mt !== 'rfd3' && mt !== 'rfd3na') return;
+    setModelType(mt);
+    setPayload(pendingTemplate.inputPayload);
+    setOverrides(pending.cliArgs);
+    setActiveExampleId('');
+    setTitle(pending.title);
+    setOutDir(defaultOutDir(mt));
+    setValidation({ status: 'unchecked' });
+    useAppStore.getState().setPendingTemplate(null);
+    toast.success('Template loaded into RFD3 designer', {
+      description: pending.title,
+    });
+  }, [pendingTemplate]);
 
   const createAndRun = useCreateAndRunJob();
 
@@ -380,20 +404,18 @@ export function Rfd3Designer() {
               title="Example gallery"
               subtitle="Load a starter input spec — then tweak contigs, inpaint residues, and overrides."
               right={
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label="Example gallery help"
-                      className="section-title-info-14e focus-ring-14e rounded-sm"
-                    >
-                      <Info className="h-3.5 w-3.5" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent className="tooltip-content-14e">
-                    Click any chip to load its starter payload. Active example is highlighted with a primary border.
-                  </TooltipContent>
-                </Tooltip>
+                <SmartTooltip
+                  content="Click any chip to load its starter payload. Active example is highlighted with a primary border."
+                  contentClassName="tooltip-content-14e"
+                >
+                  <button
+                    type="button"
+                    aria-label="Example gallery help"
+                    className="section-title-info-14e focus-ring-14e rounded-sm"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
+                </SmartTooltip>
               }
             />
             <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
@@ -440,21 +462,24 @@ export function Rfd3Designer() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2 text-sm">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label="Input spec help"
-                          className="section-title-info-14e focus-ring-14e rounded-sm"
-                        >
-                          <FileJson className="h-4 w-4 text-primary" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent className="tooltip-content-14e">
-                        The JSON payload passed to <code className="font-mono">rfd3 design inputs=…</code>.
-                        Validate it before running to catch schema errors early.
-                      </TooltipContent>
-                    </Tooltip>
+                    <SmartTooltip
+                      content={
+                        <>
+                          The JSON payload passed to{' '}
+                          <code className="font-mono">rfd3 design inputs=…</code>.
+                          Validate it before running to catch schema errors early.
+                        </>
+                      }
+                      contentClassName="tooltip-content-14e"
+                    >
+                      <button
+                        type="button"
+                        aria-label="Input spec help"
+                        className="section-title-info-14e focus-ring-14e rounded-sm"
+                      >
+                        <FileJson className="h-4 w-4 text-primary" />
+                      </button>
+                    </SmartTooltip>
                     Input spec
                     {activeExample && (
                       <span className="truncate text-xs font-normal text-muted-foreground">

@@ -18,10 +18,13 @@ import { SettingsView } from '@/components/views/settings';
 import { PipelineBuilderView } from '@/components/views/pipeline-builder';
 import { AnalyticsView } from '@/components/views/analytics';
 import { LineageView } from '@/components/views/lineage';
+import { TemplatesView } from '@/components/views/templates';
 import { CommandPalette } from '@/components/command-palette';
 import { ShortcutsOverlay } from '@/components/shortcuts-overlay';
+import { HelpOverlay } from '@/components/help-overlay';
 import { OnboardingTour } from '@/components/onboarding-tour';
 import { PageSkeleton } from '@/components/skeletons';
+import { PageTransition } from '@/components/page-transition';
 
 export default function Home() {
   const activeView = useAppStore((s) => s.activeView);
@@ -50,6 +53,7 @@ export default function Home() {
       'pipeline',
       'analytics',
       'lineage',
+      'templates',
     ]);
     const target = prefs.landingView as AppView | LandingView;
     if (VALID_VIEWS.has(target as AppView) && target !== 'overview') {
@@ -90,9 +94,12 @@ export default function Home() {
             <React.Suspense fallback={<PageSkeleton />}>
               {/*
                 key={activeView} forces a remount on every view switch so the
-                `page-enter` entrance animation fires fresh each time.
+                directional slide entrance animation fires fresh each time.
+                PageTransition picks `.page-transition-slide-left-15d` for
+                forward nav and `.page-transition-slide-right-15d` for
+                backward nav, based on the NAV_ORDER in the sidebar.
               */}
-              <div key={activeView} className="page-enter">
+              <PageTransition viewKey={activeView}>
                 {activeView === 'overview' && <OverviewView />}
                 {activeView === 'models' && <ModelsView />}
                 {activeView === 'rfd3' && <Rfd3Designer />}
@@ -106,7 +113,8 @@ export default function Home() {
                 {activeView === 'pipeline' && <PipelineBuilderView />}
                 {activeView === 'analytics' && <AnalyticsView />}
                 {activeView === 'lineage' && <LineageView />}
-              </div>
+                {activeView === 'templates' && <TemplatesView />}
+              </PageTransition>
             </React.Suspense>
           </main>
           <Footer />
@@ -114,6 +122,7 @@ export default function Home() {
       </div>
       <CommandPalette />
       <ShortcutsOverlay />
+      <HelpOverlay />
       <OnboardingTour />
     </div>
   );

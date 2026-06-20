@@ -53,6 +53,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useConfirmDestructive } from '@/hooks/use-confirm-destructive';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -846,6 +847,11 @@ export function PipelineBuilderView() {
   const [currentRunStage, setCurrentRunStage] = React.useState<number>(-1);
   const timersRef = React.useRef<ReturnType<typeof setTimeout>[]>([]);
 
+  // Task 15-e — wire `confirmDestructive` preference into the Clear-all action.
+  // The dialog is rendered once and reused for every clear attempt.
+  const { confirm: confirmDestructive, dialog: confirmDestructiveDialog } =
+    useConfirmDestructive();
+
   // Hydrate from localStorage
   React.useEffect(() => {
     const cur = loadCurrent();
@@ -951,13 +957,21 @@ export function PipelineBuilderView() {
   }, []);
 
   const handleClearAll = React.useCallback(() => {
-    setPipeline(emptyPipeline());
-    setCurrentRunStage(-1);
-    setRunning(false);
-    timersRef.current.forEach((t) => clearTimeout(t));
-    timersRef.current = [];
-    toast.success('Pipeline cleared');
-  }, []);
+    confirmDestructive(() => {
+      setPipeline(emptyPipeline());
+      setCurrentRunStage(-1);
+      setRunning(false);
+      timersRef.current.forEach((t) => clearTimeout(t));
+      timersRef.current = [];
+      toast.success('Pipeline cleared');
+    }, {
+      title: 'Clear the entire pipeline?',
+      description:
+        'All stages will be removed from the canvas. Saved pipelines on disk are not affected — you can re-import or re-load them afterwards.',
+      confirmText: 'Clear pipeline',
+      cancelText: 'Keep stages',
+    });
+  }, [confirmDestructive]);
 
   const handleSave = React.useCallback(() => {
     const name = pipeline.name.trim() || 'Untitled pipeline';
@@ -1445,6 +1459,7 @@ export function PipelineBuilderView() {
         onClose={() => setImportOpen(false)}
         onImport={handleImport}
       />
+      {confirmDestructiveDialog}
     </div>
   );
 }

@@ -15,6 +15,8 @@ import {
   Github,
   GraduationCap,
   LayoutDashboard,
+  LifeBuoy,
+  LayoutTemplate,
   ListChecks,
   Moon,
   Package,
@@ -29,8 +31,17 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAppStore, type AppView } from '@/lib/store';
-import { MODELS, RFD3_EXAMPLES, RF3_EXAMPLES, FOUNDRY_CLI_REFERENCE } from '@/lib/foundry-data';
+import {
+  MODELS,
+  RFD3_EXAMPLES,
+  RF3_EXAMPLES,
+  FOUNDRY_CLI_REFERENCE,
+  JOB_TEMPLATES,
+  type JobTemplate,
+} from '@/lib/foundry-data';
 import { useTheme } from 'next-themes';
+import { usePreferences } from '@/hooks/use-preferences';
+import type { DefaultModel } from '@/lib/preferences';
 import {
   CommandDialog,
   CommandEmpty,
@@ -42,12 +53,27 @@ import {
   CommandShortcut,
 } from '@/components/ui/command';
 
+/**
+ * Maps a DefaultModel preference to the designer view + human label used in
+ * the command palette "Quick start with {x}" action (Task 15-e).
+ */
+const DEFAULT_MODEL_TARGET: Record<
+  DefaultModel,
+  { view: AppView; label: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  rfd3: { view: 'rfd3', label: 'RFD3', icon: Atom },
+  rf3: { view: 'rf3', label: 'RF3', icon: Boxes },
+  protein_mpnn: { view: 'mpnn', label: 'ProteinMPNN', icon: Workflow },
+  ligand_mpnn: { view: 'mpnn', label: 'LigandMPNN', icon: Workflow },
+  soluble_mpnn: { view: 'mpnn', label: 'SolubleMPNN', icon: Workflow },
+};
+
 interface CommandAction {
   id: string;
   label: string;
   hint?: string;
   icon: React.ComponentType<{ className?: string }>;
-  group: 'Navigation' | 'Models' | 'Examples' | 'Actions' | 'CLI' | 'Theme' | 'Links';
+  group: 'Navigation' | 'Models' | 'Examples' | 'Templates' | 'Actions' | 'CLI' | 'Theme' | 'Links';
   keywords?: string;
   shortcut?: string;
   run: () => void;
@@ -59,6 +85,11 @@ export function CommandPalette() {
   const setActiveView = useAppStore((s) => s.setActiveView);
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   const { setTheme } = useTheme();
+  // Task 15-e — read defaultModel preference so the "Quick start" action and
+  // the "Start a new job" action can both navigate to the user's preferred
+  // designer.
+  const defaultModel = usePreferences().defaultModel;
+  const setActiveModel = useAppStore((s) => s.setActiveModel);
 
   // Register global hotkey: Cmd/Ctrl+K toggles palette, ? opens shortcuts
   React.useEffect(() => {
@@ -77,13 +108,22 @@ export function CommandPalette() {
         return;
       }
       if (e.key === '?' && !isTyping) {
+        // Shift+? opens the Help & Search panel; plain ? opens the shortcuts
+        // cheat sheet. Both keys arrive as the literal character '?'; the
+        // shiftKey flag distinguishes them.
         e.preventDefault();
-        useAppStore.getState().toggleShortcuts();
+        if (e.shiftKey) {
+          useAppStore.getState().setHelpOpen(true);
+        } else {
+          useAppStore.getState().toggleShortcuts();
+        }
         return;
       }
       if (e.key === 'Escape') {
         if (useAppStore.getState().commandOpen) {
           useAppStore.getState().setCommandOpen(false);
+        } else if (useAppStore.getState().helpOpen) {
+          useAppStore.getState().setHelpOpen(false);
         } else if (useAppStore.getState().shortcutsOpen) {
           useAppStore.getState().setShortcutsOpen(false);
         }
@@ -98,6 +138,25 @@ export function CommandPalette() {
     setCommandOpen(false);
   };
 
+  // Helper for the "popular templates" quick-launch items: stage the
+  // template payload on the store, then navigate to the matching designer.
+  const openTemplate = (t: JobTemplate) => {
+    useAppStore.getState().setPendingTemplate({
+      modelType: t.modelType,
+      inputPayload: t.inputPayload,
+      cliArgs: t.cliArgs,
+      title: t.title,
+    });
+    if (t.modelType === 'rfd3' || t.modelType === 'rfd3na') {
+      go('rfd3');
+    } else if (t.modelType === 'rf3') {
+      go('rf3');
+    } else {
+      useAppStore.getState().setActiveModel(t.modelType);
+      go('mpnn');
+    }
+  };
+
   const actions: CommandAction[] = (() => {
     const nav: CommandAction[] = [
       { id: 'nav-overview', label: 'Overview', hint: 'Dashboard & quick stats', icon: LayoutDashboard, group: 'Navigation', shortcut: 'G O', run: () => go('overview') },
@@ -107,6 +166,7 @@ export function CommandPalette() {
       { id: 'nav-pipeline', label: 'Pipeline Builder', hint: 'Chain multi-stage designs', icon: Workflow, group: 'Navigation', shortcut: 'G P', run: () => go('pipeline') },
       { id: 'nav-analytics', label: 'Analytics', hint: 'Trends & insights', icon: BarChart3, group: 'Navigation', shortcut: 'G A', run: () => go('analytics') },
       { id: 'nav-lineage', label: 'Job Lineage', hint: 'Dependency graph', icon: Share2, group: 'Navigation', shortcut: 'G L', run: () => go('lineage') },
+      { id: 'nav-templates', label: 'Templates', hint: 'Browse job templates', icon: LayoutTemplate, group: 'Navigation', shortcut: 'G E', run: () => go('templates') },
       { id: 'nav-rfd3', label: 'RFD3 Designer', hint: 'De novo protein design', icon: Atom, group: 'Navigation', shortcut: 'G R', run: () => go('rfd3') },
       { id: 'nav-rf3', label: 'RF3 Folder', hint: 'Structure prediction', icon: Boxes, group: 'Navigation', shortcut: 'G F', run: () => go('rf3') },
       { id: 'nav-mpnn', label: 'MPNN Inverse Folder', hint: 'Sequence design', icon: Workflow, group: 'Navigation', shortcut: 'G M', run: () => go('mpnn') },
@@ -150,6 +210,36 @@ export function CommandPalette() {
       })),
     ];
 
+    // Curated subset of templates surfaced as quick-launch items. The full
+    // gallery lives at the Templates view (G E), but these popular ones get
+    // a dedicated "Templates" group in the palette so the user can load them
+    // directly into the matching designer without first navigating to the
+    // gallery.
+    const POPULAR_TEMPLATE_IDS: string[] = [
+      'tpl-rfd3-pdl1-binder',
+      'tpl-rfd3-homotrimer',
+      'tpl-rfd3-enzyme-graft',
+      'tpl-rfd3-motif-scaffold',
+      'tpl-rf3-monomer-fold',
+      'tpl-rf3-msa-fold',
+      'tpl-mpnn-default',
+      'tpl-ligand-mpnn',
+    ];
+    const templateActions: CommandAction[] = POPULAR_TEMPLATE_IDS.flatMap((id) => {
+      const t = JOB_TEMPLATES.find((jt) => jt.id === id);
+      if (!t) return [];
+      const Icon = iconFor(t.icon);
+      return [{
+        id: `tpl-${t.id}`,
+        label: t.title,
+        hint: `${t.modelType} · ${t.difficulty}`,
+        icon: Icon,
+        group: 'Templates' as const,
+        keywords: `template ${t.modelType} ${t.category} ${t.tags.join(' ')} ${t.description}`,
+        run: () => openTemplate(t),
+      }];
+    });
+
     const actionItems: CommandAction[] = [
       {
         id: 'act-install-base',
@@ -164,10 +254,40 @@ export function CommandPalette() {
       {
         id: 'act-new-job',
         label: 'Start a new job',
-        hint: 'Open the RFD3 designer',
+        hint: `Open the ${DEFAULT_MODEL_TARGET[defaultModel].label} designer`,
         icon: PlayCircle,
         group: 'Actions',
-        run: () => go('rfd3'),
+        run: () => {
+          if (
+            defaultModel === 'protein_mpnn' ||
+            defaultModel === 'ligand_mpnn' ||
+            defaultModel === 'soluble_mpnn'
+          ) {
+            setActiveModel(defaultModel);
+          }
+          go(DEFAULT_MODEL_TARGET[defaultModel].view);
+        },
+      },
+      // Task 15-e — Quick-start action whose label names the user's preferred
+      // model. Same target as "Start a new job" but the explicit model name
+      // makes it easier to spot in command-palette search.
+      {
+        id: 'act-quick-start-default',
+        label: `Quick start with ${DEFAULT_MODEL_TARGET[defaultModel].label}`,
+        hint: `Open the ${DEFAULT_MODEL_TARGET[defaultModel].label} designer (your default model)`,
+        icon: DEFAULT_MODEL_TARGET[defaultModel].icon,
+        group: 'Actions',
+        keywords: `quick start default model ${DEFAULT_MODEL_TARGET[defaultModel].label} ${defaultModel} designer`,
+        run: () => {
+          if (
+            defaultModel === 'protein_mpnn' ||
+            defaultModel === 'ligand_mpnn' ||
+            defaultModel === 'soluble_mpnn'
+          ) {
+            setActiveModel(defaultModel);
+          }
+          go(DEFAULT_MODEL_TARGET[defaultModel].view);
+        },
       },
       {
         id: 'act-shortcuts',
@@ -179,6 +299,21 @@ export function CommandPalette() {
         run: () => {
           setCommandOpen(false);
           setShortcutsOpen(true);
+        },
+      },
+      {
+        id: 'act-help',
+        label: 'Help & Documentation',
+        hint: 'Search every help article, CLI ref, model description',
+        icon: LifeBuoy,
+        group: 'Actions',
+        keywords: 'help docs search faq tutorial guide documentation',
+        shortcut: 'Shift+?',
+        run: () => {
+          setCommandOpen(false);
+          // Defer one tick so the palette's close transition doesn't conflict
+          // with the help overlay mounting.
+          window.setTimeout(() => useAppStore.getState().setHelpOpen(true), 0);
         },
       },
       {
@@ -252,7 +387,7 @@ export function CommandPalette() {
       },
     ];
 
-    return [...nav, ...modelActions, ...exampleActions, ...actionItems, ...cliActions, ...themeActions, ...linkActions];
+    return [...nav, ...modelActions, ...exampleActions, ...templateActions, ...actionItems, ...cliActions, ...themeActions, ...linkActions];
   })();
 
   const groups: [CommandAction['group'], CommandAction[]][] = (() => {
@@ -310,7 +445,9 @@ export function CommandPalette() {
             <kbd className="rounded border bg-muted px-1 font-mono">⌘K</kbd>
             to toggle ·
             <kbd className="rounded border bg-muted px-1 font-mono">?</kbd>
-            for shortcuts
+            for shortcuts ·
+            <kbd className="rounded border bg-muted px-1 font-mono">Shift+?</kbd>
+            for help
           </span>
           <span className="flex items-center gap-1">
             <Search className="h-3 w-3" />

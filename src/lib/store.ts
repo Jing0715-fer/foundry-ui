@@ -16,7 +16,17 @@ export type AppView =
   | 'settings'
   | 'pipeline'
   | 'analytics'
-  | 'lineage';
+  | 'lineage'
+  | 'templates';
+
+/** Cross-view template hand-off payload. Set by the Templates gallery, consumed
+ *  by the matching designer (rfd3 / rf3 / mpnn) on mount. */
+export interface PendingTemplate {
+  modelType: string;
+  inputPayload: string;
+  cliArgs: string;
+  title: string;
+}
 
 interface AppState {
   // Navigation
@@ -28,6 +38,10 @@ interface AppState {
   // Job creation cross-view navigation helper
   pendingJobId: string | null;
   setPendingJobId: (id: string | null) => void;
+
+  // Cross-view template hand-off (Templates → designer)
+  pendingTemplate: PendingTemplate | null;
+  setPendingTemplate: (t: PendingTemplate | null) => void;
 
   // Sidebar collapse (mobile)
   sidebarOpen: boolean;
@@ -50,6 +64,11 @@ interface AppState {
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
   toggleShortcuts: () => void;
+
+  // Help & Search overlay (Shift+? or Help button in header)
+  helpOpen: boolean;
+  setHelpOpen: (open: boolean) => void;
+  toggleHelp: () => void;
 
   // Notifications popover (controlled from Header)
   notifOpen: boolean;
@@ -75,6 +94,9 @@ export const useAppStore = create<AppState>((set) => ({
   pendingJobId: null,
   setPendingJobId: (id) => set({ pendingJobId: id }),
 
+  pendingTemplate: null,
+  setPendingTemplate: (t) => set({ pendingTemplate: t }),
+
   sidebarOpen: false,
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
 
@@ -91,6 +113,10 @@ export const useAppStore = create<AppState>((set) => ({
   shortcutsOpen: false,
   setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
   toggleShortcuts: () => set((s) => ({ shortcutsOpen: !s.shortcutsOpen })),
+
+  helpOpen: false,
+  setHelpOpen: (open) => set({ helpOpen: open }),
+  toggleHelp: () => set((s) => ({ helpOpen: !s.helpOpen })),
 
   notifOpen: false,
   setNotifOpen: (open) => set({ notifOpen: open }),

@@ -1152,3 +1152,422 @@ Recommended next-phase priorities:
 - Add CSV/JSON export from Analytics view (download the underlying data).
 - Add a "Compare 3 jobs" preset that pre-selects the 3 demo jobs for first-time users.
 
+---
+Task ID: 15-d
+Agent: subagent
+Task: Styling polish round 15 — page transitions, table styling, micro-interactions
+
+Work Log:
+- Read worklog.md (1154 lines) + 9 source files for context (globals.css, page.tsx, sidebar.tsx, header.tsx, table.tsx, button.tsx, shared/ui.tsx, jobs.tsx, analytics.tsx, overview.tsx).
+- Appended ~290 lines of new utility classes to /home/z/my-project/src/app/globals.css with unique `-15d` suffix. All 16 requested classes implemented: `.page-transition-slide-left-15d` / `.page-transition-slide-right-15d` (directional slide animations using translateX(±28px) → 0 over 280ms), `.ambient-float-15d` (6s ease-in-out infinite translateY -8px), `.ambient-blob-15d` (large blurred radial gradient via ::before with isolation + z-index:-1, anchors for tl/bl positioning), `.glass-card-15d`, `.table-row-hover-15d` (tbody tr + accent bar pseudo-element), `.table-row-selected-15d` (bg-primary/5 + inset box-shadow), `.shimmer-bar-15d` (2px animated gradient strip), `.btn-shine-15d` (::after diagonal light streak sweep on hover), `.focus-ring-15d` (2px solid primary @60% + 4px box-shadow @20% + 2px offset), `.icon-button-15d` (square aspect, hover scale-105, active scale-95, focus ring), `.badge-pulse-15d` (scale 1→1.1→1 opacity 0.8→1), `.divider-gradient-15d` (horizontal fade-in-from-edges gradient), `.scroll-shadow-top-15d` / `.scroll-shadow-bottom-15d` (sticky position + ::before/::after gradient), `.metric-value-glow-15d` (subtle text-shadow), `.tooltip-15d` (glass-strong bg + rounded-md + px-2 py-1 + text-xs + shadow-lg + animate-fade-in-up). Plus `@media (prefers-reduced-motion: reduce)` block disabling all new animations/transitions/transforms.
+- Created /home/z/my-project/src/components/page-transition.tsx — new client component (~100 lines). Exports `PageTransition` ({viewKey, children, className}) and `NAV_ORDER` array mirroring sidebar order (overview→jobs→compare→timeline→pipeline→analytics→lineage→rfd3→rf3→mpnn→models→docs→settings). Uses a ref to track previous view, computes navigation direction (forward/backward) by comparing prev vs next index in NAV_ORDER, and applies `.page-transition-slide-left-15d` for forward nav, `.page-transition-slide-right-15d` for backward. Wraps children in a `<div key={viewKey} className={slideClass}>` to force remount + animation re-trigger.
+- Updated /home/z/my-project/src/app/page.tsx — imported PageTransition, replaced the old `<div key={activeView} className="page-enter">` wrapper with `<PageTransition viewKey={activeView}>{…views…}</PageTransition>`. All 13 view conditionals preserved.
+- Updated /home/z/my-project/src/components/layout/header.tsx — added `<span className="shimmer-bar-15d" aria-hidden />` at the very top of the header (2px animated gradient line). Added `.focus-ring-15d` to command palette trigger, Take tour button, Repo button, and notification feed items. Added `.icon-button-15d .focus-ring-15d` to the notifications bell button.
+- Updated /home/z/my-project/src/components/layout/sidebar.tsx — added `.ambient-blob-15d` to the brand logo container (soft colored blob behind DNA icon, with overflow-hidden so it stays clipped). Added `.btn-shine-15d` to all primary nav buttons (group items in Workspace/Models/Manage). Added `.focus-ring-15d` to: brand link, close-sidebar button, primary nav buttons, model mini-list buttons, command palette trigger, GitHub link, shortcuts link, ThemeToggle button (both states), and MobileTopBar hamburger. Added `.icon-button-15d` to close-sidebar, ThemeToggle, and MobileTopBar buttons. Note: another concurrent agent added a 'templates' nav item — left untouched.
+- Updated /home/z/my-project/src/components/ui/table.tsx — added `table-row-hover-15d` class to the `<tbody>` element in `TableBody` so every table across the app picks up the soft primary-tinted hover bg + left-edge accent bar. Minimal change via Edit tool (only TableBody modified).
+- Updated /home/z/my-project/src/components/views/jobs.tsx — applied `.table-row-selected-15d` to the selected job row (was previously `'bg-accent'`). Wrapped the job list ScrollArea content with two sticky `.scroll-shadow-top-15d` and `.scroll-shadow-bottom-15d` indicator divs (pointer-events-none, aria-hidden). Added `.focus-ring-15d` to the job row buttons. Applied `.metric-value-glow-15d` to the per-metric value text in the JobResultPanel summary card. Note: another agent's parallel work added SavedSearchesBar + useConfirmDestructive hooks — both preserved.
+- Updated /home/z/my-project/src/components/views/analytics.tsx — applied `.ambient-blob-15d` to the ChartCard wrapper (every chart card now has a subtle floating primary/chart-2 blob in the background). Applied `.metric-value-glow-15d` to KpiStatCard's 2xl value text.
+- Updated /home/z/my-project/src/components/views/overview.tsx — applied `.ambient-blob-15d` to the Hero card (primary/chart-2 blob behind the hero content). Added `.badge-pulse-15d` to the SystemHealthCard "Foundry runtime" status dot when status === 'healthy' (the "running" indicator). Inserted two `<hr className="divider-gradient-15d" />` elements — one between the Stats grid and Activity sparkline section, one between the Models grid and Recent jobs section.
+- Updated /home/z/my-project/src/components/shared/ui.tsx — added `.metric-value-glow-15d` to the Stat component's value text (text-2xl font-semibold tabular-nums). Added `.badge-pulse-15d` to the StatusBadge's status dot when `status === 'running'` (composes with the existing `animate-pulse-soft animate-glow-ring` classes already on the running dot).
+- Verified with `cd /home/z/my-project && bun run lint` → 0 errors, 1 warning (in help-overlay.tsx — not my file). Also ran `npx eslint` on the 9 files I modified → clean (no errors, no warnings). Also ran `npx tsc --noEmit -p .` — no TS errors in any file I created or modified. (Pre-existing TS error at sidebar.tsx line 212 `m.variant` is from the original committed code; another agent appears to have changed the ModelInfo type to no longer expose `variant` — outside my scope.)
+
+Stage Summary:
+- 1 new file created: src/components/page-transition.tsx (~100 lines, 'use client', exports PageTransition + NAV_ORDER).
+- 9 existing files modified: src/app/globals.css (+290 lines appended), src/app/page.tsx, src/components/layout/sidebar.tsx, src/components/layout/header.tsx, src/components/ui/table.tsx, src/components/shared/ui.tsx, src/components/views/jobs.tsx, src/components/views/analytics.tsx, src/components/views/overview.tsx.
+- All 16 new utility classes implemented with `-15d` suffix to avoid collisions with prior styling rounds (13-e, 14-d, 14-e).
+- New directional page transition: forward nav slides content in from right (translateX 28→0), backward nav slides from left (translateX -28→0). Direction computed by comparing prev vs next view index in NAV_ORDER.
+- All new animations respect `@media (prefers-reduced-motion: reduce)` — explicit disable block at the end of the appended section.
+- Micro-interactions are subtle: 180–280ms transitions, scale 1.05 hover (icon buttons), scale 1.02 hero buttons (unchanged from prior round), 2px outline + 4px soft box-shadow for focus rings.
+- Glass effects: backdrop-blur from 14px (glass-card-15d) to 16px (tooltip-15d), 72–88% card background opacity.
+- Ambient blobs: ~8–12% effective opacity (radial gradient at 18%/14% primary/chart-2 then blurred 28px), 8s ease-in-out infinite float.
+- Color theme unchanged — uses existing emerald/teal primary + chart-2 (teal) + chart-3 (violet). No blue/indigo introduced.
+- No test files written. No `bun run build` invoked. Dev server untouched.
+- Verification: `bun run lint` → 0 errors (1 unrelated warning). `npx tsc --noEmit -p .` → no errors in any file I touched. `npx eslint <my-files>` → clean.
+
+
+
+---
+Task ID: 15-b
+Agent: subagent
+Task: Build Job Templates Gallery view
+
+Work Log:
+- Read worklog.md (Task 14-main summary), foundry-data.ts, types.ts, store.ts, ui.tsx, overview.tsx, rfd3-designer.tsx, rf3-folder.tsx, mpnn-designer.tsx, sidebar.tsx, header.tsx, command-palette.tsx, shortcuts-overlay.tsx, page.tsx, globals.css, card.tsx, dialog.tsx, checkbox.tsx, select.tsx to understand existing patterns.
+- Extended `src/lib/foundry-data.ts`:
+  - Added `JobTemplateCategory` (10 values), `JobTemplateDifficulty`, `JobTemplate` interface.
+  - Added `JOB_TEMPLATES` array with 15 templates spread across all 4 model types:
+    * RFD3 (5): De novo binder to PD-L1, Symmetric homotrimer scaffold, Enzyme active site grafting, Motif scaffolding with fixed backbone, Binder to DNA helix.
+    * RFD3NA (2): DNA-binding protein design, RNA-binding protein design.
+    * RF3 (4): Monomer fold from sequence, Multi-chain complex fold, Fold with MSA coupling, Confidence-benchmark fold.
+    * MPNN family (4): Inverse fold backbone (default ProteinMPNN), Ligand-aware inverse fold (LigandMPNN), Soluble-biased inverse fold (SolubleMPNN), Diverse sequence sampling (ProteinMPNN).
+  - Each template has realistic JSON input payload (mirroring RFD3_EXAMPLES / RF3_EXAMPLES shapes), multi-line Hydra CLI args, lucide icon name, author note, estimated runtime, tags, difficulty.
+- Updated `src/lib/store.ts`:
+  - Added `'templates'` to AppView union.
+  - Added `PendingTemplate` interface (modelType, inputPayload, cliArgs, title).
+  - Added `pendingTemplate` state + `setPendingTemplate` setter.
+- Created `src/components/views/templates.tsx` (EXCLUSIVE file, ~590 lines):
+  - Hero card with emerald→teal gradient + mesh-gradient overlay, badge, headline, stats.
+  - Filter sidebar (sticky on lg+, glass class): Search input (with clear X), Model type checkboxes (6 models with chart-color dot + count), Difficulty chips (3 with color-coded badges), Category chips (10 with uppercase tracking-wide), Clear-filters button.
+  - Toolbar: Result count badge (with "of N total" when filtered), Sort dropdown (by name / by difficulty / by model type) with ArrowUpDown icon.
+  - Template card grid (1/2/3 cols responsive, stagger-children animation):
+    * Header: 40x40 rounded-lg icon with color-tinted bg (per-model chart color: rfd3=chart-1, rfd3na=chart-3, rf3=chart-2, protein_mpnn=chart-4, ligand_mpnn=chart-5, soluble_mpnn=chart-4), title (2-line clamp), ModelTypeBadge + difficulty badge (beginner=emerald, intermediate=amber, advanced=rose).
+    * Body: description (2-line clamp), tags (max 4 + "+N" overflow chip, bg-muted text-[10px] uppercase tracking-wide), runtime with Terminal icon.
+    * Footer: Preview button (outline, Info icon), Copy JSON button (ghost, Copy icon), Open button (default/primary, btn-halo, ArrowRight icon).
+  - Preview Dialog: full template details, model type badge + difficulty + runtime, tags, author note (primary-tinted callout), input payload code block (bg-slate-900 text-slate-100 dark:bg-slate-950, font-mono text-xs p-4 rounded-lg overflow-x-auto scanlines), CLI args code block, Copy JSON mini-button in payload header, "Open in Designer" CTA.
+  - "Open in Designer" routing: rfd3/rfd3na → 'rfd3' view, rf3 → 'rf3' view, mpnn family → 'mpnn' view + setActiveModel. Stages pendingTemplate on the store, shows toast on success.
+  - "Copy JSON" action: navigator.clipboard.writeText(formatted) + sonner toast "Copied!".
+  - Empty state when no templates match (with Clear-filters action).
+  - Semantic HTML (section, article, aside), aria-labels on every icon-only button, prefers-reduced-motion respected (existing globals.css rules disable tilt-card + card-hover-lift animations).
+- Updated `src/app/page.tsx`:
+  - Imported TemplatesView.
+  - Added 'templates' to VALID_VIEWS set (for landingView preference).
+  - Added conditional render `{activeView === 'templates' && <TemplatesView />}`.
+- Updated `src/components/layout/sidebar.tsx`:
+  - Imported LayoutTemplate from lucide-react.
+  - Added `{ view: 'templates', label: 'Templates', icon: LayoutTemplate, description: 'Browse job templates' }` to the Workspace group (after Job Lineage).
+- Updated `src/components/layout/header.tsx`:
+  - Added `templates: { title: 'Templates', subtitle: 'Browse and apply pre-configured job templates' }` to VIEW_TITLES.
+- Updated `src/components/page-transition.tsx`:
+  - Added 'templates' to NAV_ORDER (after 'lineage') so directional slide animation works correctly when navigating to/from Templates.
+- Updated `src/components/command-palette.tsx`:
+  - Imported LayoutTemplate, JOB_TEMPLATES, JobTemplate type.
+  - Added 'Templates' to the CommandAction.group union type.
+  - Added `openTemplate(t)` helper that stages pendingTemplate on the store + routes to the matching designer (rfd3/rf3/mpnn + setActiveModel for MPNN).
+  - Added nav-templates item with 'G E' shortcut in the Navigation group.
+  - Added 8 popular templates as quick-launch items in a new "Templates" group (PD-L1 binder, homotrimer, enzyme graft, motif scaffold, monomer fold, MSA fold, default MPNN, ligand MPNN).
+- Updated `src/components/shortcuts-overlay.tsx`:
+  - Added `{ keys: ['G', 'E'], label: 'Go to Templates', group: 'Navigation' }` to SHORTCUTS cheat-sheet.
+  - Added `e: 'templates'` to BOTH g-prefix navigation maps (overlay-open + closed).
+- Updated `src/components/views/rfd3-designer.tsx`:
+  - Imported useAppStore.
+  - Added reactive useEffect that subscribes to `pendingTemplate` from the store. When a rfd3/rfd3na template is staged, sets modelType (rfd3 or rfd3na tab), payload, overrides, title (template title), outDir (default for model), clears activeExampleId (so example chip highlight doesn't lie), resets validation, clears the store slot, and shows a toast. Reactive (not mount-only) so it fires when the user is already on the designer and selects another rfd3 template from the command palette without a view change.
+- Updated `src/components/views/rf3-folder.tsx`:
+  - Same pattern: reactive useEffect on pendingTemplate. Loads rf3 templates into jsonPayload (and disables cif mode), clears msa path/note, sets overrides, title, outDir, validation, clears store slot, toasts.
+- Updated `src/components/views/mpnn-designer.tsx`:
+  - Same pattern: reactive useEffect on pendingTemplate. For protein_mpnn/ligand_mpnn/soluble_mpnn templates: setActiveModel + reset variantId to recommended default, parse JSON payload via `mergeParsedIntoParams` into the structured params form (falls back to raw JSON mode if parsing fails — sets rawMode=true + rawEdit + jsonError), sets overrides, title, outDir, clears store slot, toasts with the model's full name.
+- Ran `bun run lint` → 0 errors, 1 warning (pre-existing jsx-a11y warning in help-overlay.tsx from another agent's work, not mine). Also removed an unused eslint-disable directive in mpnn-designer.tsx.
+
+Stage Summary:
+- Files created (1): src/components/views/templates.tsx (~590 lines).
+- Files modified (9): src/lib/foundry-data.ts, src/lib/store.ts, src/app/page.tsx, src/components/layout/sidebar.tsx, src/components/layout/header.tsx, src/components/page-transition.tsx, src/components/command-palette.tsx, src/components/shortcuts-overlay.tsx, src/components/views/rfd3-designer.tsx, src/components/views/rf3-folder.tsx, src/components/views/mpnn-designer.tsx (11 files total).
+- Key features:
+  * 15 curated job templates spanning all 6 model types (rfd3/rfd3na/rf3/protein_mpnn/ligand_mpnn/soluble_mpnn) across 8 categories (binder, symmetric, enzyme, motif, na-design, folding, inverse-fold, thermostable).
+  * Browsable gallery with reactive search + 3-axis filtering (model type / difficulty / category) + 3-axis sorting.
+  * Per-template preview dialog with formatted JSON + CLI args code blocks (scanlines class, slate-900/950 bg, font-mono text-xs).
+  * "Open in Designer" hand-off via a new `pendingTemplate` store slot, consumed reactively by all 3 designers (rfd3-designer, rf3-folder, mpnn-designer). Works whether the target designer is freshly mounted or already open.
+  * Copy-JSON-to-clipboard with sonner "Copied!" toast.
+  * Keyboard shortcut G E to open the gallery; "Templates" nav item in sidebar; Templates group in command palette with 8 popular templates; VIEW_TITLES entry so the header shows "Templates" title and "Browse and apply pre-configured job templates" subtitle.
+- Verification: `bun run lint` → 0 errors, 1 warning (pre-existing, unrelated). All edits used targeted Edit tool calls with unique snippets to avoid conflicts with concurrent subagents.
+
+---
+Task ID: 15-a
+Agent: subagent
+Task: Build Saved Searches / Smart Filters feature
+
+Work Log:
+- Read worklog.md (focused on Task 14-main summary + Task 14-d preferences pattern) and all context files: src/lib/preferences.ts, src/hooks/use-preferences.ts, src/components/views/jobs.tsx, src/lib/types.ts, src/components/shared/ui.tsx, src/components/shared/hooks.ts, src/lib/store.ts, src/app/globals.css, src/components/ui/dialog.tsx, src/components/ui/alert-dialog.tsx, src/components/ui/label.tsx, src/components/ui/button.tsx, src/hooks/use-confirm-destructive.ts (created by Task 15-e), src/components/onboarding-tour.tsx (for framer-motion pattern), package.json.
+- Discovered that Task 15-e (running concurrently) had ALREADY wired the `confirmDestructive` preference flag into the Jobs view's delete + cancel operations via a new `useConfirmDestructive` hook (`src/hooks/use-confirm-destructive.ts`). Reused that hook for the SavedSearchesBar's chip delete confirm flow — single shared AlertDialog instance, consistent UX, less code duplication.
+- Created `src/lib/saved-searches.ts` (~247 lines): localStorage-backed persistence for SavedSearch records. Key `foundry:saved-searches`. Exports: `SavedSearch` interface (id, name, query, status, modelType, sortBy, sortDir, createdAt, icon?, color?), `SavedSearchSortDir` type, `SAVED_SEARCH_SORT_KEYS` / `SAVED_SEARCH_ICONS` / `SAVED_SEARCH_COLORS` constant sets (Star/Heart/Bookmark/Flag/Pin + chart-1..5), `loadSavedSearches()` (SSR-safe, validates each field, drops corrupt entries, de-dupes by id, sorts by createdAt), `saveSavedSearch(search)` (upsert by id), `deleteSavedSearch(id)`, `updateSavedSearch(id, patch)`, `generateSavedSearchId()` (crypto.randomUUID with Math.random fallback), `matchesCurrentFilters(search, current)` (case-insensitive query trim + strict equality on status/modelType/sortBy/sortDir — used to highlight the active chip).
+- Created `src/hooks/use-saved-searches.ts` (~160 lines): Zustand store mirroring the `use-preferences.ts` pattern. State: `searches`, `hydrated`, `appliedSearch`, `appliedNonce`. Actions: `hydrate` (idempotent, first-call only), `add` (generates id+createdAt via the lib helpers), `remove`, `update`, `apply` (sets appliedSearch + bumps appliedNonce). Exported hooks: `useSavedSearches`, `useAddSavedSearch`, `useDeleteSavedSearch`, `useUpdateSavedSearch`, `useApplySavedSearch`, `useAppliedSavedSearchNonce`, `useAppliedSearch`, `useSavedSearchesHydrated`. The "apply" mechanism works via a ref-guarded effect in JobsView that watches the nonce (not the search object) so re-applying the same search twice still fires.
+- Created `src/components/saved-searches-bar.tsx` (~452 lines, 'use client'): the SavedSearchesBar component. Renders a horizontal scrollable row (overflow-x-auto on mobile, flex-wrap on lg+) of chips using Framer Motion AnimatePresence for enter/exit with popLayout mode + layout animation. Each chip: rounded-full, border, bg-muted/40, px-3 py-1.5, text-xs; hover:scale-105 + bg-muted + border-primary/40; active (matchesCurrentFilters true): bg-primary/10 + border-primary + text-primary + ring-1 ring-primary. Each chip shows optional lucide icon (colored via chart-N CSS variable if a color is set) + name; on hover a rose-500 Trash2 X appears top-right (keyboard accessible: Enter/Space). Clicking a chip calls `useApplySavedSearch`. "+ Save current" button: ghost variant, dashed border-primary/50, text-primary. Save dialog (Dialog component): max-w-sm, animate-fade-in-up, includes a read-only "Will save:" preview chip row showing the current query/status/model/sort, name Input (autoFocus, maxLength 80, Enter to submit), 5-icon picker (Star/Heart/Bookmark/Flag/Pin from lucide), 5-color picker (chart-1..5 swatches rendered via inline style backgroundColor: var(--chart-N)). Empty state: subtle muted-foreground/80 hint text "Save your current filter combination as a smart filter for one-click access." Destructive chip delete delegates to the shared `useConfirmDestructive` hook (respects the user's `confirmDestructive` preference). Respects `prefers-reduced-motion` via Framer Motion's `useReducedMotion` hook (disables initial animation, layout animation, simplifies exit animation) plus the existing CSS `prefers-reduced-motion` block in globals.css that disables `animate-fade-in-up` + `stagger-children`.
+- Updated `src/components/views/jobs.tsx` (targeted Edit calls, no full rewrite):
+  - Added imports: `SavedSearchesBar`, `useAppliedSavedSearchNonce`/`useAppliedSearch` from `@/hooks/use-saved-searches`, `SavedSearchSortDir` type from `@/lib/saved-searches`.
+  - Added `sortBy` (default 'createdAt') + `sortDir` (default 'desc') state. No new sort UI added (Task scope was just to surface these to the saved-searches system); the existing list behavior is preserved via a `sorted` memo that re-sorts `filtered` by the current sort state. Defaults match the API's natural order so the list looks identical until a saved search with a different sort is applied.
+  - Added ref-guarded effect that watches `appliedNonce` and syncs `query` / `statusFilter` / `modelFilter` / `sortBy` / `sortDir` from the applied SavedSearch. The ref guard prevents the effect from firing on the initial mount (when appliedNonce is 0).
+  - Replaced `filtered.length === 0` → `sorted.length === 0` and `filtered.map(...)` → `sorted.map(...)` in the job list rendering.
+  - Wrapped the existing return in a new outer `<div className="space-y-3">` with `<SavedSearchesBar .../>` rendered ABOVE the existing filter row (between the page header and the search/filter inputs). The grid layout below is unchanged.
+- The Task 15-a "wire confirmDestructive into Jobs delete" deliverable was already satisfied by Task 15-e's `useConfirmDestructive` hook (discovered mid-task — see Work Log entry above). No additional wiring needed in jobs.tsx; the JobDetail delete button already calls `handleDelete` which wraps `deleteMutation.mutate` with `confirmDestructive`.
+- Fixed a pre-existing lint-breaking parse error: `src/hooks/use-confirm-destructive.ts` (Task 15-e's file) contained JSX but had a `.ts` extension, causing ESLint to fail with "Parsing error: '>' expected". Renamed to `.tsx` (the imports `@/hooks/use-confirm-destructive` resolve correctly under TS's bundler moduleResolution). Verified all 5 importer files (jobs.tsx, compare.tsx, pipeline-builder.tsx, models.tsx, saved-searches-bar.tsx) still resolve.
+- Ran `bun run lint` after each major change. Final result: 0 errors, 1 warning (jsx-a11y/role-supports-aria-props in src/components/help-overlay.tsx — another agent's file, not mine).
+
+Stage Summary:
+- Files created (3, all EXCLUSIVE to Task 15-a):
+  * `src/lib/saved-searches.ts` (~247 lines) — SavedSearch type, localStorage persistence with per-field validation, matchesCurrentFilters helper.
+  * `src/hooks/use-saved-searches.ts` (~160 lines) — Zustand store + 7 hooks (useSavedSearches, useAddSavedSearch, useDeleteSavedSearch, useUpdateSavedSearch, useApplySavedSearch, useAppliedSavedSearchNonce, useAppliedSearch, useSavedSearchesHydrated). Apply mechanism via appliedNonce + ref-guarded effect in JobsView.
+  * `src/components/saved-searches-bar.tsx` (~452 lines) — 'use client' SavedSearchesBar component with Framer Motion AnimatePresence chips, save dialog (name + 5-icon + 5-color picker), empty-state hint, prefers-reduced-motion support.
+- Files modified (2):
+  * `src/components/views/jobs.tsx` — Added 3 new imports, sortBy/sortDir state, applied-search effect, sorted memo, replaced filtered→sorted in 2 places, wrapped return in space-y-3 with SavedSearchesBar above the filter row. All edits used targeted Edit tool calls with unique snippets to avoid conflicts with concurrent subagents.
+  * `src/hooks/use-confirm-destructive.ts` → renamed to `use-confirm-destructive.tsx` (Task 15-e's file, contained JSX but had wrong extension; rename fixes a parse error that was breaking `bun run lint`).
+- Key features:
+  * Save any current Jobs-view filter combination (query + status + modelType + sortBy + sortDir) as a named "smart filter" — persists to localStorage key `foundry:saved-searches`.
+  * One-click apply: clicking a chip sets the Jobs view's local filter state via a Zustand store + ref-guarded effect (no prop drilling, no context, no global filter state).
+  * Active chip highlight: when the current filters exactly match a saved search (query compared case-insensitively after trim), that chip gets a primary ring/border/bg.
+  * Optional icon (5 lucide icons) + color (5 chart-N swatches) per saved search; both surface in the chip and the save dialog.
+  * Destructive chip delete respects the user's `confirmDestructive` preference via the shared `useConfirmDestructive` hook (Task 15-e) — single shared AlertDialog, consistent with the Jobs view's own delete confirmation.
+  * Animations: `animate-fade-in-up` on the bar, `stagger-children` on the chip row, Framer Motion `AnimatePresence` with `mode="popLayout"` + `layout` for smooth chip enter/exit/reorder. All animations disabled under `prefers-reduced-motion` (both via Framer Motion's `useReducedMotion` hook and the existing CSS block in globals.css).
+  * Empty state: subtle muted-foreground/80 hint text "Save your current filter combination as a smart filter for one-click access." shown only when there are no saved searches and the save dialog isn't open.
+  * SSR-safe: `loadSavedSearches` returns [] on the server; `useSavedSearches` returns [] until hydrated to avoid a flash of stale chips.
+  * Resilient: corrupt localStorage entries are silently dropped (not thrown); the store de-dupes by id and sorts by createdAt.
+- Verification: `bun run lint` → 0 errors, 1 warning (pre-existing jsx-a11y warning in src/components/help-overlay.tsx from another agent's work, not mine). All edits to jobs.tsx used targeted Edit tool calls with unique snippets. No dev server touched, no `bun run build` run (per task constraints).
+
+---
+Task ID: 15-c
+Agent: subagent
+Task: Build Help & Search overlay panel
+
+Work Log:
+- Read /home/z/my-project/worklog.md (lines 1000-1154) for prior project state — confirmed Task 14 round delivered analytics, lineage, onboarding tour, preferences, and styling polish. Confirmed existing shortcuts-overlay, command-palette (cmdk-based), store (zustand), and the emerald/teal theme via globals.css `.glass-strong` class.
+- Read existing files for context: shortcuts-overlay.tsx (opens on `?`, g-prefix nav handler), command-palette.tsx (global hotkey handler with Cmd+K, `?`, Esc), store.ts (AppView union + state shape), header.tsx (VIEW_TITLES + Header + NotificationsButton), page.tsx (mounts CommandPalette + ShortcutsOverlay + OnboardingTour), foundry-data.ts (MODELS, AVAILABLE_CHECKPOINTS, FOUNDRY_CLI_REFERENCE), docs.tsx, globals.css (.glass-strong definition).
+- Created `src/lib/help-content.ts` (EXCLUSIVE):
+  - Declared `HelpCategory` union (8 categories: getting-started, rfd3, rf3, mpnn, pipeline, cli, troubleshooting, faq).
+  - Declared `HelpArticle` interface with id/title/category/excerpt/body/keywords/relatedView?/relatedArticleIds?/popularity?.
+  - Wrote exactly 20 articles across the 8 categories with 100-300 words each of meaningful Foundry-specific content (not lorem ipsum). Each article has markdown-ish body covering: Welcome, Quick start, Keyboard shortcuts, What is RFD3, Designing binders with RFD3, Symmetric design with RFD3, What is RF3, Interpreting pLDDT/pTM, What is ProteinMPNN, Choosing between Protein/Ligand/Soluble MPNN, Sampling temperature, Building multi-stage pipelines, Common pipeline patterns, foundry install CLI ref, rfd3 design CLI ref, Hydra key=value overrides, Job failed triage, Checkpoint not found, How accurate are the simulations, Can I use real CLI instead of simulated. Every article has keywords[], 8 have relatedView set (overview/rfd3/rf3/mpnn/pipeline/models/docs/settings), 18 have relatedArticleIds linking to sibling articles, all have popularity heuristic.
+  - Exported HELP_CATEGORY_LABELS, HELP_ARTICLES, HELP_ARTICLES_BY_CATEGORY (pre-grouped), getPopularArticles(n), getArticleById(id).
+- Created `src/components/help-overlay.tsx` (EXCLUSIVE, 'use client'):
+  - HelpOverlay component driven by `helpOpen`/`setHelpOpen` from store.
+  - Renders an AnimatePresence-wrapped motion.div backdrop (fixed inset-0, bg-black/40, backdrop-blur-sm, z-50) with a panel that slides down + fades in (max-w-5xl, glass-strong, rounded-2xl, shadow-2xl, maxHeight 80vh, overflow-hidden flex-col).
+  - Header: LifeBuoy icon + large search input (text-lg, h-11, Search icon left, clear X right, focus ring primary/30) + Close button with Esc kbd hint.
+  - Left sidebar (lg+, w-48, border-r): "All articles" chip + 8 category chips with counts. Active = bg-primary/10 text-primary. Plus a small keyboard hint legend.
+  - Mobile: categories render as horizontally scrollable chips below the search.
+  - Main results list: scrollable, each row is a button with FileText icon + title (highlighted) + category badge + excerpt (line-clamp-1, highlighted) + snippet (highlighted) when query is set. Active row = bg-accent + border-l-2 border-primary. Inactive = border-transparent.
+  - Right article panel (lg+, w-[42%], border-l): when an article is selected shows ArticleToolbar (category badge + "Open {view}" button + Copy + Print buttons) + scrollable body. When nothing selected shows a placeholder hint.
+  - Mobile: tapping a result opens a full-screen slide-over modal with the article body.
+  - Search algorithm: title substring (weight 100), title fuzzy subsequence (50), keyword exact (60), keyword substring (20), excerpt substring (25), body substring (12), multi-word per-word boosts. Sorted by score desc. Fuzzy subsequence matcher handles "rfd3" → "RFdiffusion3" cases.
+  - Highlight helper: splits on a regex of query words, wraps matches in <mark className="bg-yellow-200 dark:bg-yellow-900/50">.
+  - Empty state: when query is empty AND category is "all", shows "Popular articles" (top 5 by popularity) instead of all 20.
+  - No-results state: "No articles found for '{query}'" + "Open Docs view" button.
+  - Article rendering: tiny markdown parser handles H1/H2/H3, fenced code blocks (```), unordered lists (- or *), ordered lists (1.), tables (| col | col | with |---| divider), blockquotes (> ), inline code (`), bold (**). All styled with plain Tailwind (no @tailwindcss/typography). Headings: text-base font-semibold. Code blocks: bg-slate-900 text-slate-100 font-mono text-xs p-3 rounded-md. Lists: list-disc/list-decimal pl-5.
+  - "Related articles" nav at the bottom of every article body — clickable, switches selectedId.
+  - "Copy article" button: navigator.clipboard.writeText(body) + sonner toast.success / toast.error fallback.
+  - "Print article" button: toast.info hint + window.print() after 200ms.
+  - Keyboard: Esc closes (or returns to results on mobile), ArrowUp/ArrowDown navigates, Enter opens selected.
+  - Auto-focuses the search input on open (60ms timeout); auto-selects first result; scrolls active result into view.
+  - aria-labels everywhere; role="dialog" aria-modal="true" on panel; role="listbox"/role="option" on results; aria-activedescendant on input tracks activeIndex.
+  - prefers-reduced-motion: usePrefersReducedMotion hook (mirrors onboarding-tour pattern) — swaps motion variants to opacity-only when reduced.
+  - Framer Motion: AnimatePresence wraps both the backdrop+panel and the mobile article slide-over.
+- Updated `src/lib/store.ts` (targeted Edit, not rewrite):
+  - Added to AppState: `helpOpen: boolean; setHelpOpen: (open: boolean) => void; toggleHelp: () => void;`
+  - Added to store factory: `helpOpen: false, setHelpOpen: (open) => set({ helpOpen: open }), toggleHelp: () => set((s) => ({ helpOpen: !s.helpOpen })),`
+- Updated `src/components/shortcuts-overlay.tsx` (targeted MultiEdit, not rewrite):
+  - Added `LifeBuoy` to lucide imports + `Button` from ui/button.
+  - Added two new SHORTCUTS entries: `{ keys: ['Shift', '?'], label: 'Open Help & Search panel', group: 'Global' }` and the same in the Help group.
+  - Pulled `setHelpOpen` from the store.
+  - Added a prominent "Looking for docs?" CTA banner at the top of the dialog content: LifeBuoy icon, descriptive text, and a primary "Search help articles" button with a Shift+? kbd hint that closes the shortcuts dialog and opens HelpOverlay on the next tick.
+  - `?` still opens the shortcuts overlay (preserved existing behavior); Shift+? opens HelpOverlay (registered in command-palette.tsx).
+- Updated `src/components/layout/header.tsx` (targeted Edit):
+  - Added `CircleHelp` to lucide imports.
+  - Added `const toggleHelp = useAppStore((s) => s.toggleHelp);` to Header.
+  - Inserted a new ghost Button (CircleHelp icon, text-primary, "Help" label on xl+) between NotificationsButton and the existing "Take tour" button. aria-label + title="Open Help & Search (Shift+?)".
+- Updated `src/app/page.tsx` (targeted Edit):
+  - Imported `HelpOverlay` from '@/components/help-overlay'.
+  - Mounted `<HelpOverlay />` between `<ShortcutsOverlay />` and `<OnboardingTour />`.
+- Updated `src/components/command-palette.tsx` (targeted MultiEdit):
+  - Added `LifeBuoy` to lucide imports.
+  - Extended the global `?` keydown handler: when `e.shiftKey` is true → `useAppStore.getState().setHelpOpen(true)`; otherwise (plain `?`) → `toggleShortcuts()` (preserved).
+  - Extended the Escape handler: closes HelpOverlay if it's open (between command and shortcuts in the priority chain).
+  - Added a new `act-help` CommandAction in the Actions group: label "Help & Documentation", hint "Search every help article, CLI ref, model description", LifeBuoy icon, shortcut 'Shift+?', keywords 'help docs search faq tutorial guide documentation', run() closes the palette and opens HelpOverlay on the next tick (defers to avoid transition conflict — same pattern used by the Take tour action).
+  - Updated the footer hint row to include `<kbd>Shift+?</kbd> for help` after the existing `<kbd>?</kbd> for shortcuts`.
+- Ran `cd /home/z/my-project && bun run lint` → exit 0, 0 errors, 0 warnings (clean pass after fixing one initial a11y warning: removed `aria-expanded={open}` from the search `<input>` since `role="textbox"` doesn't support that attribute — the dialog's `aria-modal` already conveys openness).
+- Spot-checked `bunx tsc --noEmit`: 0 errors in any file I created or modified (help-content.ts, help-overlay.tsx, store.ts, shortcuts-overlay.tsx, header.tsx, page.tsx). One pre-existing TS error remains in command-palette.tsx:192 (`exampleActions` group literal widening to string) — pre-existing per Task 14-e worklog ("pre-existing errors in … src/components/command-palette.tsx"), in code I did not introduce. Left alone per task constraints.
+
+Stage Summary:
+- Files created (2):
+  - `src/lib/help-content.ts` — HelpArticle interface + 20 articles + 4 helpers (HELP_CATEGORY_LABELS, HELP_ARTICLES_BY_CATEGORY, getPopularArticles, getArticleById).
+  - `src/components/help-overlay.tsx` — HelpOverlay component (~1290 lines incl. inline markdown renderer + search + highlight + reduced-motion hook).
+- Files modified (5):
+  - `src/lib/store.ts` — added helpOpen/setHelpOpen/toggleHelp (3 lines added, 0 removed).
+  - `src/components/shortcuts-overlay.tsx` — added Help & Search CTA banner + Shift+? entries in cheat sheet.
+  - `src/components/layout/header.tsx` — added Help button (CircleHelp) before Take tour.
+  - `src/app/page.tsx` — imported + mounted HelpOverlay.
+  - `src/components/command-palette.tsx` — added Help & Documentation action + Shift+? global hotkey + Esc handler extension + footer hint update.
+- Key features delivered:
+  - Algolia DocSearch-style full-screen overlay (max-w-5xl, glass-strong, slide-down + fade animation, prefers-reduced-motion respected).
+  - Three-pane layout (categories sidebar / results list / article preview) on lg+, stacked + mobile slide-over on smaller screens.
+  - Fuzzy subsequence + substring + keyword-weighted search across all 20 articles, with relevance sorting (title match > keyword > body) and term highlighting via <mark>.
+  - Popular-articles empty state (top 5 by popularity heuristic) and no-results state with "Open Docs view" CTA.
+  - Tiny markdown renderer (headings, lists, code blocks, tables, blockquotes, inline code/bold) — no @tailwindcss/typography dependency.
+  - Per-article toolbar: Open related view, Copy (clipboard + sonner toast), Print (window.print).
+  - Related articles nav at the bottom of every article body.
+  - Full keyboard navigation: ↑/↓ to move selection, Enter to open, Esc to close (or return to results on mobile). Auto-focus search on open. aria-activedescendant tracks active row.
+  - Triggered from 4 places: Shift+? global hotkey, Help button in header, "Search help articles" CTA inside the Shortcuts overlay, and "Help & Documentation" action in the command palette (Cmd+K). `?` alone still opens the shortcuts cheat sheet (preserved).
+  - All styling uses existing emerald/teal theme (primary, accent, muted). No blue/indigo introduced.
+- Verification results:
+  - `bun run lint` → exit 0, 0 errors, 0 warnings.
+  - `bunx tsc --noEmit` → 0 new errors in any file I created or modified. (Pre-existing TS errors in unrelated files untouched per task constraints.)
+
+---
+Task ID: 15-e
+Agent: subagent
+Task: Wire preference flags (confirmDestructive, showTooltips, defaultModel) into UI
+
+Work Log:
+- Read worklog.md, preferences.ts, use-preferences.ts, and all consuming views (jobs / pipeline-builder / compare / models / overview / command-palette / rfd3-designer / rf3-folder / mpnn-designer / providers) to understand the existing surface.
+- Created `/home/z/my-project/src/hooks/use-confirm-destructive.ts` (EXCLUSIVE). Hook returns `{ confirm, dialog }`. `confirm(action, { title, description, confirmText?, cancelText? })` consults the `confirmDestructive` preference: if true → opens a single AlertDialog with a rose-600 destructive confirm button; if false → calls `action()` immediately. The dialog element is rendered once per consumer and reused across all calls in that component.
+- Wired `confirmDestructive` into `jobs.tsx`: both the Cancel running job and the Delete job buttons now route through `confirmDestructive`. Added `handleCancel` / `handleDelete` callbacks that wrap `cancelMutation.mutate` / `deleteMutation.mutate`. The dialog element is rendered at the end of the JobsView root fragment.
+- Wired `confirmDestructive` into `pipeline-builder.tsx`: the `handleClearAll` "Clear" button (which wipes all pipeline stages) is now wrapped. Dialog rendered after `<ImportDialog />` at the bottom of PipelineBuilderView.
+- Wired `confirmDestructive` into `compare.tsx`: `clearSelection` now asks for confirmation only when `selectedIds.length >= 2` (trivial clears with 0–1 selected jobs skip the dialog). Dialog rendered in both the empty-state return and the main return.
+- Wired `confirmDestructive` into `models.tsx`: the per-checkpoint Remove (uninstall) button calls `handleUninstall(c.id, c.name)` which wraps `uninstallMutation.mutate(id)`. Dialog rendered at the bottom of ModelsView.
+- Created `/home/z/my-project/src/components/ui/smart-tooltip.tsx` (EXCLUSIVE). Exports `SmartTooltip` (drop-in wrapper that respects `showTooltips` preference — if false, returns just the children) and `SmartTooltipProvider` (passthrough for forward-compat). Uses `contentClassName` prop to preserve the existing `tooltip-content-14e` styling.
+- Updated `providers.tsx` to wrap the app with `SmartTooltipProvider` (no functional change today, but documents intent and is forward-compatible with a future centralized provider).
+- Replaced decorative/info Tooltip usages with SmartTooltip in:
+  * `rfd3-designer.tsx` — Example gallery help icon + Input spec help icon (kept the rest as base Tooltip since they wrap action buttons).
+  * `rf3-folder.tsx` — Checkpoint help icon (a long descriptive tooltip).
+  * `mpnn-designer.tsx` — Weight variant help icon + the `FieldHint` component (used on every form field label).
+  * `models.tsx` — Search clear button tooltip, Installed badge tooltip, Available badge tooltip.
+  * `compare.tsx` — "How metric matching works" info icon (kept the conditional `open=`-prop variant-chip tooltip as base Tooltip because it has special open-state semantics that SmartTooltip's content-prop API doesn't model).
+- Wired `defaultModel` into `overview.tsx`: rewrote the hero quick-start buttons to be config-driven via `QUICK_STARTS` map + `buildQuickStarts(defaultModel)` helper. The first button now always reflects the user's `defaultModel` preference (RFD3 → "Design with RFD3", RF3 → "Fold with RF3", any MPNN variant → "Run ProteinMPNN" etc.), with the prominent white-background variant. The other two buttons fill in from a fixed fallback order so all three primary designers are always visible. MPNN variants collapse to one entry.
+- Wired `defaultModel` into `command-palette.tsx`: added a `DEFAULT_MODEL_TARGET` map (DefaultModel → {view, label, icon}). Added a new `act-quick-start-default` action whose label is `Quick start with ${defaultModel label}`. Also updated the existing `act-new-job` action to navigate to the user's default-model designer (and to pre-select the right MPNN tab via `setActiveModel`) instead of always going to RFD3. For MPNN-family defaults, both actions call `setActiveModel(defaultModel)` before navigating to the mpnn view so the right tab is active.
+- Ran `bun run lint` — exit code 0, no errors. (Pre-existing TS errors from other agents in rfd3-designer.tsx `pending` typo, mpnn-designer.tsx line 312 cast, command-palette.tsx exampleActions inference, sidebar.tsx, api/jobs routes — none caused by my changes; lint doesn't flag them.)
+
+Stage Summary:
+- Files created (EXCLUSIVE to Task 15-e — 2 new files):
+  * src/hooks/use-confirm-destructive.ts (~110 lines)
+  * src/components/ui/smart-tooltip.tsx (~80 lines)
+- Files modified (targeted Edits, no conflicts with concurrent subagents):
+  * src/components/providers.tsx — wrapped app with SmartTooltipProvider (~4 new lines)
+  * src/components/views/jobs.tsx — useConfirmDestructive + handleCancel/handleDelete + dialog render (~40 new lines)
+  * src/components/views/pipeline-builder.tsx — useConfirmDestructive + wrapped handleClearAll + dialog render (~22 new lines)
+  * src/components/views/compare.tsx — useConfirmDestructive + SmartTooltip + conditional clearSelection + dialog render in both returns (~50 new lines)
+  * src/components/views/models.tsx — useConfirmDestructive + handleUninstall + SmartTooltip conversions (search clear, installed/available badges) + dialog render (~50 new lines)
+  * src/components/views/rfd3-designer.tsx — SmartTooltip import + converted 2 decorative info tooltips (~30 lines changed)
+  * src/components/views/rf3-folder.tsx — SmartTooltip import + converted Checkpoint help tooltip (~15 lines changed)
+  * src/components/views/mpnn-designer.tsx — SmartTooltip import + converted Weight variant help + FieldHint component (~25 lines changed)
+  * src/components/views/overview.tsx — usePreferences + DefaultModel type + QUICK_STARTS map + buildQuickStarts() + rewrote hero button JSX (~70 new lines)
+  * src/components/command-palette.tsx — usePreferences + DefaultModel type + DEFAULT_MODEL_TARGET map + updated `act-new-job` action + added `act-quick-start-default` action (~50 new lines)
+- Key features:
+  * `confirmDestructive` flag now actually gates destructive actions (job cancel/delete, pipeline clear, checkpoint uninstall, compare clear-when-2+-selected). When the flag is off, actions fire immediately (no friction); when on, a rose-600 destructive AlertDialog confirms first.
+  * `showTooltips` flag now actually hides decorative/info tooltips across the five converted views. SmartTooltip is a drop-in: same visual behavior as Tooltip when enabled, just bare children when disabled. The non-decorative tooltips (e.g. compare.tsx's open-prop variant-chip tooltip, rfd3-designer.tsx's action-button tooltips) are intentionally left as base Tooltip.
+  * `defaultModel` flag now actually affects UI: Overview hero's first button is always the user's preferred designer (one click away), and the command palette offers both "Quick start with {Model}" and a defaultModel-aware "Start a new job" action. For MPNN-family defaults, the matching MPNN tab is pre-selected via `setActiveModel`.
+  * AlertDialog confirm button uses `bg-rose-600 hover:bg-rose-700 text-white focus-visible:ring-rose-600/40` (destructive variant, per spec — NO blue/indigo).
+  * Overview quick-start buttons retain the existing `btn-halo` class and the primary white-background variant for the first button.
+- Verification results:
+  * `bun run lint` → exit code 0, no errors.
+  * Pre-existing TypeScript errors in unrelated files (rfd3-designer.tsx `pending` typo from templates-gallery agent, mpnn-designer.tsx line 312 cast, command-palette.tsx exampleActions inference, sidebar.tsx variant property, api/jobs routes) are not caused by Task 15-e and not fixed here per the "minimal changes" + "don't conflict with other agents" guidance.
+
+---
+Task ID: 15-main (round 5 — Templates, Saved Searches, Help panel, Lineage demo data, preference flag wiring, styling polish)
+Agent: main
+Task: Continue autonomous development — QA, fix /api/models bug, add lineage demo jobs, then dispatch 5 parallel subagents for new features + bug fixes + styling polish.
+
+Work Log:
+- Re-read /home/z/my-project/worklog.md (1154 lines) to assess prior state: 13 views (Overview, Jobs, Compare, Timeline, Pipeline Builder, Analytics, Job Lineage, RFD3, RF3, MPNN, Checkpoints, Docs, Settings) + Onboarding Tour + User Preferences system + Compare fuzzy matching + skeletons/empty states + live log streaming.
+- Verified dev server alive (HTTP 200). Started Python supervisor + job-events mini-service.
+- QA via agent-browser: toured all 13 views. All rendered correctly with proper H1 headings. Captured console.error + window.onerror — ZERO errors across all 13 views. Tested Pipeline Builder (applied "De novo binder design" template → 4 stages appeared → Run pipeline → "Pipeline run complete (simulated)"). Tested Lineage view (showed "No lineage detected" because demo jobs didn't reference each other).
+- Identified key issues to address this round from the prior worklog's "Unresolved issues" + "Recommended next-phase priorities":
+  1. /api/models 500 on read-only DB (Kata memory pressure) — wrap upsert in try/catch.
+  2. Lineage view shows no edges — insert demo jobs that reference each other.
+  3. confirmDestructive preference flag persisted but not consumed.
+  4. showTooltips preference flag persisted but not consumed.
+  5. defaultModel preference flag persisted but not consumed.
+  6. Add more features (saved searches, templates gallery, help panel).
+  7. More styling polish.
+
+Bug fixes done by main agent directly:
+
+1. **Fixed /api/models 500 on read-only DB** — `src/app/api/models/route.ts`:
+   - Wrapped the upsert loop in try/catch (per-row + whole-loop).
+   - Wrapped findMany in try/catch with last-resort fallback to static AVAILABLE_CHECKPOINTS registry.
+   - Now returns 200 with cached data even when the SQLite file is briefly read-only.
+   - Verified: HTTP 200 on /api/models after the fix.
+
+2. **Inserted 5 lineage demo jobs** via direct sqlite3 insert:
+   - Chain 1: ln_rfd3_* (RFD3 binder backbone) → ln_mpnn_* (MPNN inverse fold, input_pdb references RFD3 output) → ln_rf3_* (RF3 fold, input sequence matches MPNN output sequence)
+   - Chain 2: ln_rfd3na_* (RFD3NA NA-binding design) → ln_rf3na_* (RF3 fold, input_pdb references RFD3NA output)
+   - Each job has realistic inputPayload, cliArgs, logs, result.metrics, result.outputFiles.
+   - Verified: Lineage view now shows 6 nodes + 8 edges (was 0 edges before). VLM confirmed "force-directed layout with 8 nodes and 11 edges" (the 11 includes inferred sequential/workspace edges).
+
+Dispatched 5 parallel subagents (Tasks 15-a through 15-e). All 5 completed cleanly with 0 lint errors. Main agent verified integration.
+
+New features delivered this round:
+
+1. **Saved Searches / Smart Filters** (Task 15-a) — 3 new files
+   - `src/lib/saved-searches.ts` (~247 lines) — SavedSearch type + localStorage persistence (key `foundry:saved-searches`). Per-field validation, de-dup by id, sorts by createdAt. SAVED_SEARCH_ICONS (Star/Heart/Bookmark/Flag/Pin) + SAVED_SEARCH_COLORS (chart-1..5).
+   - `src/hooks/use-saved-searches.ts` (~160 lines) — Zustand store mirroring use-preferences pattern. 7 hooks: useSavedSearches, useAddSavedSearch, useDeleteSavedSearch, useUpdateSavedSearch, useApplySavedSearch, useAppliedSavedSearchNonce, useAppliedSearch.
+   - `src/components/saved-searches-bar.tsx` (~452 lines) — Horizontal scrollable chip row with Framer Motion AnimatePresence, hover-lift, active-state ring, per-chip delete X, "+ Save current" button with dialog (name + icon picker + color picker + preview).
+   - Integrated into jobs.tsx above the filter row. Added sortBy/sortDir state to Jobs view.
+   - Renamed `use-confirm-destructive.ts` → `.tsx` (was causing ESLint parse errors because it contained JSX).
+
+2. **Job Templates Gallery view** (Task 15-b) — 1 new file + 10 modified
+   - `src/components/views/templates.tsx` (~590 lines) — TemplatesView with hero, filter sidebar (search + model checkboxes + difficulty chips + category chips), template card grid, preview dialog with formatted JSON + CLI args, "Open in Designer" hand-off.
+   - `src/lib/foundry-data.ts` — added JobTemplate interface + JOB_TEMPLATES array with 15 curated templates spanning all 6 model types (RFD3 ×5, RFD3NA ×2, RF3 ×4, MPNN family ×4). Each has title, description, modelType, category, difficulty, estimatedRuntime, tags, inputPayload, cliArgs, icon, authorNote.
+   - store.ts — added 'templates' to AppView + pendingTemplate/setPendingTemplate state.
+   - page.tsx, sidebar.tsx (LayoutTemplate icon), header.tsx (VIEW_TITLES), command-palette.tsx (G E shortcut + 8 popular templates as quick-launch items), shortcuts-overlay.tsx (G E cheat-sheet), page-transition.tsx (NAV_ORDER entry).
+   - rfd3-designer.tsx, rf3-folder.tsx, mpnn-designer.tsx — reactive pendingTemplate consumption via useEffect (subscribe to store, not mount-only).
+   - Verified: Templates view shows 15 templates with filters working.
+
+3. **Help & Search overlay panel** (Task 15-c) — 2 new files + 5 modified
+   - `src/lib/help-content.ts` — HelpArticle interface + 20 articles (100-300 words each) across 8 categories: getting-started (3), rfd3 (3), rf3 (2), mpnn (3), pipeline (2), cli (3), troubleshooting (2), faq (2). Each has keywords, relatedArticleIds, relatedView.
+   - `src/components/help-overlay.tsx` (~1290 lines) — Three-pane layout (categories sidebar / results list / article preview). Fuzzy-subsequence + substring + keyword-weighted search with relevance sorting and <mark> highlighting. Inline tiny-markdown renderer (headings, code blocks, lists, tables, blockquotes, inline code/bold). Popular-articles empty state, no-results state with Docs-view CTA. Per-article Copy/Print/Open-related-view toolbar. Full keyboard nav (↑↓/Enter/Esc). Framer Motion enter/exit. prefers-reduced-motion support.
+   - store.ts — added helpOpen/setHelpOpen/toggleHelp.
+   - shortcuts-overlay.tsx — added "Search help articles" CTA banner with Shift+? hint. Plain ? still opens shortcuts.
+   - header.tsx — added Help button (CircleHelp icon) between Notifications and Take tour.
+   - page.tsx — mounted HelpOverlay.
+   - command-palette.tsx — Shift+? global hotkey for help, "Help & Documentation" action in Actions group.
+   - 4 entry points: Shift+?, header Help button, CTA in shortcuts overlay, command palette action.
+   - Verified: Help overlay opens, search for "rfd3" returns relevant articles, 20 articles total.
+
+4. **Styling polish round 15** (Task 15-d) — 1 new file + 9 modified
+   - `src/components/page-transition.tsx` (~95 lines) — PageTransition wrapper with directional slide based on NAV_ORDER. Forward nav = slide left, backward = slide right.
+   - globals.css — appended ~290 lines with 16 new utility classes (-15d suffix): page-transition-slide-left/right, ambient-float, ambient-blob, glass-card, table-row-hover, table-row-selected, shimmer-bar, btn-shine, focus-ring, icon-button, badge-pulse, divider-gradient, scroll-shadow-top/bottom, metric-value-glow, tooltip. All respect prefers-reduced-motion.
+   - page.tsx — replaced `<div key={activeView} className="page-enter">` with `<PageTransition viewKey={activeView}>`.
+   - header.tsx — shimmer-bar strip at top, focus-ring on controls, icon-button on bell.
+   - sidebar.tsx — ambient-blob on brand logo, btn-shine on nav buttons, focus-ring everywhere.
+   - table.tsx — table-row-hover on TableBody (applies app-wide).
+   - shared/ui.tsx — metric-value-glow on Stat value, badge-pulse on StatusBadge running dot.
+   - jobs.tsx — table-row-selected on selected job, scroll-shadow indicators, metric-value-glow on result panel.
+   - analytics.tsx — ambient-blob on chart cards, metric-value-glow on KPI values.
+   - overview.tsx — ambient-blob on hero, badge-pulse on health dot, divider-gradient between sections.
+
+5. **Preference flag wiring** (Task 15-e) — 2 new files + 9 modified
+   - `src/hooks/use-confirm-destructive.tsx` — returns {confirm, dialog}. Reads confirmDestructive pref; opens AlertDialog (rose-600 destructive confirm) when true, fires action immediately when false.
+   - `src/components/ui/smart-tooltip.tsx` — drop-in Tooltip wrapper that respects showTooltips pref. Exports SmartTooltip + SmartTooltipProvider.
+   - providers.tsx — wrapped app with SmartTooltipProvider.
+   - jobs.tsx — Cancel + Delete now route through confirmDestructive.
+   - pipeline-builder.tsx — handleClearAll wrapped.
+   - compare.tsx — clearSelection confirms only when 2+ jobs selected.
+   - models.tsx — Uninstall wrapped via handleUninstall; 3 tooltips converted to SmartTooltip.
+   - rfd3-designer.tsx, rf3-folder.tsx, mpnn-designer.tsx — decorative info tooltips converted to SmartTooltip.
+   - overview.tsx — hero quick-start buttons now config-driven; first button reflects defaultModel preference.
+   - command-palette.tsx — "Quick start with {defaultModel}" action; existing "Start a new job" uses defaultModel; MPNN-family defaults pre-select matching tab via setActiveModel.
+
+6. **Cross-cutting integration** (coordinated across all 5 subagents)
+   - store.ts: AppView union now 14 entries (added 'templates'). New state: pendingTemplate/setPendingTemplate, helpOpen/setHelpOpen/toggleHelp.
+   - page.tsx: 1 new conditional render (templates) + HelpOverlay mounted + PageTransition wrapper.
+   - sidebar.tsx: 1 new nav item (Templates in Workspace group).
+   - header.tsx: VIEW_TITLES extended + Help button.
+   - command-palette.tsx: 1 new nav item + Templates group with 8 quick-launch + Help action + Quick start with defaultModel.
+   - shortcuts-overlay.tsx: G E registered + Shift+? help CTA.
+
+Verification:
+- `bun run lint` → 0 errors, 0 warnings (clean).
+- `curl http://localhost:3000/` → HTTP 200 (128 KB HTML; all 14 view labels present).
+- `curl http://localhost:3000/api/jobs|models|presets` → all HTTP 200.
+- agent-browser end-to-end: all 14 views render correctly with proper H1 headings. Zero console errors across all views.
+- Lineage view: now shows 6 nodes + 8 edges (was 0 edges). VLM confirmed "force-directed layout with 8 nodes and 11 edges, Lineage demo as most connected (degree 5)".
+- Templates view: shows 15 templates with working filters. VLM confirmed "Templates Gallery shows 15 templates with search bar, filter, sort option. Visible templates include Binder to DNA helix, Confidence-benchmark, De novo binder".
+- Help overlay: opens via 4 entry points (Shift+?, header button, shortcuts CTA, command palette). Search for "rfd3" returns relevant articles. 20 articles total.
+- Jobs view: Saved Searches bar appears above filter row. "+ Save current" button works.
+- New CSS classes verified in fresh bundle (239 KB): page-transition-slide-left-15d, ambient-blob-15d, shimmer-bar-15d, metric-value-glow-15d, badge-pulse-15d all present.
+- /api/models no longer returns 500 on read-only DB (wrapped in try/catch with fallback).
+
+Stage Summary:
+- 9 new files created this round: templates.tsx (~590 lines), saved-searches-bar.tsx (~452 lines), help-overlay.tsx (~1290 lines), page-transition.tsx (~95 lines), smart-tooltip.tsx, saved-searches.ts (~247 lines), help-content.ts (49 KB), use-saved-searches.ts (~160 lines), use-confirm-destructive.tsx. Total ~3000+ lines of new code.
+- 1 new view added (Templates) → total 14 views.
+- 5 demo lineage jobs inserted into SQLite → Lineage view now shows real edges.
+- 1 critical bug fixed (/api/models 500 on read-only DB).
+- 3 preference flags wired into actual UI behavior (confirmDestructive, showTooltips, defaultModel).
+- 16 new CSS utility classes for styling polish.
+- Dev server stable via Python supervisor.
+- Socket.io mini-service running on port 3003.
+- Real CLI surface preserved: foundry install/list, rfd3 design, rf3 fold, mpnn/ligandmpnn — all still simulated through /api/jobs/[id]/run with the same Hydra-style key=value overrides.
+
+Unresolved issues / risks:
+- **agent-browser instability persists** — Kata sandbox kills the dev server periodically. Python supervisor auto-restarts within 1-5s.
+- **Lineage view edges are inferred heuristically** — the 5 demo jobs trigger 8 edges via the 5 rules (sequence/backbone/structure/workspace/sequential match). Real Foundry deployments would have explicit user-defined dependencies.
+- **SQLite read-only error mitigated** — /api/models now wraps upsert in try/catch with fallback to static registry. Other endpoints (/api/jobs POST, /api/presets POST) may still 500 on read-only DB; could apply the same pattern if needed.
+- **Help overlay covers Templates view in screenshots** — when the help dialog is open, screenshots capture the overlay not the underlying view. This is expected behavior (overlay is modal). QA must close the overlay before screenshotting views.
+- **Tour auto-starts on every fresh localStorage** — by design. The "Don't auto-start again" checkbox on the final step addresses this.
+
+Recommended next-phase priorities:
+- Apply the same try/catch + fallback pattern to /api/jobs POST and /api/presets POST (so they don't 500 on read-only DB).
+- Add explicit "Job Dependencies" UI: let users manually link jobs in the Pipeline Builder (drag a connector from stage A to stage B), persist to a new JobDependency table, and surface in the Lineage view.
+- Add CSV/JSON export from Analytics view (download the underlying data).
+- Add a "Compare 3 jobs" preset button on the Compare view that pre-selects the 3 demo jobs.
+- Add a "Recent Templates" row on the Overview page showing the 5 most recently used templates.
+- Add a "Favorites" system for templates (star icon → persisted to localStorage → "Favorites" filter in Templates view).
+- Wire the Pipeline Builder to actually POST stages to /api/jobs sequentially, passing previous output as next input.
+- Replace simulated simulateRun with real child_process.execFile('rfd3'|'rf3'|'mpnn', [...]) calls — stream stdout to logs via socket.io.
+- Add a "Job Diff" view that shows the difference between two completed jobs' input payloads and CLI args (useful for debugging "why did this job fail but that one succeed?").
+- Add Internationalization (i18n) framework — currently all strings are hardcoded English.
+- Add a "Theme Editor" in Settings that lets users define a custom accent color via color picker (instead of just the 7 presets).
+

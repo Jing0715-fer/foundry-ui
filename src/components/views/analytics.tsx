@@ -233,7 +233,7 @@ function KpiStatCard({
             <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               {label}
             </div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+            <div className="metric-value-glow-15d mt-1 text-2xl font-semibold tabular-nums">{value}</div>
             {hint && <div className="mt-1 text-[11px] text-muted-foreground">{hint}</div>}
             {deltaPct !== undefined && deltaPct !== null && (
               <div
@@ -303,7 +303,7 @@ function ChartCard({
   return (
     <Card
       className={cn(
-        'relative overflow-hidden',
+        'ambient-blob-15d relative overflow-hidden',
         className,
       )}
     >

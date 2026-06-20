@@ -1,10 +1,541 @@
 import type {
   ModelInfo,
+  ModelType,
   Rfd3Example,
   Rf3Example,
   MpnnWeightVariant,
   Checkpoint,
 } from './types';
+
+// ---------------------------------------------------------------------------
+// Job Templates — curated gallery of pre-configured starter jobs
+// ---------------------------------------------------------------------------
+export type JobTemplateCategory =
+  | 'binder'
+  | 'enzyme'
+  | 'scaffold'
+  | 'symmetric'
+  | 'folding'
+  | 'inverse-fold'
+  | 'na-design'
+  | 'motif'
+  | 'thermostable'
+  | 'general';
+
+export type JobTemplateDifficulty = 'beginner' | 'intermediate' | 'advanced';
+
+export interface JobTemplate {
+  id: string;
+  title: string;
+  description: string;
+  modelType: ModelType;
+  category: JobTemplateCategory;
+  difficulty: JobTemplateDifficulty;
+  estimatedRuntime: string;
+  tags: string[];
+  inputPayload: string;
+  cliArgs: string;
+  icon: string;
+  sourceExample?: string;
+  authorNote?: string;
+}
+
+export const JOB_TEMPLATES: JobTemplate[] = [
+  // -------------------------------------------------------------------------
+  // RFD3 — 5 templates
+  // -------------------------------------------------------------------------
+  {
+    id: 'tpl-rfd3-pdl1-binder',
+    title: 'De novo binder to PD-L1',
+    description:
+      'Design a 100-residue de novo protein binder to the PD-L1 surface hotspot. Inpaints the target chain interface residues to lock the binder against a known epitope.',
+    modelType: 'rfd3',
+    category: 'binder',
+    difficulty: 'advanced',
+    estimatedRuntime: '~25 min on A100 (8 designs)',
+    tags: ['binder', 'pd-l1', 'immuno-oncology', 'inpaint', 'rigid-target'],
+    icon: 'Atom',
+    sourceExample: 'rfd3-protein-binder',
+    authorNote:
+      'Pre-compute the target hotspot residues (chain B residues 1–10 in this demo) from a co-crystal or known paratope. Use num_designs ≥ 16 and screen the top 8 by predicted pLDDT + iPAE.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'pdl1_binder_demo',
+        components: [
+          {
+            contig: 'A1-100/0 B1-10',
+            sequence: '',
+            predict: true,
+            inpaint: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+          },
+        ],
+        defaults: {
+          num_designs: 8,
+          num_timesteps: 200,
+          n_recycle: 3,
+        },
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_trajectories=True\nprevalidate_inputs=True\nskip_existing=False',
+  },
+  {
+    id: 'tpl-rfd3-homotrimer',
+    title: 'Symmetric homotrimer scaffold',
+    description:
+      'Generate a C3-symmetric homotrimeric assembly from a single 80-residue asymmetric unit. Symmetry is enforced by the cyclic C3 operator during diffusion.',
+    modelType: 'rfd3',
+    category: 'symmetric',
+    difficulty: 'intermediate',
+    estimatedRuntime: '~20 min on A100 (8 designs)',
+    tags: ['symmetric', 'c3', 'homotrimer', 'assembly', 'scaffold'],
+    icon: 'Boxes',
+    sourceExample: 'rfd3-symmetric',
+    authorNote:
+      'Inspect the symmetry-completed structure (3 copies) in your favourite viewer. Designs with high pLDDT at the inter-chain interface are likely to express and trimerize.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'c3_homotrimer_demo',
+        components: [
+          {
+            contig: 'A1-80',
+            sequence: '',
+            predict: true,
+          },
+        ],
+        symmetry: {
+          kind: 'cyclic',
+          order: 3,
+        },
+        defaults: {
+          num_designs: 8,
+          num_timesteps: 200,
+          n_recycle: 3,
+        },
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_trajectories=True\nprevalidate_inputs=True',
+  },
+  {
+    id: 'tpl-rfd3-enzyme-graft',
+    title: 'Enzyme active site grafting',
+    description:
+      'Graft a His-Asp-His catalytic triad motif into a de novo α/β fold. The motif is held fixed via inpainting while flanking scaffolds are designed around it.',
+    modelType: 'rfd3',
+    category: 'enzyme',
+    difficulty: 'advanced',
+    estimatedRuntime: '~30 min on A100 (16 designs)',
+    tags: ['enzyme', 'catalytic-triad', 'graft', 'motif', 'inpaint'],
+    icon: 'Beaker',
+    sourceExample: 'rfd3-enzyme',
+    authorNote:
+      'After design, validate the geometry of the catalytic triad (His-Asp-His distances/angles) with Rosetta or a geom-check script before ordering DNA.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'enzyme_graft_demo',
+        components: [
+          {
+            contig: 'A1-30/10-30 A31-40 A41-50/10-30 A51-70',
+            sequence:
+              'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXGHXDXHXXXXXXXXXXXXXXXXXXXXXX',
+            predict: true,
+            inpaint: [31, 32, 33, 34, 35, 36, 37, 38, 39, 40],
+          },
+        ],
+        defaults: {
+          num_designs: 16,
+          num_timesteps: 200,
+          n_recycle: 3,
+        },
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_trajectories=True\nprevalidate_inputs=True\nskip_existing=False',
+  },
+  {
+    id: 'tpl-rfd3-motif-scaffold',
+    title: 'Motif scaffolding with fixed backbone',
+    description:
+      'Scaffold a 10-residue functional motif (Gly-His-X-Asp-X-His) into a stable de novo fold. Free linker loops flank the fixed motif to allow backbone diversity.',
+    modelType: 'rfd3',
+    category: 'motif',
+    difficulty: 'intermediate',
+    estimatedRuntime: '~15 min on A100 (16 designs)',
+    tags: ['motif', 'scaffold', 'fixed-backbone', 'inpaint', 'linker'],
+    icon: 'Workflow',
+    sourceExample: 'rfd3-motif-scaffold',
+    authorNote:
+      'The "10-30" linker in the contig tells RFD3 to insert a 10–30 residue free loop between the fixed motif and the scaffold. Increase for more diversity, decrease for compactness.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'motif_scaffold_demo',
+        components: [
+          {
+            contig: 'A1-50/10-30 A51-60 A61-110/10-30',
+            sequence:
+              'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXGHXDXHXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+            predict: true,
+            inpaint: [51, 52, 53, 54, 55, 56, 57, 58, 59, 60],
+          },
+        ],
+        defaults: {
+          num_designs: 16,
+          num_timesteps: 200,
+          n_recycle: 3,
+        },
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_trajectories=True\nprevalidate_inputs=True',
+  },
+  {
+    id: 'tpl-rfd3-dna-helix-binder',
+    title: 'Binder to DNA helix',
+    description:
+      'Design a protein binder that wraps a 12-bp B-form DNA helix. The DNA chain (B) is treated as a fixed target while the protein (A) is diffused de novo around it.',
+    modelType: 'rfd3',
+    category: 'binder',
+    difficulty: 'advanced',
+    estimatedRuntime: '~35 min on A100 (8 designs)',
+    tags: ['dna', 'na-binder', 'helix', 'protein-dna', 'rigid-target'],
+    icon: 'Dna',
+    sourceExample: 'rfd3-nucleic-acid-binder',
+    authorNote:
+      'For joint protein–NA design with full all-atom NA context (including backbone torsion flexibility), switch the model type to RFD3NA via the tab at the top of the designer.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'na_binder_demo',
+        components: [
+          {
+            contig: 'A1-80/0 B1-12',
+            sequence: '',
+            predict: true,
+          },
+        ],
+        defaults: {
+          num_designs: 8,
+          num_timesteps: 200,
+          n_recycle: 3,
+        },
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_trajectories=True\nprevalidate_inputs=True',
+  },
+
+  // -------------------------------------------------------------------------
+  // RFD3NA — 2 templates
+  // -------------------------------------------------------------------------
+  {
+    id: 'tpl-rfd3na-dna-binder',
+    title: 'DNA-binding protein design',
+    description:
+      'Jointly design a protein and its bound DNA target using RFD3NA. The DNA chain (12 bp) is treated as an all-atom component so its backbone and base geometry can flex during diffusion.',
+    modelType: 'rfd3na',
+    category: 'na-design',
+    difficulty: 'intermediate',
+    estimatedRuntime: '~25 min on A100 (8 designs)',
+    tags: ['dna', 'rfd3na', 'na-design', 'joint-design', 'all-atom'],
+    icon: 'Dna',
+    authorNote:
+      'Define the NA chain length and any base-pairing constraints under components. RFD3NA can also be used for protein-only designs — just drop the NA component.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'rfd3na_dna_binder',
+        components: [
+          {
+            contig: 'A1-90/0 B1-12',
+            sequence: '',
+            predict: true,
+          },
+        ],
+        defaults: {
+          num_designs: 8,
+          num_timesteps: 200,
+          n_recycle: 3,
+        },
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_trajectories=True\nprevalidate_inputs=True',
+  },
+  {
+    id: 'tpl-rfd3na-rna-binder',
+    title: 'RNA-binding protein design',
+    description:
+      'Design a de novo protein that binds a structured RNA motif (e.g. stem-loop). Uses RFD3NA all-atom context to model RNA 2\'-OH and base-specific contacts.',
+    modelType: 'rfd3na',
+    category: 'na-design',
+    difficulty: 'advanced',
+    estimatedRuntime: '~30 min on A100 (8 designs)',
+    tags: ['rna', 'rfd3na', 'na-design', 'stem-loop', 'all-atom'],
+    icon: 'Dna',
+    authorNote:
+      'Provide an RNA target chain (typically 12–24 nt) as the second component. The designer will keep the protein sequence blank so RFD3NA generates both fold and sequence.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'rfd3na_rna_binder',
+        components: [
+          {
+            contig: 'A1-100/0 B1-24',
+            sequence: '',
+            predict: true,
+          },
+        ],
+        defaults: {
+          num_designs: 8,
+          num_timesteps: 250,
+          n_recycle: 3,
+        },
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_trajectories=True\nprevalidate_inputs=True\nskip_existing=False',
+  },
+
+  // -------------------------------------------------------------------------
+  // RF3 — 4 templates
+  // -------------------------------------------------------------------------
+  {
+    id: 'tpl-rf3-monomer-fold',
+    title: 'Monomer fold from sequence',
+    description:
+      'Predict the structure of a single 56-residue sequence with no MSA. A quick sanity-check fold that runs in minutes on an A100.',
+    modelType: 'rf3',
+    category: 'folding',
+    difficulty: 'beginner',
+    estimatedRuntime: '~5 min on A100 (1 seed)',
+    tags: ['monomer', 'no-msa', 'folding', 'quick-test'],
+    icon: 'Boxes',
+    sourceExample: 'rf3-5vht',
+    authorNote:
+      'Set the chain_id field to "A". Add an MSA (.a3m) for higher-accuracy folds — see the "Fold with MSA coupling" template.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'monomer_fold_demo',
+        components: [
+          {
+            seq: 'MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEK',
+            chain_id: 'A',
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_summary_confidences=True\nnum_seeds=1\nnum_samples=1',
+  },
+  {
+    id: 'tpl-rf3-multichain',
+    title: 'Multi-chain complex fold',
+    description:
+      'Fold a two-chain complex from component sequences. RF3 predicts the joint assembly, including the inter-chain interface.',
+    modelType: 'rf3',
+    category: 'folding',
+    difficulty: 'intermediate',
+    estimatedRuntime: '~12 min on A100 (2 seeds)',
+    tags: ['complex', 'multichain', 'interface', 'folding'],
+    icon: 'Boxes',
+    authorNote:
+      'Add MSAs for each chain to improve interface confidence. With no MSAs, expect lower PAE at the interface — useful for de novo designs.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'multichain_fold_demo',
+        components: [
+          {
+            seq: 'MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEK',
+            chain_id: 'A',
+          },
+          {
+            seq: 'GIVEQCCTSICSLYQLENYCNFVNQHLCGSHLVEALYLVCGERGFFYTPKT',
+            chain_id: 'B',
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_summary_confidences=True\nnum_seeds=2\nnum_samples=1',
+  },
+  {
+    id: 'tpl-rf3-msa-fold',
+    title: 'Fold with MSA coupling',
+    description:
+      'Fold a sequence using an MSA (.a3m). MSA coupling dramatically improves accuracy for sequences with homologs in the database.',
+    modelType: 'rf3',
+    category: 'folding',
+    difficulty: 'intermediate',
+    estimatedRuntime: '~10 min on A100 (1 seed)',
+    tags: ['msa', 'a3m', 'coupling', 'folding'],
+    icon: 'Boxes',
+    sourceExample: 'rf3-3en2-msa',
+    authorNote:
+      'Replace the msa_path with a real .a3m file generated by jackhmmer/HHblits. RF3 reads .a3m and .fasta formats; pre-paired MSAs are not supported yet.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'msa_fold_demo',
+        components: [
+          {
+            seq: 'AINRLQLVATLVEREV(MSE)RYTPAGVPIVNCLLSYSGQA(MSE)EAQAARQVEFSIEALGAGK(MSE)ASVLDRIAPGTVLECVGFLARKHRSSKALVFHISGLEHHHHHH',
+            msa_path: '/path/to/msa.a3m',
+            chain_id: 'A',
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'dump_summary_confidences=True\nnum_seeds=1',
+  },
+  {
+    id: 'tpl-rf3-benchmark',
+    title: 'Confidence-benchmark fold',
+    description:
+      'Fold the same target with the Benchmark checkpoint (09/21 cutoff) for fair comparison against published baselines. Includes early stopping and confidence dumps.',
+    modelType: 'rf3',
+    category: 'folding',
+    difficulty: 'advanced',
+    estimatedRuntime: '~15 min on A100 (2 seeds)',
+    tags: ['benchmark', 'confidence', 'early-stopping', 'folding'],
+    icon: 'Boxes',
+    authorNote:
+      'Compare pLDDT/PAE between Latest (01/24) and Benchmark (09/21) checkpoints to quantify the impact of training-cutoff advancement on your target.',
+    inputPayload: JSON.stringify(
+      {
+        name: 'benchmark_fold_demo',
+        components: [
+          {
+            seq: 'MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEK',
+            chain_id: 'A',
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'ckpt_variant=Benchmark\ndump_summary_confidences=True\nnum_seeds=2\nearly_stopping_plddt_threshold=70.0',
+  },
+
+  // -------------------------------------------------------------------------
+  // MPNN family — 4 templates
+  // -------------------------------------------------------------------------
+  {
+    id: 'tpl-mpnn-default',
+    title: 'Inverse fold backbone (default)',
+    description:
+      'Design 4 sequences for a fixed backbone using ProteinMPNN with σ=0.20 and sampling temperature 0.1 (near-greedy). The default sweet-spot configuration.',
+    modelType: 'protein_mpnn',
+    category: 'inverse-fold',
+    difficulty: 'beginner',
+    estimatedRuntime: '~2 min on A100 (4 sequences)',
+    tags: ['protein-mpnn', 'default', 'fixed-backbone', 'inverse-folding'],
+    icon: 'Workflow',
+    authorNote:
+      'Pair this with an RFD3 backbone for a complete design pipeline: RFD3 generates the structure, ProteinMPNN generates the sequence, RF3 verifies the fold.',
+    inputPayload: JSON.stringify(
+      {
+        input_pdb: '/path/to/backbone.pdb',
+        num_seqs: 4,
+        sampling_temp: 0.1,
+        backbone_noise: 0.2,
+        ca_only: false,
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'model_type=protein_mpnn\nis_legacy_weights=True\nbatch_size=1\nseed=42',
+  },
+  {
+    id: 'tpl-ligand-mpnn',
+    title: 'Ligand-aware inverse fold',
+    description:
+      'Design sequences for a backbone in the context of a bound small molecule / ion / cofactor using LigandMPNN. The 25-atom ligand context window lets the model "see" the ligand when choosing residues.',
+    modelType: 'ligand_mpnn',
+    category: 'inverse-fold',
+    difficulty: 'intermediate',
+    estimatedRuntime: '~3 min on A100 (4 sequences)',
+    tags: ['ligand-mpnn', 'context-aware', 'small-molecule', 'ion', 'cofactor'],
+    icon: 'Beaker',
+    authorNote:
+      'LigandMPNN is ideal for designing around a cofactor (e.g. NAD+, FAD, heme) or metal ion. Use designed_residues to focus the design on the ligand-binding pocket.',
+    inputPayload: JSON.stringify(
+      {
+        input_pdb: '/path/to/complex.pdb',
+        num_seqs: 4,
+        sampling_temp: 0.1,
+        backbone_noise: 0.1,
+        ca_only: false,
+        ligand_context: 25,
+        designed_residues: 'A30,A31,A32,A33,A34,A35,A36,A37,A38,A39,A40',
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'model_type=ligand_mpnn\nis_legacy_weights=True\nbatch_size=1\nseed=42',
+  },
+  {
+    id: 'tpl-soluble-mpnn',
+    title: 'Soluble-biased inverse fold',
+    description:
+      'Design a soluble analogue of a membrane-protein backbone using SolubleMPNN. Preserves functional sites while substituting surface hydrophobics for solubility.',
+    modelType: 'soluble_mpnn',
+    category: 'thermostable',
+    difficulty: 'advanced',
+    estimatedRuntime: '~3 min on A100 (4 sequences)',
+    tags: ['soluble-mpnn', 'membrane-protein', 'soluble-analogue', 'surface-redesign'],
+    icon: 'FlaskConical',
+    authorNote:
+      'Mark transmembrane residues as fixed_residues so SolubleMPNN preserves them — only redesign the soluble-facing surface. Then validate with RF3 self-fold + solubility predictors.',
+    inputPayload: JSON.stringify(
+      {
+        input_pdb: '/path/to/membrane_backbone.pdb',
+        num_seqs: 4,
+        sampling_temp: 0.1,
+        backbone_noise: 0.2,
+        ca_only: false,
+        designed_residues: 'A1-180',
+        fixed_residues: 'A181-260',
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'model_type=soluble_mpnn\nis_legacy_weights=True\nbatch_size=1\nseed=42',
+  },
+  {
+    id: 'tpl-mpnn-diverse',
+    title: 'Diverse sequence sampling',
+    description:
+      'Sample 16 diverse sequences from a fixed backbone using a higher sampling temperature (0.3) and σ=0.20 backbone noise. Great for generating design candidates for downstream filtering.',
+    modelType: 'protein_mpnn',
+    category: 'inverse-fold',
+    difficulty: 'intermediate',
+    estimatedRuntime: '~5 min on A100 (16 sequences)',
+    tags: ['protein-mpnn', 'diversity', 'sampling', 'high-temperature'],
+    icon: 'Workflow',
+    authorNote:
+      'sampling_temp=0.3 increases diversity but may lower per-sequence quality. Filter the 16 outputs by RF3 self-fold pLDDT and pick the top 4–8 for experimental screening.',
+    inputPayload: JSON.stringify(
+      {
+        input_pdb: '/path/to/backbone.pdb',
+        num_seqs: 16,
+        sampling_temp: 0.3,
+        backbone_noise: 0.2,
+        ca_only: false,
+      },
+      null,
+      2,
+    ),
+    cliArgs: 'model_type=protein_mpnn\nis_legacy_weights=True\nbatch_size=1\nseed=42',
+  },
+];
 
 // ---------------------------------------------------------------------------
 // Model registry

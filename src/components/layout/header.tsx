@@ -3,6 +3,7 @@
 import * as React from 'react';
 import {
   Bell,
+  CircleHelp,
   Command as CommandIcon,
   Github,
   GraduationCap,
@@ -38,12 +39,14 @@ const VIEW_TITLES: Record<AppView, { title: string; subtitle: string }> = {
   pipeline: { title: 'Pipeline Builder', subtitle: 'Chain multiple protein-design jobs into a multi-stage pipeline' },
   analytics: { title: 'Analytics', subtitle: 'Trends, distributions and insights across all jobs' },
   lineage: { title: 'Job Lineage', subtitle: 'Visualize dependencies between jobs' },
+  templates: { title: 'Templates', subtitle: 'Browse and apply pre-configured job templates' },
 };
 
 export function Header() {
   const activeView = useAppStore((s) => s.activeView);
   const setCommandOpen = useAppStore((s) => s.setCommandOpen);
   const startTour = useAppStore((s) => s.startTour);
+  const toggleHelp = useAppStore((s) => s.toggleHelp);
   const info = VIEW_TITLES[activeView];
   const [time, setTime] = React.useState<string>('');
 
@@ -56,6 +59,9 @@ export function Header() {
 
   return (
     <header className="glass-strong sticky top-0 z-20 border-b shadow-[0_1px_0_0_color-mix(in_oklch,var(--border)_60%,transparent),0_4px_16px_-8px_color-mix(in_oklch,var(--primary)_18%,transparent)]">
+      {/* Subtle shimmer bar across the very top of the header — a thin
+          animated gradient strip that signals "live" / data is flowing. */}
+      <span className="shimmer-bar-15d" aria-hidden />
       <div className="flex items-center gap-3 px-4 py-3 lg:px-6">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -72,7 +78,7 @@ export function Header() {
           <button
             type="button"
             onClick={() => setCommandOpen(true)}
-            className="group relative inline-flex h-9 w-56 items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70"
+            className="focus-ring-15d group relative inline-flex h-9 w-56 items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70"
             aria-label="Open command palette"
           >
             <Search className="h-3.5 w-3.5" />
@@ -85,7 +91,18 @@ export function Header() {
           <Button
             variant="ghost"
             size="sm"
-            className="gap-1.5"
+            className="focus-ring-15d gap-1.5"
+            onClick={() => toggleHelp()}
+            aria-label="Open Help & Search panel"
+            title="Open Help & Search (Shift+?)"
+          >
+            <CircleHelp className="h-3.5 w-3.5 text-primary" />
+            <span className="hidden xl:inline">Help</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="focus-ring-15d gap-1.5"
             onClick={() => startTour()}
             aria-label="Take the onboarding tour"
             title="Take the onboarding tour"
@@ -99,7 +116,7 @@ export function Header() {
             rel="noopener noreferrer"
             className="hidden lg:block"
           >
-            <Button variant="outline" size="sm" className="gap-2">
+            <Button variant="outline" size="sm" className="focus-ring-15d gap-2">
               <Github className="h-3.5 w-3.5" />
               Repo
             </Button>
@@ -159,7 +176,7 @@ function NotificationsButton() {
           variant="ghost"
           size="icon"
           aria-label="Notifications"
-          className="relative"
+          className="icon-button-15d focus-ring-15d relative"
         >
           <Bell className="h-4 w-4" />
           {activeCount > 0 && (
@@ -193,7 +210,7 @@ function NotificationsButton() {
                     setPendingJobId(n.id);
                     setActiveView('jobs');
                   }}
-                  className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50"
+                  className="focus-ring-15d flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50"
                 >
                   <div className="mt-0.5">
                     <StatusBadge status={n.status} progress={n.progress} />

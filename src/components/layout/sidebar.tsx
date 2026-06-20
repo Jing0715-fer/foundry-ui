@@ -13,6 +13,7 @@ import {
   Dna,
   FlaskConical,
   LayoutDashboard,
+  LayoutTemplate,
   ListChecks,
   Moon,
   Package,
@@ -49,6 +50,7 @@ const NAV_GROUPS: {
       { view: 'pipeline', label: 'Pipeline Builder', icon: Workflow, description: 'Chain multi-stage designs' },
       { view: 'analytics', label: 'Analytics', icon: BarChart3, description: 'Trends & insights' },
       { view: 'lineage', label: 'Job Lineage', icon: Share2, description: 'Dependency graph' },
+      { view: 'templates', label: 'Templates', icon: LayoutTemplate, description: 'Browse job templates' },
     ],
   },
   {
@@ -117,8 +119,8 @@ export function Sidebar() {
       >
         {/* Brand */}
         <div className="flex items-center justify-between gap-2 border-b px-5 py-5">
-          <Link href="/" className="flex items-center gap-3">
-            <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-chart-2 text-primary-foreground shadow-sm">
+          <Link href="/" className="focus-ring-15d flex items-center gap-3">
+            <div className="ambient-blob-15d relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary to-chart-2 text-primary-foreground shadow-sm">
               <Dna className="h-5 w-5" />
               {/* Subtle inner glow ring */}
               <span
@@ -135,7 +137,7 @@ export function Sidebar() {
           <Button
             variant="ghost"
             size="icon"
-            className="lg:hidden"
+            className="icon-button-15d focus-ring-15d lg:hidden"
             onClick={() => setSidebarOpen(false)}
             aria-label="Close sidebar"
           >
@@ -159,7 +161,7 @@ export function Sidebar() {
                       key={item.view}
                       onClick={() => setActiveView(item.view)}
                       className={cn(
-                        'group relative flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors btn-press',
+                        'btn-shine-15d focus-ring-15d group relative flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors btn-press',
                         active
                           ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                           : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
@@ -203,7 +205,7 @@ export function Sidebar() {
                       else if (m.type === 'rf3') setActiveView('rf3');
                       else setActiveView('mpnn');
                     }}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent btn-press"
+                    className="focus-ring-15d flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent btn-press"
                   >
                     <Icon className="h-3.5 w-3.5 text-primary" />
                     <span className="truncate font-medium">{m.shortName}</span>
@@ -219,7 +221,7 @@ export function Sidebar() {
         <div className="border-t p-3">
           <button
             onClick={() => useAppStore.getState().setCommandOpen(true)}
-            className="mb-2 flex w-full items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground btn-press"
+            className="focus-ring-15d mb-2 flex w-full items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground btn-press"
           >
             <span className="flex items-center gap-2">
               <Search className="h-3.5 w-3.5" />
@@ -234,7 +236,7 @@ export function Sidebar() {
               href="https://github.com/RosettaCommons/foundry"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="focus-ring-15d flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <Github className="h-3.5 w-3.5" />
               RosettaCommons/foundry
@@ -243,7 +245,7 @@ export function Sidebar() {
             <ThemeToggle />
           </div>
           <div className="mt-1 px-2 text-[10px] text-muted-foreground">
-            UI · v0.2 · simulated CLI · <button onClick={() => useAppStore.getState().toggleShortcuts()} className="underline hover:text-foreground">shortcuts</button>
+            UI · v0.2 · simulated CLI · <button onClick={() => useAppStore.getState().toggleShortcuts()} className="focus-ring-15d underline hover:text-foreground">shortcuts</button>
           </div>
         </div>
       </aside>
@@ -257,7 +259,7 @@ function ThemeToggle() {
   React.useEffect(() => setMounted(true), []);
   if (!mounted) {
     return (
-      <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Toggle theme">
+      <Button variant="ghost" size="icon" className="icon-button-15d focus-ring-15d h-7 w-7" aria-label="Toggle theme">
         <Sun className="h-3.5 w-3.5" />
       </Button>
     );
@@ -267,7 +269,7 @@ function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon"
-      className="h-7 w-7"
+      className="icon-button-15d focus-ring-15d h-7 w-7"
       aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
       onClick={() => setTheme(isDark ? 'light' : 'dark')}
     >
@@ -284,6 +286,7 @@ export function MobileTopBar() {
       <Button
         variant="ghost"
         size="icon"
+        className="icon-button-15d focus-ring-15d"
         onClick={() => setSidebarOpen(!sidebarOpen)}
         aria-label="Toggle navigation"
       >

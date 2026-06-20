@@ -42,6 +42,8 @@ import { ComingSoonState, NoSearchResultsEmptyState } from '@/components/empty-s
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { useConfirmDestructive } from '@/hooks/use-confirm-destructive';
+import { SmartTooltip } from '@/components/ui/smart-tooltip';
 
 export function ModelsView() {
   const ckptsQ = useCheckpoints();
@@ -52,6 +54,20 @@ export function ModelsView() {
   const [query, setQuery] = React.useState('');
   const [installing, setInstalling] = React.useState<Record<string, boolean>>({});
   const qc = useQueryClient();
+
+  // Task 15-e — wire `confirmDestructive` preference into the Remove-checkpoint
+  // (uninstall) action. The dialog is rendered at the bottom of this view.
+  const { confirm: confirmDestructive, dialog: confirmDestructiveDialog } =
+    useConfirmDestructive();
+
+  const handleUninstall = (id: string, name: string) =>
+    confirmDestructive(() => uninstallMutation.mutate(id), {
+      title: `Remove checkpoint "${name}"?`,
+      description:
+        'The checkpoint file will be deleted from disk. Jobs that reference this checkpoint will fail until you re-install it. Equivalent to deleting the file from the checkpoint directory.',
+      confirmText: 'Remove',
+      cancelText: 'Cancel',
+    });
 
   const ckpts = ckptsQ.data ?? [];
 
@@ -171,19 +187,19 @@ export function ModelsView() {
                 aria-label="Search checkpoints by name, variant or description"
               />
               {query && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => setQuery('')}
-                      aria-label="Clear search"
-                      className="focus-ring-14e absolute right-1.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent className="tooltip-content-14e">Clear search</TooltipContent>
-                </Tooltip>
+                <SmartTooltip
+                  content="Clear search"
+                  contentClassName="tooltip-content-14e"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    aria-label="Clear search"
+                    className="focus-ring-14e absolute right-1.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </SmartTooltip>
               )}
             </div>
             <Select value={modelFilter} onValueChange={setModelFilter}>
@@ -302,32 +318,28 @@ export function ModelsView() {
                               </CardDescription>
                             </div>
                             {c.installed ? (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span className="inline-flex">
-                                    <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-600">
-                                      <Check className="h-3 w-3" /> Installed
-                                    </Badge>
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent className="tooltip-content-14e">
-                                  This checkpoint is on disk and ready to use by RFD3 / RF3 / MPNN runs.
-                                </TooltipContent>
-                              </Tooltip>
+                              <SmartTooltip
+                                content="This checkpoint is on disk and ready to use by RFD3 / RF3 / MPNN runs."
+                                contentClassName="tooltip-content-14e"
+                              >
+                                <span className="inline-flex">
+                                  <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-600">
+                                    <Check className="h-3 w-3" /> Installed
+                                  </Badge>
+                                </span>
+                              </SmartTooltip>
                             ) : (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span className="inline-flex">
-                                    <Badge variant="outline" className="gap-1">
-                                      <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-                                      Available
-                                    </Badge>
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent className="tooltip-content-14e">
-                                  Not yet installed. Click Install below to download.
-                                </TooltipContent>
-                              </Tooltip>
+                              <SmartTooltip
+                                content="Not yet installed. Click Install below to download."
+                                contentClassName="tooltip-content-14e"
+                              >
+                                <span className="inline-flex">
+                                  <Badge variant="outline" className="gap-1">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                                    Available
+                                  </Badge>
+                                </span>
+                              </SmartTooltip>
                             )}
                           </div>
                         </CardHeader>
@@ -368,7 +380,7 @@ export function ModelsView() {
                                   variant="ghost"
                                   size="sm"
                                   className="h-7 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive focus-ring-14e"
-                                  onClick={() => uninstallMutation.mutate(c.id)}
+                                  onClick={() => handleUninstall(c.id, c.name)}
                                   disabled={uninstallMutation.isPending}
                                   aria-label={`Remove checkpoint ${c.name} from disk`}
                                 >
@@ -438,6 +450,7 @@ export function ModelsView() {
         title="Custom checkpoints coming soon"
         description="In a future release you'll be able to register locally-trained RFD3 / RF3 weights as first-class checkpoints with one click."
       />
+      {confirmDestructiveDialog}
     </div>
   );
 }

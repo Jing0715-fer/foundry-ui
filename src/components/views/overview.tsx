@@ -24,6 +24,8 @@ import {
 import { useAppStore } from '@/lib/store';
 import { useJobs, useCheckpoints } from '@/components/shared/hooks';
 import { MODELS } from '@/lib/foundry-data';
+import { usePreferences } from '@/hooks/use-preferences';
+import type { DefaultModel } from '@/lib/preferences';
 import {
   Card,
   CardContent,
@@ -55,10 +57,59 @@ const MODEL_ICON_NAMES: Record<string, string> = {
   FlaskConical: 'FlaskConical',
 };
 
+/**
+ * Quick-start button descriptor used in the hero. `primary` controls the
+ * prominent white-background variant; only the first button in the array is
+ * primary. The first entry is always the user's `defaultModel` preference
+ * (Task 15-e), so the preferred designer is one click away.
+ */
+interface QuickStartAction {
+  key: DefaultModel;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  view: 'rfd3' | 'rf3' | 'mpnn';
+}
+
+const QUICK_STARTS: Record<DefaultModel, QuickStartAction> = {
+  rfd3: { key: 'rfd3', label: 'Design with RFD3', icon: Atom, view: 'rfd3' },
+  rf3: { key: 'rf3', label: 'Fold with RF3', icon: Boxes, view: 'rf3' },
+  protein_mpnn: { key: 'protein_mpnn', label: 'Run ProteinMPNN', icon: Workflow, view: 'mpnn' },
+  ligand_mpnn: { key: 'ligand_mpnn', label: 'Run LigandMPNN', icon: Workflow, view: 'mpnn' },
+  soluble_mpnn: { key: 'soluble_mpnn', label: 'Run SolubleMPNN', icon: Workflow, view: 'mpnn' },
+};
+
+// Hero button order when the user's defaultModel is the first entry.
+// We always show RFD3, RF3 and MPNN — the defaultModel just bubbles to front.
+const FALLBACK_ORDER: DefaultModel[] = ['rfd3', 'rf3', 'protein_mpnn'];
+
+/** Build the 3 hero buttons with the user's defaultModel as the first. */
+function buildQuickStarts(defaultModel: DefaultModel): QuickStartAction[] {
+  const seen = new Set<DefaultModel>();
+  const out: QuickStartAction[] = [];
+  // Collapse the three MPNN variants down to one "Run MPNN" entry.
+  const collapseKey = (k: DefaultModel): DefaultModel =>
+    k === 'protein_mpnn' || k === 'ligand_mpnn' || k === 'soluble_mpnn'
+      ? 'protein_mpnn'
+      : k;
+  const push = (k: DefaultModel) => {
+    const c = collapseKey(k);
+    if (seen.has(c)) return;
+    seen.add(c);
+    out.push(QUICK_STARTS[c]);
+  };
+  push(defaultModel);
+  for (const k of FALLBACK_ORDER) push(k);
+  return out.slice(0, 3);
+}
+
 export function OverviewView() {
   const { setActiveView } = useAppStore();
   const jobsQ = useJobs();
   const ckptsQ = useCheckpoints();
+  // Task 15-e — wire `defaultModel` preference into the hero quick-start
+  // buttons so the user's preferred designer is always first (one click away).
+  const defaultModel = usePreferences().defaultModel;
+  const quickStarts = React.useMemo(() => buildQuickStarts(defaultModel), [defaultModel]);
 
   const jobs = jobsQ.data ?? [];
   const ckpts = ckptsQ.data ?? [];
@@ -73,7 +124,7 @@ export function OverviewView() {
       {/* Hero */}
       <Card
         data-tour="overview-hero"
-        className="relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
+        className="ambient-blob-15d relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
       >
         {/* Animated mesh-gradient overlay (subtle drifting blobs) */}
         <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-50" aria-hidden />
@@ -109,30 +160,27 @@ export function OverviewView() {
                 with input specs, checkpoint management, live logs, and result exploration.
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
-                <Button
-                  variant="secondary"
-                  className="btn-halo bg-white text-primary hover:bg-white/90 hover:scale-[1.02] transition-transform"
-                  onClick={() => setActiveView('rfd3')}
-                >
-                  <Atom className="mr-2 h-4 w-4" />
-                  Design with RFD3
-                </Button>
-                <Button
-                  variant="outline"
-                  className="btn-halo border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground hover:scale-[1.02] transition-transform"
-                  onClick={() => setActiveView('rf3')}
-                >
-                  <Boxes className="mr-2 h-4 w-4" />
-                  Fold with RF3
-                </Button>
-                <Button
-                  variant="outline"
-                  className="btn-halo border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground hover:scale-[1.02] transition-transform"
-                  onClick={() => setActiveView('mpnn')}
-                >
-                  <Workflow className="mr-2 h-4 w-4" />
-                  Run MPNN
-                </Button>
+                {quickStarts.map((qs, i) => {
+                  const Icon = qs.icon;
+                  const isPrimary = i === 0;
+                  return (
+                    <Button
+                      key={qs.key}
+                      variant={isPrimary ? 'secondary' : 'outline'}
+                      className={cn(
+                        'btn-halo transition-transform hover:scale-[1.02]',
+                        isPrimary
+                          ? 'bg-white text-primary hover:bg-white/90'
+                          : 'border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground',
+                      )}
+                      onClick={() => setActiveView(qs.view)}
+                      aria-label={qs.label}
+                    >
+                      <Icon className="mr-2 h-4 w-4" />
+                      {qs.label}
+                    </Button>
+                  );
+                })}
               </div>
             </div>
 
@@ -175,6 +223,9 @@ export function OverviewView() {
           icon={Zap}
         />
       </div>
+
+      {/* Soft gradient divider between major sections */}
+      <hr className="divider-gradient-15d" />
 
       {/* Activity sparkline strip */}
       {completed.length > 0 && (
@@ -320,6 +371,9 @@ export function OverviewView() {
           })}
         </div>
       </div>
+
+      {/* Soft gradient divider between major sections */}
+      <hr className="divider-gradient-15d" />
 
       {/* Recent jobs */}
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
@@ -474,7 +528,13 @@ function SystemHealthCard({
         <CardContent className="space-y-3 p-4">
           <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
             <div className="flex items-center gap-2">
-              <span className={cn('h-2 w-2 rounded-full animate-pulse-soft', statusMeta.dot)} />
+              <span
+                className={cn(
+                  'h-2 w-2 rounded-full animate-pulse-soft',
+                  status === 'healthy' && 'badge-pulse-15d',
+                  statusMeta.dot,
+                )}
+              />
               <span className="text-sm font-medium">Foundry runtime</span>
             </div>
             <Badge variant="outline" className={cn('gap-1.5 border', statusMeta.cls)}>

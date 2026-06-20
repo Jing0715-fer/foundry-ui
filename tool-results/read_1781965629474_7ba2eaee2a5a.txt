@@ -1,0 +1,1451 @@
+     1→'use client';
+     2→
+     3→import * as React from 'react';
+     4→import { toast } from 'sonner';
+     5→import {
+     6→  Check,
+     7→  ClipboardCopy,
+     8→  Edit3,
+     9→  FileJson,
+    10→  Loader2,
+    11→  Play,
+    12→  Plus,
+    13→  RotateCcw,
+    14→  Save,
+    15→  Settings2,
+    16→  Sparkles,
+    17→  Trash2,
+    18→  Upload,
+    19→  Workflow,
+    20→  X,
+    21→} from 'lucide-react';
+    22→import { cn } from '@/lib/utils';
+    23→import { MODELS, getModel } from '@/lib/foundry-data';
+    24→import type { ModelType } from '@/lib/types';
+    25→import { SectionTitle, ModelTypeBadge } from '@/components/shared/ui';
+    26→import { JsonEditor } from '@/components/json-editor';
+    27→import { Button } from '@/components/ui/button';
+    28→import { Input } from '@/components/ui/input';
+    29→import { Label } from '@/components/ui/label';
+    30→import { Badge } from '@/components/ui/badge';
+    31→import { Card } from '@/components/ui/card';
+    32→import { Progress } from '@/components/ui/progress';
+    33→import {
+    34→  Select,
+    35→  SelectContent,
+    36→  SelectItem,
+    37→  SelectTrigger,
+    38→  SelectValue,
+    39→} from '@/components/ui/select';
+    40→import {
+    41→  Dialog,
+    42→  DialogContent,
+    43→  DialogDescription,
+    44→  DialogFooter,
+    45→  DialogHeader,
+    46→  DialogTitle,
+    47→} from '@/components/ui/dialog';
+    48→import {
+    49→  DropdownMenu,
+    50→  DropdownMenuContent,
+    51→  DropdownMenuItem,
+    52→  DropdownMenuLabel,
+    53→  DropdownMenuSeparator,
+    54→  DropdownMenuTrigger,
+    55→} from '@/components/ui/dropdown-menu';
+    56→
+    57→// ---------------------------------------------------------------------------
+    58→// Types
+    59→// ---------------------------------------------------------------------------
+    60→
+    61→export type StageStatus = 'pending' | 'configured' | 'running' | 'done';
+    62→
+    63→export interface PipelineStage {
+    64→  id: string;
+    65→  modelType: ModelType;
+    66→  title: string;
+    67→  inputPayload: string;
+    68→  cliArgs: string;
+    69→  summary: string;
+    70→  status: StageStatus;
+    71→}
+    72→
+    73→export interface PipelineSpec {
+    74→  name: string;
+    75→  stages: PipelineStage[];
+    76→  createdAt: string;
+    77→  updatedAt: string;
+    78→}
+    79→
+    80→// ---------------------------------------------------------------------------
+    81→// Constants & helpers
+    82→// ---------------------------------------------------------------------------
+    83→
+    84→const CHART_COLORS = ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5'] as const;
+    85→type ChartColor = (typeof CHART_COLORS)[number];
+    86→
+    87→function chartColorForIndex(i: number): ChartColor {
+    88→  return CHART_COLORS[i % CHART_COLORS.length];
+    89→}
+    90→
+    91→const STRIPE_CLASSES: Record<ChartColor, string> = {
+    92→  'chart-1': 'from-chart-1 to-emerald-400',
+    93→  'chart-2': 'from-chart-2 to-teal-400',
+    94→  'chart-3': 'from-chart-3 to-violet-400',
+    95→  'chart-4': 'from-chart-4 to-amber-400',
+    96→  'chart-5': 'from-chart-5 to-rose-400',
+    97→};
+    98→
+    99→const STAGE_DOT_CLASSES: Record<ChartColor, string> = {
+   100→  'chart-1': 'bg-chart-1',
+   101→  'chart-2': 'bg-chart-2',
+   102→  'chart-3': 'bg-chart-3',
+   103→  'chart-4': 'bg-chart-4',
+   104→  'chart-5': 'bg-chart-5',
+   105→};
+   106→
+   107→const CURRENT_KEY = 'foundry:pipeline:current';
+   108→const SAVED_PREFIX = 'foundry:pipeline:';
+   109→const SAVED_INDEX_KEY = 'foundry:pipelines:index';
+   110→
+   111→function uid(): string {
+   112→  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+   113→}
+   114→
+   115→function nowIso(): string {
+   116→  return new Date().toISOString();
+   117→}
+   118→
+   119→function defaultPayload(modelType: ModelType): string {
+   120→  switch (modelType) {
+   121→    case 'rfd3':
+   122→    case 'rfd3na':
+   123→      return JSON.stringify(
+   124→        {
+   125→          name: 'pipeline_stage',
+   126→          components: [
+   127→            {
+   128→              contig: 'A1-100/0 B1-10',
+   129→              sequence: '',
+   130→              predict: true,
+   131→            },
+   132→          ],
+   133→          defaults: { num_designs: 8, num_timesteps: 200, n_recycle: 3 },
+   134→        },
+   135→        null,
+   136→        2,
+   137→      );
+   138→    case 'rf3':
+   139→      return JSON.stringify(
+   140→        {
+   141→          name: 'pipeline_validate',
+   142→          components: [
+   143→            { seq: 'MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEK', chain_id: 'A' },
+   144→          ],
+   145→        },
+   146→        null,
+   147→        2,
+   148→      );
+   149→    case 'protein_mpnn':
+   150→    case 'ligand_mpnn':
+   151→    case 'soluble_mpnn':
+   152→      return JSON.stringify(
+   153→        {
+   154→          name: 'pipeline_mpnn',
+   155→          input_pdb: '/path/to/backbone.pdb',
+   156→          designed_residues: ['A1,A2,A3,A4,A5'],
+   157→          num_seq_per_target: 8,
+   158→          sampling_temp: '0.2',
+   159→        },
+   160→        null,
+   161→        2,
+   162→      );
+   163→    default:
+   164→      return '{}';
+   165→  }
+   166→}
+   167→
+   168→function defaultCliArgs(modelType: ModelType): string {
+   169→  switch (modelType) {
+   170→    case 'rfd3':
+   171→    case 'rfd3na':
+   172→      return 'dump_trajectories=True\nprevalidate_inputs=True';
+   173→    case 'rf3':
+   174→      return 'ckpt_path=~/.foundry/checkpoints/rf3_latest.ckpt';
+   175→    case 'protein_mpnn':
+   176→      return 'model_type=protein_mpnn\nis_legacy_weights=True';
+   177→    case 'ligand_mpnn':
+   178→      return 'model_type=ligand_mpnn';
+   179→    case 'soluble_mpnn':
+   180→      return 'model_type=soluble_mpnn';
+   181→    default:
+   182→      return '';
+   183→  }
+   184→}
+   185→
+   186→function defaultSummary(modelType: ModelType): string {
+   187→  switch (modelType) {
+   188→    case 'rfd3':
+   189→      return '8 designs · T=200 · 3 recycles';
+   190→    case 'rfd3na':
+   191→      return '8 NA designs · T=200 · 3 recycles';
+   192→    case 'rf3':
+   193→      return 'Single-chain fold · Latest ckpt';
+   194→    case 'protein_mpnn':
+   195→      return '8 seqs · T=0.2 · σ=0.20';
+   196→    case 'ligand_mpnn':
+   197→      return '8 seqs · T=0.2 · ctx=25';
+   198→    case 'soluble_mpnn':
+   199→      return '8 seqs · T=0.2 · soluble';
+   200→    default:
+   201→      return '';
+   202→  }
+   203→}
+   204→
+   205→function defaultTitle(modelType: ModelType, idx: number): string {
+   206→  const m = getModel(modelType);
+   207→  const base = m?.shortName ?? modelType;
+   208→  return `Stage ${idx} · ${base}`;
+   209→}
+   210→
+   211→function nextStageSuggestion(prev?: ModelType): ModelType {
+   212→  if (!prev) return 'rfd3';
+   213→  switch (prev) {
+   214→    case 'rfd3':
+   215→    case 'rfd3na':
+   216→      return 'protein_mpnn';
+   217→    case 'protein_mpnn':
+   218→    case 'ligand_mpnn':
+   219→    case 'soluble_mpnn':
+   220→      return 'rf3';
+   221→    case 'rf3':
+   222→      return 'protein_mpnn';
+   223→    default:
+   224→      return 'rfd3';
+   225→  }
+   226→}
+   227→
+   228→function makeStage(modelType: ModelType, idx: number, status: StageStatus = 'configured'): PipelineStage {
+   229→  return {
+   230→    id: uid(),
+   231→    modelType,
+   232→    title: defaultTitle(modelType, idx),
+   233→    inputPayload: defaultPayload(modelType),
+   234→    cliArgs: defaultCliArgs(modelType),
+   235→    summary: defaultSummary(modelType),
+   236→    status,
+   237→  };
+   238→}
+   239→
+   240→function emptyPipeline(): PipelineSpec {
+   241→  const ts = nowIso();
+   242→  return {
+   243→    name: 'Untitled pipeline',
+   244→    stages: [],
+   245→    createdAt: ts,
+   246→    updatedAt: ts,
+   247→  };
+   248→}
+   249→
+   250→function freshPipeline(): PipelineSpec {
+   251→  const ts = nowIso();
+   252→  return {
+   253→    name: 'Untitled pipeline',
+   254→    stages: [makeStage('rfd3', 1)],
+   255→    createdAt: ts,
+   256→    updatedAt: ts,
+   257→  };
+   258→}
+   259→
+   260→// ---------------------------------------------------------------------------
+   261→// Templates
+   262→// ---------------------------------------------------------------------------
+   263→
+   264→interface Template {
+   265→  id: string;
+   266→  name: string;
+   267→  description: string;
+   268→  stages: ModelType[];
+   269→}
+   270→
+   271→const TEMPLATES: Template[] = [
+   272→  {
+   273→    id: 'tpl-binder',
+   274→    name: 'De novo binder design',
+   275→    description: 'Generate backbones with RFD3, design sequences with ProteinMPNN, then validate with RF3.',
+   276→    stages: ['rfd3', 'protein_mpnn', 'rf3'],
+   277→  },
+   278→  {
+   279→    id: 'tpl-validate',
+   280→    name: 'Sequence validation',
+   281→    description: 'Design sequences from an existing backbone with ProteinMPNN, then fold-check with RF3.',
+   282→    stages: ['protein_mpnn', 'rf3'],
+   283→  },
+   284→  {
+   285→    id: 'tpl-na',
+   286→    name: 'NA design',
+   287→    description: 'Design nucleic-acid-binding proteins with RFD3NA, then validate the complex with RF3.',
+   288→    stages: ['rfd3na', 'rf3'],
+   289→  },
+   290→];
+   291→
+   292→function templateToPipeline(tpl: Template): PipelineSpec {
+   293→  const ts = nowIso();
+   294→  return {
+   295→    name: tpl.name,
+   296→    stages: tpl.stages.map((mt, i) => makeStage(mt, i + 1)),
+   297→    createdAt: ts,
+   298→    updatedAt: ts,
+   299→  };
+   300→}
+   301→
+   302→// ---------------------------------------------------------------------------
+   303→// Persistence helpers
+   304→// ---------------------------------------------------------------------------
+   305→
+   306→function loadCurrent(): PipelineSpec | null {
+   307→  if (typeof window === 'undefined') return null;
+   308→  try {
+   309→    const raw = window.localStorage.getItem(CURRENT_KEY);
+   310→    if (!raw) return null;
+   311→    const parsed = JSON.parse(raw) as PipelineSpec;
+   312→    if (!parsed || !Array.isArray(parsed.stages)) return null;
+   313→    return parsed;
+   314→  } catch {
+   315→    return null;
+   316→  }
+   317→}
+   318→
+   319→function saveCurrent(spec: PipelineSpec): void {
+   320→  if (typeof window === 'undefined') return;
+   321→  try {
+   322→    window.localStorage.setItem(CURRENT_KEY, JSON.stringify(spec));
+   323→  } catch {
+   324→    // ignore quota errors
+   325→  }
+   326→}
+   327→
+   328→function listSaved(): string[] {
+   329→  if (typeof window === 'undefined') return [];
+   330→  try {
+   331→    const raw = window.localStorage.getItem(SAVED_INDEX_KEY);
+   332→    if (!raw) return [];
+   333→    const arr = JSON.parse(raw);
+   334→    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+   335→  } catch {
+   336→    return [];
+   337→  }
+   338→}
+   339→
+   340→function writeSavedIndex(names: string[]): void {
+   341→  if (typeof window === 'undefined') return;
+   342→  window.localStorage.setItem(SAVED_INDEX_KEY, JSON.stringify(names));
+   343→}
+   344→
+   345→function saveNamed(name: string, spec: PipelineSpec): void {
+   346→  if (typeof window === 'undefined') return;
+   347→  const key = SAVED_PREFIX + name;
+   348→  window.localStorage.setItem(key, JSON.stringify(spec));
+   349→  const names = listSaved();
+   350→  if (!names.includes(name)) {
+   351→    names.push(name);
+   352→    writeSavedIndex(names);
+   353→  }
+   354→}
+   355→
+   356→function loadNamed(name: string): PipelineSpec | null {
+   357→  if (typeof window === 'undefined') return null;
+   358→  try {
+   359→    const raw = window.localStorage.getItem(SAVED_PREFIX + name);
+   360→    if (!raw) return null;
+   361→    return JSON.parse(raw) as PipelineSpec;
+   362→  } catch {
+   363→    return null;
+   364→  }
+   365→}
+   366→
+   367→function deleteNamed(name: string): void {
+   368→  if (typeof window === 'undefined') return;
+   369→  window.localStorage.removeItem(SAVED_PREFIX + name);
+   370→  const names = listSaved().filter((n) => n !== name);
+   371→  writeSavedIndex(names);
+   372→}
+   373→
+   374→// ---------------------------------------------------------------------------
+   375→// SVG arrows
+   376→// ---------------------------------------------------------------------------
+   377→
+   378→function HorizontalArrow({ color = 'var(--primary)' }: { color?: string }) {
+   379→  return (
+   380→    <svg
+   381→      width="48"
+   382→      height="24"
+   383→      viewBox="0 0 48 24"
+   384→      fill="none"
+   385→      className="hidden shrink-0 lg:block"
+   386→      aria-hidden
+   387→    >
+   388→      <path
+   389→        d="M2 12 H 38"
+   390→        stroke={color}
+   391→        strokeWidth="2"
+   392→        strokeLinecap="round"
+   393→        className="animate-flow"
+   394→      />
+   395→      <path d="M36 6 L 44 12 L 36 18 Z" fill={color} />
+   396→    </svg>
+   397→  );
+   398→}
+   399→
+   400→function VerticalArrow({ color = 'var(--primary)' }: { color?: string }) {
+   401→  return (
+   402→    <svg
+   403→      width="24"
+   404→      height="32"
+   405→      viewBox="0 0 24 32"
+   406→      fill="none"
+   407→      className="mx-auto shrink-0 lg:hidden"
+   408→      aria-hidden
+   409→    >
+   410→      <path
+   411→        d="M12 2 V 22"
+   412→        stroke={color}
+   413→        strokeWidth="2"
+   414→        strokeLinecap="round"
+   415→        className="animate-flow"
+   416→      />
+   417→      <path d="M6 20 L 12 28 L 18 20 Z" fill={color} />
+   418→    </svg>
+   419→  );
+   420→}
+   421→
+   422→// ---------------------------------------------------------------------------
+   423→// Status indicator
+   424→// ---------------------------------------------------------------------------
+   425→
+   426→function StageStatusDot({ status }: { status: StageStatus }) {
+   427→  if (status === 'done') {
+   428→    return (
+   429→      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+   430→        <Check className="h-3.5 w-3.5" strokeWidth={3} />
+   431→      </span>
+   432→    );
+   433→  }
+   434→  if (status === 'running') {
+   435→    return (
+   436→      <span className="relative inline-flex h-5 w-5 items-center justify-center">
+   437→        <span className="absolute h-2.5 w-2.5 rounded-full bg-primary animate-glow-ring" />
+   438→        <Loader2 className="h-5 w-5 animate-spin text-primary" />
+   439→      </span>
+   440→    );
+   441→  }
+   442→  if (status === 'configured') {
+   443→    return <span className="inline-block h-2.5 w-2.5 rounded-full bg-primary" aria-label="Configured" />;
+   444→  }
+   445→  return <span className="inline-block h-2.5 w-2.5 rounded-full bg-muted-foreground/50" aria-label="Pending" />;
+   446→}
+   447→
+   448→const STATUS_LABEL: Record<StageStatus, string> = {
+   449→  pending: 'Pending',
+   450→  configured: 'Configured',
+   451→  running: 'Running',
+   452→  done: 'Done',
+   453→};
+   454→
+   455→// ---------------------------------------------------------------------------
+   456→// Stage card
+   457→// ---------------------------------------------------------------------------
+   458→
+   459→interface StageCardProps {
+   460→  stage: PipelineStage;
+   461→  index: number;
+   462→  disabled: boolean;
+   463→  onModelChange: (id: string, model: ModelType) => void;
+   464→  onTitleChange: (id: string, title: string) => void;
+   465→  onEdit: (id: string) => void;
+   466→  onRemove: (id: string) => void;
+   467→}
+   468→
+   469→function StageCard({
+   470→  stage,
+   471→  index,
+   472→  disabled,
+   473→  onModelChange,
+   474→  onTitleChange,
+   475→  onEdit,
+   476→  onRemove,
+   477→}: StageCardProps) {
+   478→  const color = chartColorForIndex(index);
+   479→  const stripe = STRIPE_CLASSES[color];
+   480→  const dot = STAGE_DOT_CLASSES[color];
+   481→
+   482→  return (
+   483→    <article
+   484→      className={cn(
+   485→        'relative flex w-[260px] flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow',
+   486→        stage.status === 'running' && 'shadow-md ring-2 ring-primary/40',
+   487→        stage.status === 'done' && 'border-emerald-500/40',
+   488→      )}
+   489→    >
+   490→      {/* Left edge gradient stripe */}
+   491→      <div
+   492→        aria-hidden
+   493→        className={cn('absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b', stripe)}
+   494→      />
+   495→
+   496→      <div className="flex flex-col gap-3 pl-4 pr-4 pt-3">
+   497→        {/* Header row: stage number + status */}
+   498→        <div className="flex items-center justify-between">
+   499→          <div className="flex items-center gap-2">
+   500→            <span
+   501→              className={cn(
+   502→                'flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold text-white shadow-sm',
+   503→                dot,
+   504→              )}
+   505→            >
+   506→              {index + 1}
+   507→            </span>
+   508→            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   509→              Stage {index + 1}
+   510→            </span>
+   511→          </div>
+   512→          <div className="flex items-center gap-2">
+   513→            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
+   514→              <StageStatusDot status={stage.status} />
+   515→              {STATUS_LABEL[stage.status]}
+   516→            </span>
+   517→          </div>
+   518→        </div>
+   519→
+   520→        {/* Model selector */}
+   521→        <div className="space-y-1">
+   522→          <Label htmlFor={`stage-model-${stage.id}`} className="text-[10px] uppercase tracking-wider text-muted-foreground">
+   523→            Model
+   524→          </Label>
+   525→          <Select
+   526→            value={stage.modelType}
+   527→            onValueChange={(v) => onModelChange(stage.id, v as ModelType)}
+   528→            disabled={disabled}
+   529→          >
+   530→            <SelectTrigger id={`stage-model-${stage.id}`} className="h-8 w-full text-xs">
+   531→              <SelectValue />
+   532→            </SelectTrigger>
+   533→            <SelectContent>
+   534→              {MODELS.map((m) => (
+   535→                <SelectItem key={m.type} value={m.type} className="text-xs">
+   536→                  {m.shortName}
+   537→                </SelectItem>
+   538→              ))}
+   539→            </SelectContent>
+   540→          </Select>
+   541→        </div>
+   542→
+   543→        {/* Title input */}
+   544→        <div className="space-y-1">
+   545→          <Label htmlFor={`stage-title-${stage.id}`} className="text-[10px] uppercase tracking-wider text-muted-foreground">
+   546→            Title
+   547→          </Label>
+   548→          <Input
+   549→            id={`stage-title-${stage.id}`}
+   550→            value={stage.title}
+   551→            onChange={(e) => onTitleChange(stage.id, e.target.value)}
+   552→            disabled={disabled}
+   553→            className="h-8 text-xs"
+   554→            placeholder="Stage title"
+   555→          />
+   556→        </div>
+   557→
+   558→        {/* Config summary */}
+   559→        <div className="rounded-md border bg-muted/40 px-2.5 py-1.5">
+   560→          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   561→            <Settings2 className="h-3 w-3" />
+   562→            Config
+   563→          </div>
+   564→          <div className="mt-0.5 truncate font-mono text-[11px] text-foreground/80" title={stage.summary}>
+   565→            {stage.summary || '—'}
+   566→          </div>
+   567→        </div>
+   568→
+   569→        {/* Model type badge */}
+   570→        <div className="flex items-center justify-between">
+   571→          <ModelTypeBadge modelType={stage.modelType} />
+   572→          <span className="font-mono text-[10px] text-muted-foreground">
+   573→            {stage.inputPayload.split('\n').length}L JSON
+   574→          </span>
+   575→        </div>
+   576→      </div>
+   577→
+   578→      {/* Footer actions */}
+   579→      <div className="mt-2 flex items-center gap-1 border-t bg-muted/20 px-3 py-2">
+   580→        <Button
+   581→          variant="ghost"
+   582→          size="sm"
+   583→          className="h-7 flex-1 text-[11px]"
+   584→          onClick={() => onEdit(stage.id)}
+   585→          disabled={disabled}
+   586→        >
+   587→          <Edit3 className="h-3 w-3" />
+   588→          Edit
+   589→        </Button>
+   590→        <Button
+   591→          variant="ghost"
+   592→          size="sm"
+   593→          className="h-7 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+   594→          onClick={() => onRemove(stage.id)}
+   595→          disabled={disabled}
+   596→          aria-label="Remove stage"
+   597→        >
+   598→          <Trash2 className="h-3 w-3" />
+   599→        </Button>
+   600→      </div>
+   601→    </article>
+   602→  );
+   603→}
+   604→
+   605→// ---------------------------------------------------------------------------
+   606→// Template mini-diagram
+   607→// ---------------------------------------------------------------------------
+   608→
+   609→function TemplateMiniDiagram({ stages }: { stages: ModelType[] }) {
+   610→  return (
+   611→    <div className="flex items-center gap-1">
+   612→      {stages.map((mt, i) => (
+   613→        <React.Fragment key={`${mt}-${i}`}>
+   614→          <span
+   615→            className={cn(
+   616→              'flex h-6 items-center gap-1 rounded-md border bg-card px-1.5 text-[10px] font-semibold',
+   617→            )}
+   618→          >
+   619→            <span className={cn('h-1.5 w-1.5 rounded-full', STAGE_DOT_CLASSES[chartColorForIndex(i)])} />
+   620→            {getModel(mt)?.shortName ?? mt}
+   621→          </span>
+   622→          {i < stages.length - 1 && (
+   623→            <svg width="14" height="8" viewBox="0 0 14 8" fill="none" aria-hidden>
+   624→              <path
+   625→                d="M1 4 H 10"
+   626→                stroke="var(--muted-foreground)"
+   627→                strokeWidth="1.5"
+   628→                strokeLinecap="round"
+   629→                className="animate-flow"
+   630→              />
+   631→              <path d="M9 1 L 12 4 L 9 7 Z" fill="var(--muted-foreground)" />
+   632→            </svg>
+   633→          )}
+   634→        </React.Fragment>
+   635→      ))}
+   636→    </div>
+   637→  );
+   638→}
+   639→
+   640→// ---------------------------------------------------------------------------
+   641→// Stage edit dialog
+   642→// ---------------------------------------------------------------------------
+   643→
+   644→interface StageEditDialogProps {
+   645→  stage: PipelineStage | null;
+   646→  onClose: () => void;
+   647→  onSave: (stage: PipelineStage) => void;
+   648→}
+   649→
+   650→function StageEditDialog({ stage, onClose, onSave }: StageEditDialogProps) {
+   651→  const [payload, setPayload] = React.useState('');
+   652→  const [cliArgs, setCliArgs] = React.useState('');
+   653→  const [summary, setSummary] = React.useState('');
+   654→  const [title, setTitle] = React.useState('');
+   655→
+   656→  React.useEffect(() => {
+   657→    if (stage) {
+   658→      setPayload(stage.inputPayload);
+   659→      setCliArgs(stage.cliArgs);
+   660→      setSummary(stage.summary);
+   661→      setTitle(stage.title);
+   662→    }
+   663→  }, [stage]);
+   664→
+   665→  if (!stage) return null;
+   666→
+   667→  return (
+   668→    <Dialog open={!!stage} onOpenChange={(o) => !o && onClose()}>
+   669→      <DialogContent className="max-w-3xl">
+   670→        <DialogHeader>
+   671→          <DialogTitle className="flex items-center gap-2">
+   672→            <Settings2 className="h-4 w-4 text-primary" />
+   673→            Edit stage · <ModelTypeBadge modelType={stage.modelType} />
+   674→          </DialogTitle>
+   675→          <DialogDescription>
+   676→            Configure the JSON input payload and CLI arguments for this stage. These are saved into the
+   677→            pipeline spec and used when the pipeline is run (or exported).
+   678→          </DialogDescription>
+   679→        </DialogHeader>
+   680→
+   681→        <div className="space-y-4">
+   682→          <div className="space-y-1.5">
+   683→            <Label htmlFor="stage-edit-title" className="text-xs">Stage title</Label>
+   684→            <Input
+   685→              id="stage-edit-title"
+   686→              value={title}
+   687→              onChange={(e) => setTitle(e.target.value)}
+   688→              className="text-sm"
+   689→            />
+   690→          </div>
+   691→
+   692→          <div className="space-y-1.5">
+   693→            <Label htmlFor="stage-edit-summary" className="text-xs">
+   694→              Config summary (shown on the stage card)
+   695→            </Label>
+   696→            <Input
+   697→              id="stage-edit-summary"
+   698→              value={summary}
+   699→              onChange={(e) => setSummary(e.target.value)}
+   700→              placeholder="e.g., 8 designs · T=200"
+   701→              className="text-sm"
+   702→            />
+   703→          </div>
+   704→
+   705→          <div className="grid gap-4 md:grid-cols-2">
+   706→            <div className="space-y-1.5">
+   707→              <Label className="text-xs">Input payload (JSON)</Label>
+   708→              <JsonEditor
+   709→                value={payload}
+   710→                onChange={setPayload}
+   711→                language="json"
+   712→                minHeight={240}
+   713→                ariaLabel="Stage input payload JSON editor"
+   714→              />
+   715→            </div>
+   716→            <div className="space-y-1.5">
+   717→              <Label className="text-xs">CLI args (key=value, one per line)</Label>
+   718→              <JsonEditor
+   719→                value={cliArgs}
+   720→                onChange={setCliArgs}
+   721→                language="bash"
+   722→                minHeight={240}
+   723→                ariaLabel="Stage CLI args editor"
+   724→              />
+   725→            </div>
+   726→          </div>
+   727→        </div>
+   728→
+   729→        <DialogFooter>
+   730→          <Button variant="outline" onClick={onClose}>
+   731→            Cancel
+   732→          </Button>
+   733→          <Button
+   734→            onClick={() => {
+   735→              onSave({
+   736→                ...stage,
+   737→                title,
+   738→                inputPayload: payload,
+   739→                cliArgs,
+   740→                summary,
+   741→              });
+   742→              onClose();
+   743→            }}
+   744→          >
+   745→            <Save className="h-4 w-4" />
+   746→            Save stage
+   747→          </Button>
+   748→        </DialogFooter>
+   749→      </DialogContent>
+   750→    </Dialog>
+   751→  );
+   752→}
+   753→
+   754→// ---------------------------------------------------------------------------
+   755→// Import dialog
+   756→// ---------------------------------------------------------------------------
+   757→
+   758→interface ImportDialogProps {
+   759→  open: boolean;
+   760→  onClose: () => void;
+   761→  onImport: (spec: PipelineSpec) => void;
+   762→}
+   763→
+   764→function ImportDialog({ open, onClose, onImport }: ImportDialogProps) {
+   765→  const [text, setText] = React.useState('');
+   766→
+   767→  React.useEffect(() => {
+   768→    if (open) setText('');
+   769→  }, [open]);
+   770→
+   771→  return (
+   772→    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+   773→      <DialogContent className="max-w-2xl">
+   774→        <DialogHeader>
+   775→          <DialogTitle className="flex items-center gap-2">
+   776→            <Upload className="h-4 w-4 text-primary" />
+   777→            Import pipeline JSON
+   778→          </DialogTitle>
+   779→          <DialogDescription>
+   780→            Paste a previously exported pipeline spec. The JSON must include a <code>stages</code> array.
+   781→          </DialogDescription>
+   782→        </DialogHeader>
+   783→
+   784→        <JsonEditor
+   785→          value={text}
+   786→          onChange={setText}
+   787→          language="json"
+   788→          minHeight={260}
+   789→          placeholder='{\n  "name": "...",\n  "stages": [...]\n}'
+   790→          ariaLabel="Pipeline JSON import editor"
+   791→        />
+   792→
+   793→        <DialogFooter>
+   794→          <Button variant="outline" onClick={onClose}>
+   795→            Cancel
+   796→          </Button>
+   797→          <Button
+   798→            onClick={() => {
+   799→              try {
+   800→                const parsed = JSON.parse(text) as PipelineSpec;
+   801→                if (!parsed || !Array.isArray(parsed.stages)) {
+   802→                  throw new Error('Missing "stages" array.');
+   803→                }
+   804→                const normalized: PipelineSpec = {
+   805→                  name: typeof parsed.name === 'string' ? parsed.name : 'Imported pipeline',
+   806→                  stages: parsed.stages.map((s, i) => ({
+   807→                    id: s.id ?? uid(),
+   808→                    modelType: s.modelType ?? 'rfd3',
+   809→                    title: s.title ?? defaultTitle(s.modelType ?? 'rfd3', i + 1),
+   810→                    inputPayload: s.inputPayload ?? defaultPayload(s.modelType ?? 'rfd3'),
+   811→                    cliArgs: s.cliArgs ?? defaultCliArgs(s.modelType ?? 'rfd3'),
+   812→                    summary: s.summary ?? defaultSummary(s.modelType ?? 'rfd3'),
+   813→                    status: 'configured',
+   814→                  })),
+   815→                  createdAt: parsed.createdAt ?? nowIso(),
+   816→                  updatedAt: nowIso(),
+   817→                };
+   818→                onImport(normalized);
+   819→                onClose();
+   820→              } catch (err) {
+   821→                toast.error('Invalid pipeline JSON', {
+   822→                  description: err instanceof Error ? err.message : 'Parse error',
+   823→                });
+   824→              }
+   825→            }}
+   826→          >
+   827→            <Upload className="h-4 w-4" />
+   828→            Import
+   829→          </Button>
+   830→        </DialogFooter>
+   831→      </DialogContent>
+   832→    </Dialog>
+   833→  );
+   834→}
+   835→
+   836→// ---------------------------------------------------------------------------
+   837→// Main view
+   838→// ---------------------------------------------------------------------------
+   839→
+   840→export function PipelineBuilderView() {
+   841→  const [pipeline, setPipeline] = React.useState<PipelineSpec>(() => emptyPipeline());
+   842→  const [hydrated, setHydrated] = React.useState(false);
+   843→  const [editStageId, setEditStageId] = React.useState<string | null>(null);
+   844→  const [importOpen, setImportOpen] = React.useState(false);
+   845→  const [running, setRunning] = React.useState(false);
+   846→  const [currentRunStage, setCurrentRunStage] = React.useState<number>(-1);
+   847→  const timersRef = React.useRef<ReturnType<typeof setTimeout>[]>([]);
+   848→
+   849→  // Hydrate from localStorage
+   850→  React.useEffect(() => {
+   851→    const cur = loadCurrent();
+   852→    setPipeline(cur ?? freshPipeline());
+   853→    setHydrated(true);
+   854→  }, []);
+   855→
+   856→  // Persist on change (after hydration)
+   857→  React.useEffect(() => {
+   858→    if (!hydrated) return;
+   859→    saveCurrent(pipeline);
+   860→  }, [pipeline, hydrated]);
+   861→
+   862→  // Cleanup timers on unmount
+   863→  React.useEffect(() => {
+   864→    return () => {
+   865→      timersRef.current.forEach((t) => clearTimeout(t));
+   866→      timersRef.current = [];
+   867→    };
+   868→  }, []);
+   869→
+   870→  // --- Mutations ---
+   871→  const updateStage = React.useCallback((id: string, patch: Partial<PipelineStage>) => {
+   872→    setPipeline((p) => ({
+   873→      ...p,
+   874→      updatedAt: nowIso(),
+   875→      stages: p.stages.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+   876→    }));
+   877→  }, []);
+   878→
+   879→  const handleModelChange = React.useCallback(
+   880→    (id: string, modelType: ModelType) => {
+   881→      setPipeline((p) => ({
+   882→        ...p,
+   883→        updatedAt: nowIso(),
+   884→        stages: p.stages.map((s) =>
+   885→          s.id === id
+   886→            ? {
+   887→                ...s,
+   888→                modelType,
+   889→                inputPayload: defaultPayload(modelType),
+   890→                cliArgs: defaultCliArgs(modelType),
+   891→                summary: defaultSummary(modelType),
+   892→                status: 'configured',
+   893→              }
+   894→            : s,
+   895→        ),
+   896→      }));
+   897→    },
+   898→    [],
+   899→  );
+   900→
+   901→  const handleTitleChange = React.useCallback(
+   902→    (id: string, title: string) => {
+   903→      updateStage(id, { title });
+   904→    },
+   905→    [updateStage],
+   906→  );
+   907→
+   908→  const handleRemove = React.useCallback((id: string) => {
+   909→    setPipeline((p) => ({
+   910→      ...p,
+   911→      updatedAt: nowIso(),
+   912→      stages: p.stages.filter((s) => s.id !== id),
+   913→    }));
+   914→  }, []);
+   915→
+   916→  const handleAddStage = React.useCallback(() => {
+   917→    setPipeline((p) => {
+   918→      const last = p.stages[p.stages.length - 1];
+   919→      const mt = nextStageSuggestion(last?.modelType);
+   920→      const next = makeStage(mt, p.stages.length + 1);
+   921→      return {
+   922→        ...p,
+   923→        updatedAt: nowIso(),
+   924→        stages: [...p.stages, next],
+   925→      };
+   926→    });
+   927→  }, []);
+   928→
+   929→  const handleEditSave = React.useCallback(
+   930→    (stage: PipelineStage) => {
+   931→      updateStage(stage.id, {
+   932→        title: stage.title,
+   933→        inputPayload: stage.inputPayload,
+   934→        cliArgs: stage.cliArgs,
+   935→        summary: stage.summary,
+   936→      });
+   937→      toast.success(`Stage updated: ${stage.title}`);
+   938→    },
+   939→    [updateStage],
+   940→  );
+   941→
+   942→  const handleApplyTemplate = React.useCallback((tpl: Template) => {
+   943→    setPipeline(templateToPipeline(tpl));
+   944→    toast.success(`Template loaded: ${tpl.name}`, {
+   945→      description: `${tpl.stages.length} stages added to the canvas.`,
+   946→    });
+   947→  }, []);
+   948→
+   949→  const handleNameChange = React.useCallback((name: string) => {
+   950→    setPipeline((p) => ({ ...p, name, updatedAt: nowIso() }));
+   951→  }, []);
+   952→
+   953→  const handleClearAll = React.useCallback(() => {
+   954→    setPipeline(emptyPipeline());
+   955→    setCurrentRunStage(-1);
+   956→    setRunning(false);
+   957→    timersRef.current.forEach((t) => clearTimeout(t));
+   958→    timersRef.current = [];
+   959→    toast.success('Pipeline cleared');
+   960→  }, []);
+   961→
+   962→  const handleSave = React.useCallback(() => {
+   963→    const name = pipeline.name.trim() || 'Untitled pipeline';
+   964→    saveNamed(name, { ...pipeline, name });
+   965→    toast.success(`Pipeline saved`, {
+   966→      description: `Stored locally as "${name}".`,
+   967→    });
+   968→  }, [pipeline]);
+   969→
+   970→  const handleLoad = React.useCallback((name: string) => {
+   971→    const spec = loadNamed(name);
+   972→    if (!spec) {
+   973→      toast.error(`Could not load "${name}"`);
+   974→      return;
+   975→    }
+   976→    // Reset statuses on load
+   977→    setPipeline({
+   978→      ...spec,
+   979→      stages: spec.stages.map((s) => ({ ...s, status: 'configured' })),
+   980→      updatedAt: nowIso(),
+   981→    });
+   982→    setCurrentRunStage(-1);
+   983→    setRunning(false);
+   984→    toast.success(`Loaded "${name}"`);
+   985→  }, []);
+   986→
+   987→  const handleDeleteSaved = React.useCallback((name: string) => {
+   988→    deleteNamed(name);
+   989→    toast.success(`Deleted saved pipeline "${name}"`);
+   990→  }, []);
+   991→
+   992→  const handleExport = React.useCallback(async () => {
+   993→    const spec: PipelineSpec = {
+   994→      ...pipeline,
+   995→      stages: pipeline.stages.map((s) => ({ ...s, status: 'configured' as StageStatus })),
+   996→      updatedAt: nowIso(),
+   997→    };
+   998→    const text = JSON.stringify(spec, null, 2);
+   999→    try {
+  1000→      await navigator.clipboard.writeText(text);
+  1001→      toast.success('Pipeline copied to clipboard', {
+  1002→        description: `${spec.stages.length} stages · ${text.length} chars`,
+  1003→      });
+  1004→    } catch {
+  1005→      // Fallback: open dialog with text
+  1006→      setImportOpen(false);
+  1007→      toast.error('Clipboard not available — try Import dialog instead.');
+  1008→    }
+  1009→  }, [pipeline]);
+  1010→
+  1011→  const handleImport = React.useCallback((spec: PipelineSpec) => {
+  1012→    setPipeline(spec);
+  1013→    setCurrentRunStage(-1);
+  1014→    setRunning(false);
+  1015→    toast.success(`Imported "${spec.name}"`, {
+  1016→      description: `${spec.stages.length} stages loaded.`,
+  1017→    });
+  1018→  }, []);
+  1019→
+  1020→  // --- Simulated run ---
+  1021→  const handleRun = React.useCallback(() => {
+  1022→    if (pipeline.stages.length === 0) {
+  1023→      toast.error('Add at least one stage before running.');
+  1024→      return;
+  1025→    }
+  1026→    if (running) return;
+  1027→
+  1028→    // Reset all stages to 'configured' then run sequentially.
+  1029→    setRunning(true);
+  1030→    setCurrentRunStage(0);
+  1031→
+  1032→    setPipeline((p) => ({
+  1033→      ...p,
+  1034→      stages: p.stages.map((s) => ({ ...s, status: 'configured' as StageStatus })),
+  1035→    }));
+  1036→
+  1037→    const stages = pipeline.stages;
+  1038→    const stepDelay = 2000;
+  1039→
+  1040→    stages.forEach((_, i) => {
+  1041→      // Mark stage i as running
+  1042→      const tStart = setTimeout(() => {
+  1043→        setPipeline((p) => ({
+  1044→          ...p,
+  1045→          stages: p.stages.map((s, idx) =>
+  1046→            idx === i ? { ...s, status: 'running' as StageStatus } : s,
+  1047→          ),
+  1048→        }));
+  1049→        setCurrentRunStage(i);
+  1050→      }, i * stepDelay);
+  1051→      timersRef.current.push(tStart);
+  1052→
+  1053→      // Mark stage i as done after stepDelay
+  1054→      const tEnd = setTimeout(() => {
+  1055→        setPipeline((p) => ({
+  1056→          ...p,
+  1057→          stages: p.stages.map((s, idx) =>
+  1058→            idx === i ? { ...s, status: 'done' as StageStatus } : s,
+  1059→          ),
+  1060→        }));
+  1061→        if (i === stages.length - 1) {
+  1062→          setCurrentRunStage(-1);
+  1063→          setRunning(false);
+  1064→          toast.success('Pipeline run complete (simulated)', {
+  1065→            description: `${stages.length} stage${stages.length > 1 ? 's' : ''} finished successfully.`,
+  1066→          });
+  1067→        }
+  1068→      }, (i + 1) * stepDelay);
+  1069→      timersRef.current.push(tEnd);
+  1070→    });
+  1071→  }, [pipeline, running]);
+  1072→
+  1073→  const handleResetRun = React.useCallback(() => {
+  1074→    timersRef.current.forEach((t) => clearTimeout(t));
+  1075→    timersRef.current = [];
+  1076→    setRunning(false);
+  1077→    setCurrentRunStage(-1);
+  1078→    setPipeline((p) => ({
+  1079→      ...p,
+  1080→      stages: p.stages.map((s) => ({ ...s, status: 'configured' as StageStatus })),
+  1081→    }));
+  1082→    toast.success('Run reset');
+  1083→  }, []);
+  1084→
+  1085→  // --- Derived state ---
+  1086→  const savedNames = hydrated ? listSaved() : [];
+  1087→  const editStage = pipeline.stages.find((s) => s.id === editStageId) ?? null;
+  1088→  const overallProgress =
+  1089→    running && currentRunStage >= 0
+  1090→      ? Math.round(((currentRunStage + 0.5) / Math.max(pipeline.stages.length, 1)) * 100)
+  1091→      : 0;
+  1092→  const currentStageName =
+  1093→    currentRunStage >= 0 ? pipeline.stages[currentRunStage]?.title ?? '' : '';
+  1094→  const allDone =
+  1095→    pipeline.stages.length > 0 && pipeline.stages.every((s) => s.status === 'done');
+  1096→
+  1097→  return (
+  1098→    <div className="animate-fade-in-up space-y-6">
+  1099→      {/* Header */}
+  1100→      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+  1101→        <div>
+  1102→          <div className="flex items-center gap-2">
+  1103→            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+  1104→              <Workflow className="h-5 w-5" />
+  1105→            </span>
+  1106→            <div>
+  1107→              <h1 className="text-xl font-semibold tracking-tight">Pipeline Builder</h1>
+  1108→              <p className="text-xs text-muted-foreground">
+  1109→                Chain multiple protein-design jobs into a multi-stage pipeline. Export the spec as JSON
+  1110→                and save it for later.
+  1111→              </p>
+  1112→            </div>
+  1113→          </div>
+  1114→        </div>
+  1115→        <div className="flex items-center gap-1.5">
+  1116→          <Badge variant="outline" className="gap-1">
+  1117→            <Sparkles className="h-3 w-3 text-primary" />
+  1118→            {pipeline.stages.length} stage{pipeline.stages.length === 1 ? '' : 's'}
+  1119→          </Badge>
+  1120→          {allDone && (
+  1121→            <Badge variant="outline" className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+  1122→              <Check className="h-3 w-3" />
+  1123→              Run complete
+  1124→            </Badge>
+  1125→          )}
+  1126→        </div>
+  1127→      </header>
+  1128→
+  1129→      {/* Templates */}
+  1130→      <section>
+  1131→        <SectionTitle
+  1132→          title="Templates"
+  1133→          subtitle="Start from a pre-built pipeline. Click a card to populate the canvas."
+  1134→        />
+  1135→        <div className="grid gap-3 stagger-children sm:grid-cols-2 lg:grid-cols-3">
+  1136→          {TEMPLATES.map((tpl) => (
+  1137→            <article
+  1138→              key={tpl.id}
+  1139→              className="card-hover-lift group flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm"
+  1140→              onClick={() => handleApplyTemplate(tpl)}
+  1141→              role="button"
+  1142→              tabIndex={0}
+  1143→              onKeyDown={(e) => {
+  1144→                if (e.key === 'Enter' || e.key === ' ') {
+  1145→                  e.preventDefault();
+  1146→                  handleApplyTemplate(tpl);
+  1147→                }
+  1148→              }}
+  1149→            >
+  1150→              <div className="flex items-start justify-between gap-2">
+  1151→                <div>
+  1152→                  <div className="text-sm font-semibold">{tpl.name}</div>
+  1153→                  <div className="mt-0.5 text-[11px] text-muted-foreground">{tpl.description}</div>
+  1154→                </div>
+  1155→                <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+  1156→                  {tpl.stages.length} stages
+  1157→                </span>
+  1158→              </div>
+  1159→              <div className="mt-1">
+  1160→                <TemplateMiniDiagram stages={tpl.stages} />
+  1161→              </div>
+  1162→            </article>
+  1163→          ))}
+  1164→        </div>
+  1165→      </section>
+  1166→
+  1167→      {/* Toolbar */}
+  1168→      <section className="rounded-xl border bg-card p-4 shadow-sm">
+  1169→        <SectionTitle
+  1170→          title="Pipeline"
+  1171→          subtitle="Name, save, load, export, or import the pipeline spec."
+  1172→        />
+  1173→        <nav className="flex flex-wrap items-end gap-2">
+  1174→          <div className="min-w-[200px] flex-1 space-y-1">
+  1175→            <Label htmlFor="pipeline-name" className="text-[10px] uppercase tracking-wider text-muted-foreground">
+  1176→              Pipeline name
+  1177→            </Label>
+  1178→            <Input
+  1179→              id="pipeline-name"
+  1180→              value={pipeline.name}
+  1181→              onChange={(e) => handleNameChange(e.target.value)}
+  1182→              disabled={running}
+  1183→              placeholder="Untitled pipeline"
+  1184→              className="text-sm"
+  1185→            />
+  1186→          </div>
+  1187→
+  1188→          <Button variant="outline" size="sm" onClick={handleSave} disabled={running}>
+  1189→            <Save className="h-3.5 w-3.5" />
+  1190→            Save
+  1191→          </Button>
+  1192→
+  1193→          <DropdownMenu>
+  1194→            <DropdownMenuTrigger asChild>
+  1195→              <Button variant="outline" size="sm" disabled={running}>
+  1196→                <FileJson className="h-3.5 w-3.5" />
+  1197→                Load
+  1198→              </Button>
+  1199→            </DropdownMenuTrigger>
+  1200→            <DropdownMenuContent align="end" className="w-56">
+  1201→              <DropdownMenuLabel>Saved pipelines</DropdownMenuLabel>
+  1202→              <DropdownMenuSeparator />
+  1203→              {savedNames.length === 0 ? (
+  1204→                <div className="px-2 py-1.5 text-xs text-muted-foreground">No saved pipelines.</div>
+  1205→              ) : (
+  1206→                savedNames.map((n) => (
+  1207→                  <DropdownMenuItem
+  1208→                    key={n}
+  1209→                    className="flex items-center justify-between gap-2"
+  1210→                    onSelect={() => handleLoad(n)}
+  1211→                  >
+  1212→                    <span className="truncate text-xs">{n}</span>
+  1213→                    <button
+  1214→                      className="rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+  1215→                      onClick={(e) => {
+  1216→                        e.stopPropagation();
+  1217→                        handleDeleteSaved(n);
+  1218→                      }}
+  1219→                      aria-label={`Delete ${n}`}
+  1220→                    >
+  1221→                      <X className="h-3 w-3" />
+  1222→                    </button>
+  1223→                  </DropdownMenuItem>
+  1224→                ))
+  1225→              )}
+  1226→            </DropdownMenuContent>
+  1227→          </DropdownMenu>
+  1228→
+  1229→          <Button variant="outline" size="sm" onClick={handleExport} disabled={running}>
+  1230→            <ClipboardCopy className="h-3.5 w-3.5" />
+  1231→            Export
+  1232→          </Button>
+  1233→
+  1234→          <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} disabled={running}>
+  1235→            <Upload className="h-3.5 w-3.5" />
+  1236→            Import
+  1237→          </Button>
+  1238→
+  1239→          <Button
+  1240→            variant="outline"
+  1241→            size="sm"
+  1242→            onClick={handleClearAll}
+  1243→            disabled={running}
+  1244→            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+  1245→          >
+  1246→            <Trash2 className="h-3.5 w-3.5" />
+  1247→            Clear
+  1248→          </Button>
+  1249→        </nav>
+  1250→      </section>
+  1251→
+  1252→      {/* Run progress bar */}
+  1253→      {running && (
+  1254→        <section
+  1255→          className="rounded-xl border border-primary/30 bg-primary/5 p-4 shadow-sm"
+  1256→          aria-live="polite"
+  1257→        >
+  1258→          <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+  1259→            <div className="flex items-center gap-2">
+  1260→              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+  1261→              <span className="font-medium">
+  1262→                Stage {currentRunStage + 1} of {pipeline.stages.length}
+  1263→              </span>
+  1264→              <span className="text-muted-foreground">·</span>
+  1265→              <span className="text-muted-foreground">{currentStageName}</span>
+  1266→            </div>
+  1267→            <span className="font-mono text-[11px] text-muted-foreground">{overallProgress}%</span>
+  1268→          </div>
+  1269→          <Progress value={overallProgress} className="h-2" />
+  1270→        </section>
+  1271→      )}
+  1272→
+  1273→      {/* Canvas */}
+  1274→      <section className="rounded-xl border bg-card/60 p-4 shadow-sm sm:p-6">
+  1275→        <SectionTitle
+  1276→          title="Canvas"
+  1277→          subtitle="Add stages, configure each, then run the simulated pipeline."
+  1278→          right={
+  1279→            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+  1280→              Drag horizontally on desktop
+  1281→            </span>
+  1282→          }
+  1283→        />
+  1284→
+  1285→        {pipeline.stages.length === 0 ? (
+  1286→          <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
+  1287→            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+  1288→              <Workflow className="h-6 w-6" />
+  1289→            </div>
+  1290→            <div>
+  1291→              <div className="text-sm font-medium">No stages yet</div>
+  1292→              <div className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+  1293→                Add a stage below or apply a template above to get started.
+  1294→              </div>
+  1295→            </div>
+  1296→            <Button size="sm" onClick={handleAddStage}>
+  1297→              <Plus className="h-4 w-4" />
+  1298→              Add first stage
+  1299→            </Button>
+  1300→          </div>
+  1301→        ) : (
+  1302→          <div className="overflow-x-auto pb-2">
+  1303→            {/* Horizontal layout on lg+, vertical on mobile */}
+  1304→            <div className="flex flex-col items-stretch gap-2 lg:flex-row lg:items-start lg:gap-0">
+  1305→              {pipeline.stages.map((stage, i) => (
+  1306→                <React.Fragment key={stage.id}>
+  1307→                  <StageCard
+  1308→                    stage={stage}
+  1309→                    index={i}
+  1310→                    disabled={running}
+  1311→                    onModelChange={handleModelChange}
+  1312→                    onTitleChange={handleTitleChange}
+  1313→                    onEdit={(id) => setEditStageId(id)}
+  1314→                    onRemove={handleRemove}
+  1315→                  />
+  1316→                  {i < pipeline.stages.length - 1 && (
+  1317→                    <div className="flex items-center justify-center py-1 lg:px-1 lg:py-0">
+  1318→                      <HorizontalArrow />
+  1319→                      <VerticalArrow />
+  1320→                    </div>
+  1321→                  )}
+  1322→                </React.Fragment>
+  1323→              ))}
+  1324→
+  1325→              {/* Add stage button */}
+  1326→              <div className="flex items-center justify-center py-2 lg:py-0 lg:pl-1">
+  1327→                <Button
+  1328→                  variant="outline"
+  1329→                  size="sm"
+  1330→                  onClick={handleAddStage}
+  1331→                  disabled={running}
+  1332→                  className="h-[260px] w-[120px] flex-col gap-2 border-dashed text-muted-foreground hover:border-primary hover:text-primary lg:w-[60px]"
+  1333→                  aria-label="Add a new stage"
+  1334→                >
+  1335→                  <Plus className="h-5 w-5" />
+  1336→                  <span className="text-[10px] lg:hidden">Add stage</span>
+  1337→                </Button>
+  1338→              </div>
+  1339→            </div>
+  1340→          </div>
+  1341→        )}
+  1342→
+  1343→        {pipeline.stages.length > 0 && (
+  1344→          <div className="mt-4 flex items-center justify-end">
+  1345→            <Button size="sm" variant="ghost" onClick={handleAddStage} disabled={running}>
+  1346→              <Plus className="h-4 w-4" />
+  1347→              Add stage
+  1348→            </Button>
+  1349→          </div>
+  1350→        )}
+  1351→      </section>
+  1352→
+  1353→      {/* Execution panel */}
+  1354→      <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+  1355→        <SectionTitle
+  1356→          title="Execution"
+  1357→          subtitle="Simulate running the pipeline end-to-end. No real models are invoked."
+  1358→        />
+  1359→        <div className="flex flex-wrap items-center gap-2">
+  1360→          <Button
+  1361→            onClick={handleRun}
+  1362→            disabled={running || pipeline.stages.length === 0}
+  1363→            className="btn-halo"
+  1364→            size="lg"
+  1365→          >
+  1366→            <Play className="h-4 w-4" />
+  1367→            {running ? 'Running…' : 'Run pipeline (simulated)'}
+  1368→          </Button>
+  1369→          <Button
+  1370→            variant="outline"
+  1371→            onClick={handleResetRun}
+  1372→            disabled={pipeline.stages.length === 0}
+  1373→          >
+  1374→            <RotateCcw className="h-4 w-4" />
+  1375→            Reset run
+  1376→          </Button>
+  1377→          <span className="text-[11px] text-muted-foreground">
+  1378→            Each stage takes ~2s · {pipeline.stages.length * 2}s total
+  1379→          </span>
+  1380→        </div>
+  1381→
+  1382→        {/* Stage status summary */}
+  1383→        {pipeline.stages.length > 0 && (
+  1384→          <div className="mt-4 flex flex-wrap items-center gap-2">
+  1385→            {pipeline.stages.map((s, i) => (
+  1386→              <div
+  1387→                key={s.id}
+  1388→                className="flex items-center gap-2 rounded-md border bg-muted/30 px-2.5 py-1.5"
+  1389→              >
+  1390→                <StageStatusDot status={s.status} />
+  1391→                <div className="flex flex-col">
+  1392→                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+  1393→                    {i + 1}
+  1394→                  </span>
+  1395→                  <span className="max-w-[140px] truncate text-[11px] font-medium">
+  1396→                    {s.title}
+  1397→                  </span>
+  1398→                </div>
+  1399→              </div>
+  1400→            ))}
+  1401→          </div>
+  1402→        )}
+  1403→      </section>
+  1404→
+  1405→      {/* Pipeline JSON preview */}
+  1406→      <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+  1407→        <SectionTitle
+  1408→          title="Pipeline spec"
+  1409→          subtitle="Read-only JSON preview of the current pipeline. Use Export to copy it."
+  1410→          right={
+  1411→            <Button variant="ghost" size="sm" onClick={handleExport} disabled={running}>
+  1412→              <ClipboardCopy className="h-3.5 w-3.5" />
+  1413→              Copy JSON
+  1414→            </Button>
+  1415→          }
+  1416→        />
+  1417→        <pre className="max-h-[320px] overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed text-foreground/80">
+  1418→          {JSON.stringify(
+  1419→            {
+  1420→              ...pipeline,
+  1421→              stages: pipeline.stages.map((s) => ({
+  1422→                id: s.id,
+  1423→                modelType: s.modelType,
+  1424→                title: s.title,
+  1425→                summary: s.summary,
+  1426→                status: s.status,
+  1427→                inputPayload: s.inputPayload,
+  1428→                cliArgs: s.cliArgs,
+  1429→              })),
+  1430→            },
+  1431→            null,
+  1432→            2,
+  1433→          )}
+  1434→        </pre>
+  1435→      </section>
+  1436→
+  1437→      {/* Dialogs */}
+  1438→      <StageEditDialog
+  1439→        stage={editStage}
+  1440→        onClose={() => setEditStageId(null)}
+  1441→        onSave={handleEditSave}
+  1442→      />
+  1443→      <ImportDialog
+  1444→        open={importOpen}
+  1445→        onClose={() => setImportOpen(false)}
+  1446→        onImport={handleImport}
+  1447→      />
+  1448→    </div>
+  1449→  );
+  1450→}
+  1451→

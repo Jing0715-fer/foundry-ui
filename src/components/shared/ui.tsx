@@ -67,7 +67,13 @@ export function StatusBadge({ status, progress }: { status: JobStatus; progress?
   const meta = STATUS_META[status];
   return (
     <Badge variant="outline" className={cn('gap-1.5 border', meta.cls)}>
-      <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot)} />
+      <span
+        className={cn(
+          'h-1.5 w-1.5 rounded-full',
+          meta.dot,
+          status === 'running' && 'badge-pulse-15d',
+        )}
+      />
       {meta.label}
       {status === 'running' && typeof progress === 'number' && (
         <span className="font-mono text-[10px]">{progress}%</span>
@@ -155,7 +161,7 @@ export function Stat({
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             {label}
           </div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+          <div className="metric-value-glow-15d mt-1 text-2xl font-semibold tabular-nums">{value}</div>
           {hint && <div className="mt-1 text-[11px] text-muted-foreground">{hint}</div>}
         </div>
         {Icon && (

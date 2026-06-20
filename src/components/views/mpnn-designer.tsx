@@ -49,6 +49,7 @@ import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { SmartTooltip } from '@/components/ui/smart-tooltip';
 import {
   Dialog,
   DialogContent,
@@ -371,6 +372,50 @@ export function MpnnDesigner() {
     setJsonError(null);
   }, [activeModel, variantId]);
 
+  // Consume a pending template (set by the Templates gallery / command palette).
+  // Subscribes to pendingTemplate so it fires both on a fresh mount AND when
+  // the user is already on the MPNN designer and selects another MPNN-family
+  // template from the command palette (which doesn't trigger a remount).
+  const pendingTemplate = useAppStore((s) => s.pendingTemplate);
+  React.useEffect(() => {
+    if (!pendingTemplate) return;
+    const mt = pendingTemplate.modelType as ModelType;
+    if (mt !== 'protein_mpnn' && mt !== 'ligand_mpnn' && mt !== 'soluble_mpnn') return;
+    // Sync the store's activeModel first — the variant-reset effect above will
+    // pick the recommended weight variant for the new model.
+    if (activeModel !== mt) {
+      setActiveModel(mt);
+      setVariantId(DEFAULT_VARIANT_ID[mt]);
+    }
+    // Try to parse the payload into the structured params form. Fall back to
+    // raw JSON mode if parsing fails so the user can still edit & run.
+    try {
+      const parsed = JSON.parse(pendingTemplate.inputPayload);
+      const merged = mergeParsedIntoParams(parsed);
+      if (merged) {
+        setParams(merged);
+        setRawEdit(null);
+        setJsonError(null);
+        setRawMode(false);
+      } else {
+        setRawMode(true);
+        setRawEdit(pendingTemplate.inputPayload);
+        setJsonError('Template payload is not a single MPNN parameter object — editing as raw JSON.');
+      }
+    } catch (e) {
+      setRawMode(true);
+      setRawEdit(pendingTemplate.inputPayload);
+      setJsonError(e instanceof Error ? e.message : String(e));
+    }
+    setOverrides(pendingTemplate.cliArgs);
+    setTitle(pendingTemplate.title);
+    setOutDir(defaultOutDir(mt));
+    useAppStore.getState().setPendingTemplate(null);
+    toast.success(`Template loaded into ${getModel(mt)?.name ?? 'MPNN'} designer`, {
+      description: pendingTemplate.title,
+    });
+  }, [pendingTemplate]);
+
   const variants = MPNN_WEIGHT_VARIANTS.filter((v) => v.modelType === activeModel);
   const selectedVariant = variants.find((v) => v.id === variantId) ?? variants[0];
 
@@ -605,23 +650,18 @@ export function MpnnDesigner() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2 text-sm">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label="Weight variant help"
-                          className="section-title-info-14e focus-ring-14e rounded-sm"
-                        >
-                          <Layers className={cn('h-4 w-4', accent.text)} />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent className="tooltip-content-14e">
-                        Four σ / neighbor-count weight variants ship with each MPNN model.
-                        σ controls backbone noise during training — lower σ fits crystal-structure
-                        backbones better; higher σ fits predicted backbones. Recommended is the default
-                        for everyday use.
-                      </TooltipContent>
-                    </Tooltip>
+                    <SmartTooltip
+                      content="Four σ / neighbor-count weight variants ship with each MPNN model. σ controls backbone noise during training — lower σ fits crystal-structure backbones better; higher σ fits predicted backbones. Recommended is the default for everyday use."
+                      contentClassName="tooltip-content-14e"
+                    >
+                      <button
+                        type="button"
+                        aria-label="Weight variant help"
+                        className="section-title-info-14e focus-ring-14e rounded-sm"
+                      >
+                        <Layers className={cn('h-4 w-4', accent.text)} />
+                      </button>
+                    </SmartTooltip>
                     Weight variant
                   </CardTitle>
                   <CardDescription className="mt-0.5 text-[11px]">
@@ -1322,19 +1362,16 @@ function ModelBlurb({ modelType }: { modelType: ModelType }) {
 
 function FieldHint({ text }: { text: string }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="Field help"
-          className="text-muted-foreground/70 hover:text-foreground"
-        >
-          <Info className="h-3 w-3" />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs">{text}</TooltipContent>
-    </Tooltip>
+    <SmartTooltip content={text} contentClassName="max-w-xs">
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Field help"
+        className="text-muted-foreground/70 hover:text-foreground"
+      >
+        <Info className="h-3 w-3" />
+      </button>
+    </SmartTooltip>
   );
 }
 

@@ -49,6 +49,7 @@ import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { SmartTooltip } from '@/components/ui/smart-tooltip';
 import {
   Dialog,
   DialogContent,
@@ -314,6 +315,30 @@ export function Rf3Folder() {
     setTitle(defaultTitle(ex?.name));
   }, []);
 
+  // Consume a pending template (set by the Templates gallery / command palette).
+  // Subscribes to pendingTemplate so it fires both on a fresh mount AND when
+  // the user is already on the RF3 folder and selects another rf3 template
+  // from the command palette (which doesn't trigger a remount).
+  const pendingTemplate = useAppStore((s) => s.pendingTemplate);
+  React.useEffect(() => {
+    if (!pendingTemplate) return;
+    if (pendingTemplate.modelType !== 'rf3') return;
+    setCifMode(false);
+    setCifPath('');
+    setJsonPayload(pendingTemplate.inputPayload);
+    setMsaPath('');
+    setMsaNote(null);
+    setOverrides(pendingTemplate.cliArgs);
+    setActiveExampleId('');
+    setTitle(pendingTemplate.title);
+    setOutDir(defaultOutDir());
+    setValidation({ status: 'unchecked' });
+    useAppStore.getState().setPendingTemplate(null);
+    toast.success('Template loaded into RF3 folder', {
+      description: pendingTemplate.title,
+    });
+  }, [pendingTemplate]);
+
   // Installed checkpoint variants for rf3.
   const rf3Ckpts = (checkpointsQ.data ?? []).filter((c) => c.modelType === 'rf3');
   const installedVariants = new Set(
@@ -514,22 +539,18 @@ export function Rf3Folder() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2 text-sm">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label="Checkpoint help"
-                          className="section-title-info-14e focus-ring-14e rounded-sm"
-                        >
-                          <Database className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent className="tooltip-content-14e">
-                        Three RF3 checkpoints ship with Foundry. Latest is recommended for everyday use;
-                        Preprint reproduces the original paper; Benchmark uses an older PDB training cutoff
-                        for fair comparison against published baselines.
-                      </TooltipContent>
-                    </Tooltip>
+                    <SmartTooltip
+                      content="Three RF3 checkpoints ship with Foundry. Latest is recommended for everyday use; Preprint reproduces the original paper; Benchmark uses an older PDB training cutoff for fair comparison against published baselines."
+                      contentClassName="tooltip-content-14e"
+                    >
+                      <button
+                        type="button"
+                        aria-label="Checkpoint help"
+                        className="section-title-info-14e focus-ring-14e rounded-sm"
+                      >
+                        <Database className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                      </button>
+                    </SmartTooltip>
                     Checkpoint
                   </CardTitle>
                   <CardDescription className="mt-0.5 text-[11px]">

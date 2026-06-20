@@ -746,3 +746,329 @@ body.tooltips-disabled [data-radix-tooltip] {
     transform: none !important;
   }
 }
+
+/* ============================================================
+   Task 15-d — Styling polish round 15
+   Page transitions, table styling, micro-interactions, ambient
+   blobs, focus rings, glass effects, scroll shadows.
+   Unique -15d suffix to avoid collisions with prior rounds.
+   ============================================================ */
+
+/* --- Directional page-transition slides -------------------------------
+   Applied by <PageTransition viewKey=…> (page-transition.tsx).
+   Forward navigation (overview → rfd3) uses .page-transition-slide-left-15d
+   (content enters from the right and settles left into place).
+   Backward navigation uses .page-transition-slide-right-15d. */
+@keyframes page-slide-left-15d {
+  from { opacity: 0; transform: translateX(28px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes page-slide-right-15d {
+  from { opacity: 0; transform: translateX(-28px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.page-transition-slide-left-15d {
+  animation: page-slide-left-15d 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.page-transition-slide-right-15d {
+  animation: page-slide-right-15d 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* --- Ambient floating blob --------------------------------------------
+   Slow vertical float (0 → -8px → 0 over 6s). Pair with .ambient-blob-15d
+   which renders the actual gradient blob via ::before. */
+@keyframes ambient-float-15d {
+  0%, 100% { transform: translateY(0) translateX(0); }
+  50%      { transform: translateY(-8px) translateX(4px); }
+}
+.ambient-float-15d {
+  animation: ambient-float-15d 6s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* .ambient-blob-15d renders a large blurred radial blob in the background
+   of a card via ::before. The blob sits behind content (z-index: -1) and
+   is very subtle (8–12% opacity) so it never hurts readability.
+   The element itself should have `position: relative` and `overflow: hidden`
+   for the blob to be clipped correctly. */
+.ambient-blob-15d {
+  position: relative;
+  isolation: isolate;
+}
+.ambient-blob-15d::before {
+  content: '';
+  position: absolute;
+  inset: -20% -10% auto auto;
+  width: 60%;
+  height: 60%;
+  background: radial-gradient(
+    circle at center,
+    color-mix(in oklch, var(--primary) 18%, transparent) 0%,
+    color-mix(in oklch, var(--chart-2) 14%, transparent) 35%,
+    transparent 70%
+  );
+  filter: blur(28px);
+  opacity: 0.55;
+  pointer-events: none;
+  z-index: -1;
+  animation: ambient-float-15d 8s ease-in-out infinite;
+}
+.ambient-blob-15d.ambient-blob-anchor-bl::before {
+  inset: auto auto -20% -10%;
+}
+.ambient-blob-15d.ambient-blob-anchor-tl::before {
+  inset: -20% auto auto -10%;
+}
+
+/* --- Glass card ------------------------------------------------------- */
+.glass-card-15d {
+  background: color-mix(in oklch, var(--card) 72%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+  border-radius: calc(var(--radius) + 4px);
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in oklch, var(--foreground) 6%, transparent),
+    0 4px 18px -10px color-mix(in oklch, var(--primary) 18%, transparent);
+}
+
+/* --- Table row hover --------------------------------------------------
+   Add to <tbody> or to individual <tr>. Soft primary-tinted bg + a 2px
+   left-edge accent bar that fades in on hover. */
+.table-row-hover-15d tbody tr,
+.table-row-hover-15d > tr {
+  position: relative;
+  transition: background-color 180ms ease;
+}
+.table-row-hover-15d tbody tr::before,
+.table-row-hover-15d > tr::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: linear-gradient(to bottom, var(--primary), var(--chart-2));
+  opacity: 0;
+  transition: opacity 180ms ease;
+  pointer-events: none;
+}
+.table-row-hover-15d tbody tr:hover,
+.table-row-hover-15d > tr:hover {
+  background: color-mix(in oklch, var(--primary) 4%, transparent);
+}
+.table-row-hover-15d tbody tr:hover::before,
+.table-row-hover-15d > tr:hover::before {
+  opacity: 1;
+}
+
+/* --- Selected row style ---------------------------------------------- */
+.table-row-selected-15d {
+  background: color-mix(in oklch, var(--primary) 5%, transparent) !important;
+  box-shadow: inset 2px 0 0 0 var(--primary);
+}
+
+/* --- Shimmer bar (top border for loading cards) ----------------------
+   Thin animated gradient strip that can be placed at the top of a card
+   (e.g. while data loads). Use as a 2px high element with `block`. */
+@keyframes shimmer-bar-sweep-15d {
+  0%   { background-position: -150% 0; }
+  100% { background-position: 250% 0; }
+}
+.shimmer-bar-15d {
+  display: block;
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklch, var(--primary) 55%, transparent) 35%,
+    color-mix(in oklch, var(--chart-2) 65%, transparent) 50%,
+    color-mix(in oklch, var(--primary) 55%, transparent) 65%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer-bar-sweep-15d 2.4s linear infinite;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+/* --- Button shine (sweep on hover) -----------------------------------
+   Add to any button. A diagonal light streak sweeps across on hover. */
+.btn-shine-15d {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.btn-shine-15d::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -75%;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(
+    120deg,
+    transparent 0%,
+    color-mix(in oklch, var(--primary-foreground) 35%, transparent) 50%,
+    transparent 100%
+  );
+  transform: skewX(-22deg);
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  transition: left 520ms ease, opacity 220ms ease;
+}
+.btn-shine-15d:hover::after {
+  left: 130%;
+  opacity: 1;
+}
+
+/* --- Enhanced focus ring --------------------------------------------- */
+.focus-ring-15d:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--primary) 60%, transparent);
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 4px color-mix(in oklch, var(--primary) 20%, transparent);
+  border-radius: calc(var(--radius) - 2px);
+  transition: box-shadow 120ms ease, outline-color 120ms ease;
+}
+
+/* --- Icon-only button styling ---------------------------------------- */
+.icon-button-15d {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  border-radius: calc(var(--radius) - 2px);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease, color 180ms ease;
+  will-change: transform;
+}
+.icon-button-15d:hover {
+  transform: scale(1.05);
+}
+.icon-button-15d:active {
+  transform: scale(0.95);
+}
+.icon-button-15d:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--primary) 60%, transparent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 20%, transparent);
+}
+
+/* --- Badge pulse (for "running" / "live" indicators) ----------------- */
+@keyframes badge-pulse-15d {
+  0%   { transform: scale(1); opacity: 0.8; }
+  50%  { transform: scale(1.1); opacity: 1; }
+  100% { transform: scale(1); opacity: 0.8; }
+}
+.badge-pulse-15d {
+  animation: badge-pulse-15d 1.6s ease-in-out infinite;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+/* --- Gradient divider (fade in from edges) --------------------------- */
+.divider-gradient-15d {
+  height: 1px;
+  width: 100%;
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    color-mix(in oklch, var(--border) 90%, transparent) 18%,
+    color-mix(in oklch, var(--border) 90%, transparent) 82%,
+    transparent 100%
+  );
+  border: 0;
+  margin: 0;
+}
+
+/* --- Scroll shadows ---------------------------------------------------
+   Add .scroll-shadow-top-15d / .scroll-shadow-bottom-15d to elements
+   that scroll (or to a sticky header/footer inside a scroll container).
+   They paint a soft inner shadow indicating there's more content above
+   or below the visible region. */
+.scroll-shadow-top-15d {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.scroll-shadow-top-15d::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  height: 8px;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklch, var(--foreground) 10%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+.scroll-shadow-bottom-15d {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.scroll-shadow-bottom-15d::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  height: 8px;
+  background: linear-gradient(
+    to top,
+    color-mix(in oklch, var(--foreground) 10%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+
+/* --- Metric value glow (subtle text-shadow) -------------------------- */
+.metric-value-glow-15d {
+  text-shadow:
+    0 0 1px color-mix(in oklch, var(--primary) 18%, transparent),
+    0 0 8px color-mix(in oklch, var(--primary) 8%, transparent);
+}
+
+/* --- Tooltip 15d ----------------------------------------------------- */
+.tooltip-15d {
+  background: color-mix(in oklch, var(--card) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+  border-radius: calc(var(--radius) - 4px);
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--foreground);
+  box-shadow: 0 6px 18px -6px color-mix(in oklch, var(--primary) 22%, transparent);
+  animation: fade-in-up 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  max-width: 18rem;
+  text-align: left;
+}
+
+/* --- prefers-reduced-motion — disable all Task 15-d animations ------- */
+@media (prefers-reduced-motion: reduce) {
+  .page-transition-slide-left-15d,
+  .page-transition-slide-right-15d,
+  .ambient-float-15d,
+  .ambient-blob-15d::before,
+  .shimmer-bar-15d,
+  .btn-shine-15d::after,
+  .icon-button-15d,
+  .icon-button-15d:hover,
+  .icon-button-15d:active,
+  .badge-pulse-15d,
+  .tooltip-15d,
+  .table-row-hover-15d tbody tr,
+  .table-row-hover-15d > tr,
+  .table-row-hover-15d tbody tr::before,
+  .table-row-hover-15d > tr::before {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
