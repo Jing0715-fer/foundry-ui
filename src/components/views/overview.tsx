@@ -450,7 +450,7 @@ export function OverviewView() {
                       useAppStore.getState().setPendingJobId(job.id);
                       setActiveView('jobs');
                     }}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/50"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/50 hover-glow-24r"
                   >
                     <ModelTypeBadge modelType={job.modelType} />
                     <div className="min-w-0 flex-1">
@@ -665,7 +665,7 @@ function SystemHealthCard({
       <SectionTitle title="System health" subtitle="Pre-flight check" />
       <Card>
         <CardContent className="space-y-3 p-4">
-          <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
+          <div className="focus-ring-soft-24r flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
             <div className="flex items-center gap-2">
               <span
                 className={cn(
@@ -738,7 +738,7 @@ function PipelineStep({
   return (
     <button
       onClick={onClick}
-      className="group flex w-full items-start gap-3 rounded-lg p-2 text-left transition-colors hover:bg-accent/50 hover-glow"
+      className="group flex w-full items-start gap-3 rounded-lg p-2 text-left transition-colors hover:bg-accent/50 hover-glow hover-glow-24r"
     >
       <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
         <ModelIcon name={icon} className="h-4 w-4" />

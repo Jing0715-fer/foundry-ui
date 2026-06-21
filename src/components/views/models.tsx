@@ -181,7 +181,7 @@ export function ModelsView() {
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search checkpoints…"
-                className="h-9 pl-8 pr-8 focus-ring-14e"
+                className="focus-ring-soft-24r h-9 pl-8 pr-8 focus-ring-14e"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 aria-label="Search checkpoints by name, variant or description"
@@ -239,7 +239,7 @@ export function ModelsView() {
               onClick={() => ckptsQ.refetch()}
               disabled={ckptsQ.isFetching}
               aria-label="Refresh checkpoint list"
-              className="focus-ring-14e"
+              className="focus-ring-soft-24r focus-ring-14e"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', ckptsQ.isFetching && 'animate-spin')} aria-hidden />
               <span className="sr-only">Refresh</span>

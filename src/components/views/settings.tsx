@@ -290,7 +290,7 @@ function PreferencesSection() {
                     type="button"
                     onClick={() => update({ accent: c, customAccent: undefined })}
                     className={cn(
-                      'relative h-8 w-8 rounded-full border-2 border-white shadow-sm transition-transform hover:scale-110 focus-visible:outline-none dark:border-card',
+                      'focus-ring-soft-24r relative h-8 w-8 rounded-full border-2 border-white shadow-sm transition-transform hover:scale-110 focus-visible:outline-none dark:border-card',
                       selected && 'ring-2 ring-offset-2 ring-primary',
                       prefs.customAccent && 'opacity-50 hover:opacity-100',
                     )}
@@ -315,7 +315,7 @@ function PreferencesSection() {
               <button
                 type="button"
                 onClick={() => update({ accent: DEFAULT_PREFERENCES.accent, customAccent: undefined })}
-                className="ml-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                className="focus-ring-soft-24r ml-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
               >
                 Reset to default
               </button>
@@ -485,7 +485,7 @@ function PreferencesSection() {
               <AlertDialogTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30"
+                  className="focus-ring-soft-24r text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30"
                 >
                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Reset all
                 </Button>

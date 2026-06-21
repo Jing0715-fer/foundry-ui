@@ -318,7 +318,7 @@ function ResourceCard({
       href={href}
       target={external ? '_blank' : undefined}
       rel={external ? 'noopener noreferrer' : undefined}
-      className="depth-shadow-17r hover-lift-16e group block h-full rounded-lg border bg-card p-4 transition-all hover:border-primary/40"
+      className="depth-shadow-17r hover-lift-16e hover-glow-24r group block h-full rounded-lg border bg-card p-4 transition-all hover:border-primary/40"
     >
       <div className="flex items-start gap-3">
         <div
@@ -408,7 +408,7 @@ export function ResourcesView() {
 
             {/* Search bar */}
             <div className="mt-4 max-w-xl">
-              <div className="input-focus-glow-16e relative rounded-lg border border-transparent">
+              <div className="focus-ring-soft-24r input-focus-glow-16e relative rounded-lg border border-transparent">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary-foreground/60" />
                 <Input
                   type="search"
@@ -617,7 +617,7 @@ export function ResourcesView() {
                 const sev = SEVERITY_META[item.severity];
                 const SevIcon = sev.icon;
                 return (
-                  <Card key={item.id} className="depth-shadow-17r card-glow-16e overflow-hidden">
+                  <Card key={item.id} className="hover-glow-24r depth-shadow-17r card-glow-16e overflow-hidden">
                     <CardHeader className="pb-3">
                       <div className="flex items-start justify-between gap-2">
                         <CardTitle className="text-sm leading-snug">
@@ -669,7 +669,7 @@ export function ResourcesView() {
                 return (
                   <Card
                     key={item.term}
-                    className="card-glow-16e depth-shadow-17r border-border/60 bg-card/60"
+                    className="hover-glow-24r card-glow-16e depth-shadow-17r border-border/60 bg-card/60"
                   >
                     <CardContent className="p-4">
                       <div className="mb-2 flex items-start justify-between gap-2">

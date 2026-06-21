@@ -123,7 +123,7 @@ export function Sidebar() {
       >
         {/* Brand */}
         <div className="flex items-center justify-between gap-2 border-b px-5 py-5">
-          <Link href="/" className="hero-spotlight-18r focus-ring-15d flex items-center gap-3">
+          <Link href="/" className="hero-spotlight-18r focus-ring-soft-24r focus-ring-15d flex items-center gap-3">
             <div className="ambient-blob-15d icon-badge-20r relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary to-chart-2 text-primary-foreground shadow-sm">
               <Dna className="h-5 w-5" />
               {/* Subtle inner glow ring */}
@@ -244,7 +244,7 @@ export function Sidebar() {
               <Search className="h-3.5 w-3.5" />
               Search…
             </span>
-            <kbd className="flex items-center gap-0.5 rounded border bg-background px-1 py-0.5 font-mono text-[10px]">
+            <kbd className="kbd-hint-24r flex items-center gap-0.5 rounded border bg-background px-1 py-0.5 font-mono text-[10px]">
               <CommandIcon className="h-2.5 w-2.5" />K
             </kbd>
           </button>

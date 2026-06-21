@@ -934,6 +934,10 @@ export function PipelineBuilderView() {
   const [running, setRunning] = React.useState(false);
   const [currentRunStage, setCurrentRunStage] = React.useState<number>(-1);
   const [autoStart, setAutoStart] = React.useState(true);
+  // Task 24-main — in-flight guard for the Cancel run button. Prevents
+  // double-clicks from re-POSTing cancel (which would inflate the
+  // cancelledCount via Promise.allSettled marking 409s as 'fulfilled').
+  const [cancelling, setCancelling] = React.useState(false);
   const timersRef = React.useRef<ReturnType<typeof setTimeout>[]>([]);
   // Abort flag for in-flight async work — set by handleResetRun / handleClearAll
   // and by the error path of handleRun so that pending tStart/tEnd callbacks
@@ -1315,6 +1319,11 @@ export function PipelineBuilderView() {
   // done). The cancelledCount in the toast reflects how many cancel POSTs
   // resolved successfully.
   const handleCancelRun = React.useCallback(async () => {
+    // Task 24-main — guard against double-clicks. If a cancel is already in
+    // flight, ignore subsequent clicks (the button is also disabled, but this
+    // is the belt-and-suspenders defense for programmatic callers).
+    if (cancelling) return;
+    setCancelling(true);
     // 1. Stop the local scheduler immediately so no further stage transitions
     //    fire while the cancel POSTs are in flight.
     timersRef.current.forEach((t) => clearTimeout(t));
@@ -1366,7 +1375,8 @@ export function PipelineBuilderView() {
     toast.success('Pipeline run cancelled', {
       description: `${cancelledCount} job${cancelledCount === 1 ? '' : 's'} cancelled.`,
     });
-  }, [pipeline.stages]);
+    setCancelling(false);
+  }, [pipeline.stages, cancelling]);
 
   // Navigate to the Jobs view and pre-set the pending-job-detail helper so a
   // future Jobs view mount can auto-open this job's detail panel.
@@ -1915,10 +1925,15 @@ export function PipelineBuilderView() {
               size="sm"
               className="recovery-btn-22r"
               onClick={handleCancelRun}
-              title="Cancel in-flight jobs and stop the run"
+              disabled={cancelling}
+              title={
+                cancelling
+                  ? 'Cancelling in-flight jobs…'
+                  : 'Cancel in-flight jobs and stop the run'
+              }
             >
               <Square className="h-3.5 w-3.5" />
-              Cancel run
+              {cancelling ? 'Cancelling…' : 'Cancel run'}
             </Button>
           )}
           <span className="text-[11px] text-muted-foreground">

@@ -240,7 +240,7 @@ function KpiStatCard({
 }: KpiStatCardProps) {
   const good = isPositiveGood(deltaPct ?? null, invertDelta);
   return (
-    <Card className="stat-card-23r card-hover-lift elevated-button-18r overflow-hidden">
+    <Card className="stat-card-23r card-hover-lift elevated-button-18r hover-glow-24r overflow-hidden">
       <CardContent className="p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -1459,7 +1459,7 @@ interface Insight {
 
 function InsightsPanel({ insights }: { insights: Insight[] }) {
   return (
-    <Card className="relative overflow-hidden">
+    <Card className="gradient-border-24r relative overflow-hidden">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0"
@@ -1851,8 +1851,8 @@ export function AnalyticsView() {
     return (
       <div className="space-y-6">
         <div className="flex items-center justify-between">
-          <div className="skeleton skeleton-wave-23r h-8 w-48" />
-          <div className="skeleton skeleton-wave-23r h-8 w-64" />
+          <div className="skeleton shimmer-skeleton-24r h-8 w-48" />
+          <div className="skeleton shimmer-skeleton-24r h-8 w-64" />
         </div>
         <AnalyticsSkeleton />
       </div>

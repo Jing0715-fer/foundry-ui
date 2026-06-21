@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Copy,
   Download,
   FileJson,
   FileText,
@@ -14,15 +15,18 @@ import {
   Pin,
   PinOff,
   PlayCircle,
+  RotateCw,
   ScrollText,
   StopCircle,
   Tag,
   Trash2,
+  X,
   XCircle,
   TrendingUp,
   Activity,
   Boxes,
 } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
 import { useJobs, useJobPolling } from '@/components/shared/hooks';
 import { jobsApi } from '@/lib/api';
 import { useAppStore } from '@/lib/store';
@@ -99,7 +103,12 @@ export function JobsView() {
   const qc = useQueryClient();
   // Task 20-a — clear a job's tags/notes meta when the job is deleted so
   // localStorage doesn't accumulate stale `foundry:job-meta:*` entries.
-  const { clearMeta: clearJobMeta, togglePin: toggleJobPin } = useJobMetaActions();
+  const {
+    addTag: addJobTag,
+    removeTag: removeJobTag,
+    clearMeta: clearJobMeta,
+    togglePin: toggleJobPin,
+  } = useJobMetaActions();
 
   // Task 20-b — Tags multi-select filter + per-job pinning.
   // `selectedTags` is local React state (a Set<string>) because the
@@ -121,6 +130,34 @@ export function JobsView() {
   }, []);
   const clearSelectedTags = React.useCallback(() => {
     setSelectedTags(new Set());
+  }, []);
+
+  // Task 24-a Feature 1 — Tags filter AND/OR semantics toggle. Default
+  // 'or' preserves the historical behavior (a job passes if it has ANY
+  // of the selected tags). Switching to 'and' requires the job to have
+  // ALL selected tags. The toggle UI only renders when 2+ tags are
+  // selected (with 0 or 1 tags AND/OR is meaningless). State is kept
+  // as-is when the toggle is hidden so re-selecting down to 1 tag and
+  // back up to 2+ preserves the user's last mode choice.
+  const [tagFilterMode, setTagFilterMode] = React.useState<'or' | 'and'>('or');
+
+  // Task 24-a Feature 2 — Bulk-select state. Drives the checkbox column
+  // in each job row + the sticky bulk-action toolbar. Cleared on any
+  // filter/sort change (see useEffect below) to avoid acting on jobs
+  // that are no longer visible.
+  const [selectedJobIds, setSelectedJobIds] = React.useState<Set<string>>(
+    () => new Set(),
+  );
+  const toggleJobSelection = React.useCallback((id: string) => {
+    setSelectedJobIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const clearSelection = React.useCallback(() => {
+    setSelectedJobIds(new Set());
   }, []);
 
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
@@ -165,6 +202,15 @@ export function JobsView() {
     setSortBy(appliedSearch.sortBy);
     setSortDir(appliedSearch.sortDir);
   }, [appliedSearch, appliedNonce]);
+
+  // Task 24-a Feature 2 — clear the bulk-selection whenever the user
+  // changes the search query, status/model filter, selected tags, or
+  // tag filter mode. Acting on hidden jobs (filtered out of view) is
+  // surprising, so we wipe the selection. Sort changes don't change
+  // which jobs are visible, so they don't trigger a wipe.
+  React.useEffect(() => {
+    setSelectedJobIds(new Set());
+  }, [query, statusFilter, modelFilter, selectedTags, tagFilterMode]);
 
   const jobs = jobsQ.data ?? [];
 
@@ -236,19 +282,36 @@ export function JobsView() {
       const q = query.toLowerCase();
       if (!j.title.toLowerCase().includes(q) && !j.outDir.toLowerCase().includes(q)) return false;
     }
-    // Task 20-b — tags filter (OR semantics). A job passes if it has ANY
-    // of the selected tags. Empty `selectedTags` means no filtering by
-    // tags (all jobs pass). We read the meta via the store's getState()
-    // rather than `useJobMeta(j.id)` so we don't subscribe each list
-    // row to the store — this filter runs in a useMemo inside the parent
-    // component, and subscribing N rows would cause N re-renders on any
-    // meta mutation.
+    // Task 20-b — tags filter. Task 24-a Feature 1 added an AND/OR mode
+    // toggle. Empty `selectedTags` means no filtering by tags (all jobs
+    // pass). We read the meta via the store's getState() rather than
+    // `useJobMeta(j.id)` so we don't subscribe each list row to the
+    // store — this filter runs in a useMemo inside the parent component,
+    // and subscribing N rows would cause N re-renders on any meta
+    // mutation.
+    //
+    // OR semantics (default): job passes if it has ANY of the selected
+    //   tags. `jobTags.some(t => selectedTags.has(t))`.
+    // AND semantics: job passes only if it has ALL of the selected
+    //   tags. We require `jobTags.length >= selectedTags.size` as a
+    //   fast-fail (fewer tags on the job than selected → can't have
+    //   them all), then verify each selected tag is present (case-
+    //   insensitive match, mirroring the lib's `removeTag` casing
+    //   behavior).
     if (selectedTags.size > 0) {
       const meta = useJobMetaStore.getState().metaByJobId.get(j.id);
       const jobTags = meta?.tags ?? [];
-      if (jobTags.length === 0) return false;
-      const hasAny = jobTags.some((t) => selectedTags.has(t));
-      if (!hasAny) return false;
+      if (tagFilterMode === 'and') {
+        const selectedArr = Array.from(selectedTags);
+        if (jobTags.length < selectedArr.length) return false;
+        const lowerJobTags = new Set(jobTags.map((t) => t.toLowerCase()));
+        const hasAll = selectedArr.every((t) => lowerJobTags.has(t.toLowerCase()));
+        if (!hasAll) return false;
+      } else {
+        if (jobTags.length === 0) return false;
+        const hasAny = jobTags.some((t) => selectedTags.has(t));
+        if (!hasAny) return false;
+      }
     }
     return true;
   });
@@ -332,6 +395,15 @@ export function JobsView() {
       bumpRefresh();
       qc.invalidateQueries({ queryKey: ['jobs'] });
       setSelectedId(null);
+      // Task 24-a Feature 2 — if the deleted job was part of the bulk
+      // selection, drop it from the set so subsequent bulk actions don't
+      // act on a stale id.
+      setSelectedJobIds((prev) => {
+        if (!prev.has(deletedId)) return prev;
+        const next = new Set(prev);
+        next.delete(deletedId);
+        return next;
+      });
       toast.success('Job deleted');
     },
   });
@@ -390,6 +462,158 @@ export function JobsView() {
       `Exported ${sorted.length} job${sorted.length === 1 ? '' : 's'} as ${format.toUpperCase()}`,
     );
   };
+
+  // Task 24-a Feature 3 — Duplicate job mutation. POSTs to /api/jobs with
+  // a payload cloned from the source job's inputPayload/cliArgs/outDir but
+  // a new title (`<original> (copy)`) + same modelType. On success: toast,
+  // refresh, and auto-open the new job's detail panel. On error: toast.
+  const duplicateMutation = useMutation({
+    mutationFn: (job: Job) =>
+      jobsApi.create({
+        modelType: job.modelType,
+        title: `${job.title} (copy)`,
+        inputPayload: job.inputPayload,
+        cliArgs: job.cliArgs,
+        outDir: job.outDir,
+      }),
+    onSuccess: (newJob) => {
+      bumpRefresh();
+      qc.invalidateQueries({ queryKey: ['jobs'] });
+      toast.success(`Duplicated as '${newJob.title}'`);
+      setSelectedId(newJob.id);
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        `Failed to duplicate: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    },
+  });
+
+  // Task 24-a Feature 2 — bulk-action handlers. Each iterates over the
+  // currently-selected job ids (a Set<string>). Tag add/remove go through
+  // the existing useJobMetaActions store methods (synchronous, persists to
+  // localStorage). Re-run/delete use direct jobsApi calls wrapped in
+  // Promise.allSettled so one failure doesn't abort the others; a single
+  // summary toast fires at the end. Delete goes through confirmDestructive
+  // to respect the user's "confirm before destructive" preference.
+  const handleBulkAddTag = (tag: string) => {
+    const ids = Array.from(selectedJobIds);
+    if (ids.length === 0) return;
+    ids.forEach((id) => addJobTag(id, tag));
+    toast.success(`Added tag '${tag}' to ${ids.length} job${ids.length === 1 ? '' : 's'}`);
+  };
+
+  const handleBulkRemoveTag = (tag: string) => {
+    const ids = Array.from(selectedJobIds);
+    if (ids.length === 0) return;
+    let removedCount = 0;
+    ids.forEach((id) => {
+      const meta = useJobMetaStore.getState().metaByJobId.get(id);
+      const has = (meta?.tags ?? []).some(
+        (t) => t.toLowerCase() === tag.toLowerCase(),
+      );
+      if (has) {
+        removeJobTag(id, tag);
+        removedCount++;
+      }
+    });
+    toast.success(
+      `Removed tag '${tag}' from ${removedCount} job${removedCount === 1 ? '' : 's'}`,
+    );
+  };
+
+  const handleBulkRerun = async () => {
+    const ids = Array.from(selectedJobIds);
+    if (ids.length === 0) return;
+    const results = await Promise.allSettled(ids.map((id) => jobsApi.run(id)));
+    bumpRefresh();
+    qc.invalidateQueries({ queryKey: ['jobs'] });
+    const started = results.filter((r) => r.status === 'fulfilled').length;
+    if (started === ids.length) {
+      toast.success(`Started ${started} re-runs`);
+    } else {
+      toast.warning(
+        `Started ${started} of ${ids.length} re-runs (${ids.length - started} failed)`,
+      );
+    }
+  };
+
+  const handleBulkDelete = () => {
+    const ids = Array.from(selectedJobIds);
+    if (ids.length === 0) return;
+    confirmDestructive(async () => {
+      const results = await Promise.allSettled(
+        ids.map((id) => jobsApi.remove(id)),
+      );
+      // Clean up meta for each deleted job (harmless no-op if no meta).
+      ids.forEach((id) => clearJobMeta(id));
+      bumpRefresh();
+      qc.invalidateQueries({ queryKey: ['jobs'] });
+      setSelectedJobIds(new Set());
+      // If the currently-open detail panel was in the deleted set, close it.
+      if (selectedId && ids.includes(selectedId)) {
+        setSelectedId(null);
+      }
+      const deleted = results.filter((r) => r.status === 'fulfilled').length;
+      if (deleted === ids.length) {
+        toast.success(`Deleted ${deleted} job${deleted === 1 ? '' : 's'}`);
+      } else {
+        toast.warning(
+          `Deleted ${deleted} of ${ids.length} job${ids.length === 1 ? '' : 's'} (${ids.length - deleted} failed)`,
+        );
+      }
+    }, {
+      title: `Delete ${ids.length} job${ids.length === 1 ? '' : 's'}?`,
+      description:
+        'The job records, logs and output references will be permanently removed from the UI. Files on disk are not touched.',
+      confirmText: 'Delete',
+      cancelText: 'Keep',
+    });
+  };
+
+  // Task 24-a Feature 2 — derived values for the select-all checkbox
+  // + the "Remove tag" dropdown (only shows tags present on ≥1 selected job).
+  const sortedIds = React.useMemo(() => sorted.map((j) => j.id), [sorted]);
+  const selectAllChecked: boolean | 'indeterminate' =
+    selectedJobIds.size === 0
+      ? false
+      : selectedJobIds.size === sortedIds.length && sortedIds.length > 0
+        ? true
+        : 'indeterminate';
+  const toggleSelectAll = React.useCallback(() => {
+    setSelectedJobIds((prev) => {
+      if (prev.size === sortedIds.length && sortedIds.length > 0) {
+        return new Set();
+      }
+      return new Set(sortedIds);
+    });
+  }, [sortedIds]);
+
+  const removableTags = React.useMemo(() => {
+    if (selectedJobIds.size === 0) return [] as { tag: string; count: number }[];
+    const counts = new Map<string, number>();
+    const displayCasing = new Map<string, string>();
+    for (const row of allTags) {
+      displayCasing.set(row.tag.toLowerCase(), row.tag);
+    }
+    for (const id of selectedJobIds) {
+      const meta = useJobMetaStore.getState().metaByJobId.get(id);
+      const seen = new Set<string>();
+      for (const tag of meta?.tags ?? []) {
+        const key = tag.toLowerCase();
+        if (seen.has(key)) continue; // dedupe within a single job
+        seen.add(key);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        if (!displayCasing.has(key)) displayCasing.set(key, tag);
+      }
+    }
+    return Array.from(counts.entries())
+      .map(([key, count]) => ({
+        tag: displayCasing.get(key) ?? key,
+        count,
+      }))
+      .sort((a, b) => a.tag.localeCompare(b.tag, undefined, { sensitivity: 'base' }));
+  }, [selectedJobIds, allTags]);
 
   return (
     <div className="space-y-3">
@@ -514,6 +738,54 @@ export function JobsView() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              {/*
+                Task 24-a Feature 1 — AND/OR semantics toggle for the tags
+                filter. Only renders when 2+ tags are selected (with 0 or
+                1 tag, AND/OR is meaningless). The active button gets
+                `bg-primary/10 text-primary` Tailwind utilities; both
+                buttons use real <Button> elements so they're keyboard
+                accessible (Tab to focus, Enter/Space to activate). The
+                title attribute explains each mode on hover. State is
+                kept as-is when the toggle is hidden (no reset).
+              */}
+              {selectedTags.size >= 2 && (
+                <div
+                  className="flex shrink-0 items-center"
+                  role="group"
+                  aria-label="Tag filter mode"
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTagFilterMode('or')}
+                    aria-pressed={tagFilterMode === 'or'}
+                    title="Match jobs with ANY selected tag"
+                    className={cn(
+                      'btn-press-16e h-8 shrink-0 rounded-r-none border-r-0 px-2.5 text-xs',
+                      tagFilterMode === 'or'
+                        ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    OR
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTagFilterMode('and')}
+                    aria-pressed={tagFilterMode === 'and'}
+                    title="Match jobs with ALL selected tags"
+                    className={cn(
+                      'btn-press-16e h-8 shrink-0 rounded-l-none px-2.5 text-xs',
+                      tagFilterMode === 'and'
+                        ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    AND
+                  </Button>
+                </div>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -558,6 +830,141 @@ export function JobsView() {
           Jobs
         </div>
 
+        {/*
+          Task 24-a Feature 2 — sticky bulk-action toolbar. Renders above
+          the jobs list Card only when 1+ jobs are selected. Uses
+          bg-card/95 backdrop-blur for a frosted-glass effect when the
+          list scrolls underneath. Buttons wrap to a second row on small
+          screens (flex-wrap). Each action iterates over the
+          selectedJobIds Set; tag operations go through the existing
+          useJobMetaActions store methods, re-run/delete use direct
+          jobsApi calls wrapped in Promise.allSettled.
+        */}
+        {selectedJobIds.size > 0 && (
+          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-card/95 p-2 shadow-sm backdrop-blur motion-safe:transition-colors">
+            <span className="text-sm font-medium">
+              {selectedJobIds.size} selected
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={clearSelection}
+              title="Clear selection"
+              aria-label="Clear selection"
+              className="btn-press-16e h-7 gap-1 px-2 text-xs"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title="Add a tag to all selected jobs"
+                  aria-label="Add a tag to all selected jobs"
+                  className="btn-press-16e h-7 gap-1 px-2 text-xs"
+                >
+                  <Tag className="h-3.5 w-3.5" />
+                  Add tag…
+                  <ChevronDown className="h-3 w-3 opacity-60" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56">
+                <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                  Add tag to {selectedJobIds.size} job{selectedJobIds.size === 1 ? '' : 's'}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {allTags.length === 0 ? (
+                  <DropdownMenuItem disabled>
+                    <Tag className="h-3.5 w-3.5" />
+                    <span className="text-muted-foreground">
+                      No tags yet — add tags from a job&apos;s detail panel.
+                    </span>
+                  </DropdownMenuItem>
+                ) : (
+                  allTags.map((row) => (
+                    <DropdownMenuItem
+                      key={row.tag}
+                      onSelect={() => handleBulkAddTag(row.tag)}
+                      className="gap-1.5 text-xs"
+                    >
+                      <Tag className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span className="truncate">{row.tag}</span>
+                      <span className="ml-auto pl-2 text-[10px] tabular-nums text-muted-foreground">
+                        {row.count}
+                      </span>
+                    </DropdownMenuItem>
+                  ))
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title="Remove a tag from all selected jobs"
+                  aria-label="Remove a tag from all selected jobs"
+                  disabled={removableTags.length === 0}
+                  className="btn-press-16e h-7 gap-1 px-2 text-xs"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  Remove tag…
+                  <ChevronDown className="h-3 w-3 opacity-60" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56">
+                <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                  Remove tag from {selectedJobIds.size} job{selectedJobIds.size === 1 ? '' : 's'}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {removableTags.length === 0 ? (
+                  <DropdownMenuItem disabled>
+                    <span className="text-muted-foreground">
+                      None of the selected jobs have tags.
+                    </span>
+                  </DropdownMenuItem>
+                ) : (
+                  removableTags.map((row) => (
+                    <DropdownMenuItem
+                      key={row.tag}
+                      onSelect={() => handleBulkRemoveTag(row.tag)}
+                      className="gap-1.5 text-xs"
+                    >
+                      <XCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span className="truncate">{row.tag}</span>
+                      <span className="ml-auto pl-2 text-[10px] tabular-nums text-muted-foreground">
+                        {row.count}
+                      </span>
+                    </DropdownMenuItem>
+                  ))
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={handleBulkRerun}
+              title={`Re-run ${selectedJobIds.size} job${selectedJobIds.size === 1 ? '' : 's'}`}
+              className="btn-press-16e h-7 gap-1 px-2 text-xs"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              Re-run {selectedJobIds.size}
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleBulkDelete}
+              title={`Delete ${selectedJobIds.size} job${selectedJobIds.size === 1 ? '' : 's'}`}
+              className="btn-press-16e h-7 gap-1 px-2 text-xs"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete {selectedJobIds.size}
+            </Button>
+          </div>
+        )}
+
         {jobsQ.isLoading ? (
           <JobListSkeleton />
         ) : sorted.length === 0 ? (
@@ -568,6 +975,27 @@ export function JobsView() {
           )
         ) : (
           <Card className="overflow-hidden">
+            {/*
+              Task 24-a Feature 2 — select-all header row. Sits above the
+              ScrollArea so it stays visible while the list scrolls. The
+              Checkbox's `checked` prop accepts boolean | 'indeterminate';
+              Radix renders a minus icon for the indeterminate state. The
+              count label shows either "N of M selected" or "M jobs" when
+              nothing is selected.
+            */}
+            <div className="flex items-center gap-2 border-b bg-muted/20 px-3 py-1.5">
+              <Checkbox
+                checked={selectAllChecked}
+                onCheckedChange={toggleSelectAll}
+                aria-label="Select all visible jobs"
+                className="data-[state-checked]:bg-primary data-[state-checked]:border-primary data-[state-indeterminate]:bg-primary data-[state-indeterminate]:border-primary data-[state-indeterminate]:text-primary-foreground"
+              />
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                {selectedJobIds.size > 0
+                  ? `${selectedJobIds.size} of ${sorted.length} selected`
+                  : `${sorted.length} job${sorted.length === 1 ? '' : 's'}`}
+              </span>
+            </div>
             <ScrollArea className="scrollbar-thin-16e max-h-[70vh]">
               {/* Soft top/bottom scroll shadow indicators — fade in when
                   content overflows above/below the visible region. */}
@@ -580,6 +1008,7 @@ export function JobsView() {
                   // "Pinned" badge in the metadata row, and the filled Pin
                   // icon in the action button.
                   const isPinned = pinnedIds.has(job.id);
+                  const isBulkSelected = selectedJobIds.has(job.id);
                   return (
                     <div
                       key={job.id}
@@ -588,10 +1017,10 @@ export function JobsView() {
                       onClick={() => setSelectedId(job.id)}
                       onKeyDown={(e) => {
                         // Keyboard a11y for the role="button" row. Enter or
-                        // Space selects the job. The Pin button below has
-                        // its own onKeyDown handler (default Button behavior)
-                        // and stopPropagation so this row handler doesn't
-                        // double-fire when Space is pressed on it.
+                        // Space selects the job. The Pin button + checkbox
+                        // cell below have their own stopPropagation so this
+                        // row handler doesn't double-fire when Space is
+                        // pressed on them.
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
                           setSelectedId(job.id);
@@ -599,7 +1028,7 @@ export function JobsView() {
                       }}
                       aria-pressed={selectedId === job.id}
                       className={cn(
-                        'stagger-fade-17r focus-ring-15d group relative flex w-full cursor-pointer flex-col gap-1.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
+                        'stagger-fade-17r focus-ring-15d group relative flex w-full cursor-pointer items-start gap-2 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
                         selectedId === job.id && 'table-row-selected-15d',
                         // Task 20-b — pinned rows get a subtle primary
                         // left-border accent. Combined with the "Pinned"
@@ -612,65 +1041,90 @@ export function JobsView() {
                       )}
                       style={{ animationDelay: `${Math.min(idx * 30, 300)}ms` }}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <ModelTypeBadge modelType={job.modelType} />
-                        <div className="flex items-center gap-1.5">
-                          <StatusBadge status={job.status} progress={job.progress} />
-                          {/*
-                            Task 20-b — Pin button. Sibling-positioned at
-                            the end of the top row. `e.stopPropagation()` is
-                            critical: without it, the click bubbles to the
-                            role="button" row wrapper and selects the job,
-                            which is not what the user intended by clicking
-                            the pin icon.
-                          */}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={isPinned ? `Unpin ${job.title}` : `Pin ${job.title}`}
-                            aria-pressed={isPinned}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleJobPin(job.id);
-                            }}
-                            className={cn(
-                              'h-7 w-7 p-0 transition-colors',
-                              // Always visible when pinned; otherwise only
-                              // on hover/focus so the row stays calm.
-                              isPinned
-                                ? 'text-primary hover:bg-primary/10 hover:text-primary'
-                                : 'text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100',
-                            )}
-                          >
-                            {isPinned ? (
-                              <Pin className="h-3.5 w-3.5 fill-primary" />
-                            ) : (
-                              <Pin className="h-3.5 w-3.5" />
-                            )}
-                          </Button>
-                        </div>
+                      {/*
+                        Task 24-a Feature 2 — per-row checkbox cell.
+                        stopPropagation on both click + keydown so
+                        interacting with the checkbox doesn't bubble to
+                        the row's role="button" handler (which would open
+                        the detail panel). pt-1 nudges the 16px checkbox
+                        down 4px so it visually centers with the
+                        ModelTypeBadge + StatusBadge in the first content
+                        row (whose own row is ~28px tall due to the Pin
+                        button).
+                      */}
+                      <div
+                        className="flex shrink-0 items-center pt-1"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <Checkbox
+                          checked={isBulkSelected}
+                          onCheckedChange={() => toggleJobSelection(job.id)}
+                          aria-label={`Select ${job.title}`}
+                          className="data-[state-checked]:bg-primary data-[state-checked]:border-primary"
+                        />
                       </div>
-                      <div className="truncate text-sm font-medium">{job.title}</div>
-                      <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                        <Clock className="h-3 w-3" />
-                        {new Date(job.createdAt).toLocaleString()}
-                        {isPinned && (
-                          <Badge
-                            variant="outline"
-                            className="border-primary/30 bg-primary/10 text-[10px] text-primary"
-                          >
-                            <Pin className="h-2.5 w-2.5 fill-primary" />
-                            Pinned
-                          </Badge>
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <ModelTypeBadge modelType={job.modelType} />
+                          <div className="flex items-center gap-1.5">
+                            <StatusBadge status={job.status} progress={job.progress} />
+                            {/*
+                              Task 20-b — Pin button. Sibling-positioned at
+                              the end of the top row. `e.stopPropagation()`
+                              is critical: without it, the click bubbles to
+                              the role="button" row wrapper and selects the
+                              job, which is not what the user intended by
+                              clicking the pin icon.
+                            */}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={isPinned ? `Unpin ${job.title}` : `Pin ${job.title}`}
+                              aria-pressed={isPinned}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleJobPin(job.id);
+                              }}
+                              className={cn(
+                                'h-7 w-7 p-0 transition-colors',
+                                // Always visible when pinned; otherwise only
+                                // on hover/focus so the row stays calm.
+                                isPinned
+                                  ? 'text-primary hover:bg-primary/10 hover:text-primary'
+                                  : 'text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100',
+                              )}
+                            >
+                              {isPinned ? (
+                                <Pin className="h-3.5 w-3.5 fill-primary" />
+                              ) : (
+                                <Pin className="h-3.5 w-3.5" />
+                              )}
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="truncate text-sm font-medium">{job.title}</div>
+                        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                          <Clock className="h-3 w-3" />
+                          {new Date(job.createdAt).toLocaleString()}
+                          {isPinned && (
+                            <Badge
+                              variant="outline"
+                              className="border-primary/30 bg-primary/10 text-[10px] text-primary"
+                            >
+                              <Pin className="h-2.5 w-2.5 fill-primary" />
+                              Pinned
+                            </Badge>
+                          )}
+                        </div>
+                        {job.status === 'running' && (
+                          // Task 23-c Fix B — wrap Progress in a progress-track-22r
+                          // div so the gradient fill selector applies.
+                          <div className="progress-track-22r">
+                            <Progress value={job.progress} className="h-1" />
+                          </div>
                         )}
                       </div>
-                      {job.status === 'running' && (
-                        // Task 23-c Fix B — wrap Progress in a progress-track-22r
-                        // div so the gradient fill selector applies.
-                        <div className="progress-track-22r">
-                          <Progress value={job.progress} className="h-1" />
-                        </div>
-                      )}
                     </div>
                   );
                 })}
@@ -695,9 +1149,11 @@ export function JobsView() {
             onCancel={handleCancel}
             onRerun={() => rerunMutation.mutate(selected.id)}
             onDelete={handleDelete}
+            onDuplicate={() => duplicateMutation.mutate(selected)}
             isCancelling={cancelMutation.isPending}
             isRerunning={rerunMutation.isPending}
             isDeleting={deleteMutation.isPending}
+            isDuplicating={duplicateMutation.isPending}
           />
         )}
       </div>
@@ -712,17 +1168,21 @@ function JobDetail({
   onCancel,
   onRerun,
   onDelete,
+  onDuplicate,
   isCancelling,
   isRerunning,
   isDeleting,
+  isDuplicating,
 }: {
   job: Job;
   onCancel: () => void;
   onRerun: () => void;
   onDelete: () => void;
+  onDuplicate: () => void;
   isCancelling: boolean;
   isRerunning: boolean;
   isDeleting: boolean;
+  isDuplicating: boolean;
 }) {
   const isRunning = job.status === 'running';
   const useLiveStream = isRunning || job.status === 'queued';
@@ -824,6 +1284,35 @@ function JobDetail({
                   Re-run
                 </Button>
               )}
+              {/*
+                Task 24-a Feature 3 — Duplicate job. POSTs to /api/jobs
+                with a payload cloned from the current job's inputPayload
+                (+ cliArgs + outDir, which the API requires) but with a
+                new title (`<original> (copy)`) and the same modelType.
+                On success the parent's duplicateMutation.onSuccess
+                toasts "Duplicated as '<new title>'" and calls
+                setSelectedId(newJob.id) so the new job's detail panel
+                opens immediately. Always available (any job state) so
+                users can clone queued/running jobs to tweak inputs.
+                Disabled while the request is in flight to prevent
+                double-submits.
+              */}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onDuplicate}
+                disabled={isDuplicating}
+                title="Create a copy of this job"
+                aria-label={`Duplicate ${job.title}`}
+                className="btn-press-16e"
+              >
+                {isDuplicating ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Copy className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Duplicate
+              </Button>
               {/*
                 Task 20-c — Markdown report export. Sits between Re-run and
                 Delete. Generates a {job.id}-report.md download with the job's

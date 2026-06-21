@@ -88,7 +88,7 @@ export function Header() {
           >
             <Search className="h-3.5 w-3.5" />
             <span className="flex-1 text-left">Search…</span>
-            <kbd className="kbd-key-20r hidden items-center gap-0.5 sm:inline-flex">
+            <kbd className="kbd-hint-24r kbd-key-20r hidden items-center gap-0.5 sm:inline-flex">
               <CommandIcon className="h-2.5 w-2.5" />K
             </kbd>
           </button>

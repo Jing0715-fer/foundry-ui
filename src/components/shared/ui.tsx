@@ -128,7 +128,14 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
+    <div className={cn(
+      'flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center',
+      // Task 24-c — propagate the Round 23-c refined empty-state styling
+      // (dashed 30% muted border + 4% muted bg + centered column) so every
+      // EmptyState consumer (templates / analytics / jobs / models / lineage /
+      // timeline / compare) picks it up automatically without per-call edits.
+      'empty-state-card-23r',
+    )}>
       <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
         <Icon className="h-6 w-6 text-muted-foreground" />
       </div>

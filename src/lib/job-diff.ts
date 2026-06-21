@@ -919,6 +919,12 @@ export function buildDiffTree(entries: DiffEntry[]): DiffTreeNode[] {
  *  - `model-changed` : stage in both, but `modelType` differs.
  *  - `cli-changed`   : stage in both, same `modelType`, but `cliArgs` differs.
  *  - `identical`     : stage in both, same `modelType` AND same `cliArgs`.
+ *
+ * `leftInputPayload` / `rightInputPayload` carry the raw JSON strings for
+ * stages present in both pipelines (Task 24-b Feature 1). The view layer
+ * diffs these inline via `diffJsonPayloads` when the user expands a stage
+ * row. For one-sided stages (`only-left` / `only-right`), both are
+ * `undefined` because there is nothing to compare.
  */
 export interface PipelineStageDiff {
   title: string;
@@ -926,6 +932,10 @@ export interface PipelineStageDiff {
   rightModelType?: string;
   leftCliArgs?: string;
   rightCliArgs?: string;
+  /** Raw JSON string of the stage's inputPayload on pipeline A (stages present in both only). */
+  leftInputPayload?: string;
+  /** Raw JSON string of the stage's inputPayload on pipeline B (stages present in both only). */
+  rightInputPayload?: string;
   status: 'only-left' | 'only-right' | 'model-changed' | 'cli-changed' | 'identical';
 }
 
@@ -948,6 +958,20 @@ export interface PipelineDiffResult {
 }
 
 /**
+ * Structural shape of a pipeline stage as accepted by `diffPipelines`. This
+ * is a superset-compatible subset of the `PipelineStage` interface exported
+ * by the Pipeline Builder view — we only require the fields we actually
+ * compare, and treat `inputPayload` as optional (Task 24-b Feature 1).
+ */
+export interface PipelineStageInput {
+  title: string;
+  modelType: string;
+  cliArgs: string;
+  /** Optional raw JSON string — when present on both sides, surfaced on the diff row. */
+  inputPayload?: string;
+}
+
+/**
  * Compare two saved pipelines' stage lists. Stages are matched by `title`
  * (case-insensitive, first occurrence wins on duplicates within a side).
  *
@@ -957,6 +981,10 @@ export interface PipelineDiffResult {
  *  - Title only in left  -> `only-left`.
  *  - Title only in right -> `only-right`.
  *
+ * For stages present in both pipelines, the raw `inputPayload` JSON strings
+ * are surfaced on the row (Task 24-b Feature 1) so the view layer can diff
+ * them inline via `diffJsonPayloads`. One-sided stages carry no inputPayload.
+ *
  * Stages render in left's order first, then right-only stages in right's
  * order (mirrors `diffMetrics` / `diffOutputFiles`).
  *
@@ -965,14 +993,21 @@ export interface PipelineDiffResult {
  * helper stays decoupled from the view layer.
  */
 export function diffPipelines(
-  left: { name: string; stages: { title: string; modelType: string; cliArgs: string }[] },
-  right: { name: string; stages: { title: string; modelType: string; cliArgs: string }[] },
+  left: { name: string; stages: PipelineStageInput[] },
+  right: { name: string; stages: PipelineStageInput[] },
 ): PipelineDiffResult {
-  const rightByTitle = new Map<string, { modelType: string; cliArgs: string }>();
+  const rightByTitle = new Map<
+    string,
+    { modelType: string; cliArgs: string; inputPayload?: string }
+  >();
   for (const s of right.stages) {
     const key = (s.title ?? '').toLowerCase();
     if (!rightByTitle.has(key)) {
-      rightByTitle.set(key, { modelType: s.modelType, cliArgs: s.cliArgs });
+      rightByTitle.set(key, {
+        modelType: s.modelType,
+        cliArgs: s.cliArgs,
+        inputPayload: s.inputPayload,
+      });
     }
   }
 
@@ -994,6 +1029,11 @@ export function diffPipelines(
         rightModelType: r.modelType,
         leftCliArgs: s.cliArgs,
         rightCliArgs: r.cliArgs,
+        // Surface raw inputPayload strings for both sides so the view can
+        // diff them inline. Only carried for matched stages — one-sided
+        // stages have nothing to compare.
+        leftInputPayload: s.inputPayload,
+        rightInputPayload: r.inputPayload,
         status: modelSame ? (cliSame ? 'identical' : 'cli-changed') : 'model-changed',
       });
     } else {

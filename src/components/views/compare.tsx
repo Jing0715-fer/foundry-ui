@@ -1507,7 +1507,7 @@ function JobSummaryCard({ job, accent }: { job: Job; accent: string }) {
   const r = job.result;
   const keyMetric = r?.metrics[0];
   return (
-    <Card className="hover-tilt-23r card-glow-16e card-hover-lift hover-lift-card-19r card-sheen-19r stat-card-23r relative overflow-hidden">
+    <Card className="hover-tilt-23r hover-glow-24r card-glow-16e card-hover-lift hover-lift-card-19r card-sheen-19r stat-card-23r relative overflow-hidden">
       <div
         className="absolute inset-x-0 top-0 h-1"
         style={{ backgroundColor: accent }}

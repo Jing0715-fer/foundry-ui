@@ -1,0 +1,1032 @@
+     1→/**
+     2→ * Pure helpers for deep-diffing two JSON payloads and CLI arg strings.
+     3→ *
+     4→ * Used by the Job Diff view (`src/components/views/job-diff.tsx`) to
+     5→ * compute a structured side-by-side comparison of two jobs' inputPayload
+     6→ * (JSON) and cliArgs (whitespace-separated tokens).
+     7→ *
+     8→ * Also includes match-by-label helpers for diffing two completed jobs'
+     9→ * result surfaces: `metrics`, `outputFiles`, and `sequences`. These power
+    10→ * the three result-side diff sections added after the CLI args diff.
+    11→ *
+    12→ * All functions are pure (no side effects, no I/O) so they can be
+    13→ * unit-tested in isolation and safely memoized at the call site.
+    14→ */
+    15→
+    16→import type { JobResult } from '@/lib/types';
+    17→
+    18→/** Status of a single diff entry — drives row styling in the UI. */
+    19→export type DiffStatus = 'equal' | 'added' | 'removed' | 'changed' | 'type-changed';
+    20→
+    21→/** A single row in a deep diff between two JSON payloads. */
+    22→export interface DiffEntry {
+    23→  /** Dotted key path, e.g. `contigmap.contig_str` or `inputs[0].pdb`. */
+    24→  key: string;
+    25→  /** Type name of the left value (`undefined` for added rows). */
+    26→  leftType: string;
+    27→  /** Type name of the right value (`undefined` for removed rows). */
+    28→  rightType: string;
+    29→  /** Raw left value (unknown — JSON.parse result). */
+    30→  left: unknown;
+    31→  /** Raw right value (unknown — JSON.parse result). */
+    32→  right: unknown;
+    33→  /** Diff status — drives row border color. */
+    34→  status: DiffStatus;
+    35→}
+    36→
+    37→/** Counts of each diff status, for the summary card row. */
+    38→export interface DiffSummary {
+    39→  added: number;
+    40→  removed: number;
+    41→  changed: number;
+    42→  typeChanged: number;
+    43→  equal: number;
+    44→}
+    45→
+    46→/**
+    47→ * Return a short type name for a JSON-parsed value. We deliberately avoid
+    48→ * `typeof`'s quirks (e.g. `null` is `object`) and use a stricter scheme:
+    49→ *  - `null` -> "null"
+    50→ *  - arrays -> "array"
+    51→ *  - plain objects -> "object"
+    52→ *  - everything else -> typeof result
+    53→ */
+    54→export function typeName(value: unknown): string {
+    55→  if (value === null) return 'null';
+    56→  if (Array.isArray(value)) return 'array';
+    57→  return typeof value;
+    58→}
+    59→
+    60→/**
+    61→ * Deep equality check via JSON.stringify. Sufficient for JSON-parsed values
+    62→ * (no functions / symbols / circular refs). Both undefined values are equal.
+    63→ */
+    64→function deepEqual(a: unknown, b: unknown): boolean {
+    65→  if (a === undefined && b === undefined) return true;
+    66→  if (a === undefined || b === undefined) return false;
+    67→  try {
+    68→    return JSON.stringify(a) === JSON.stringify(b);
+    69→  } catch {
+    70→    // Should never happen for JSON-parsed values, but guard against weirdness.
+    71→    return a === b;
+    72→  }
+    73→}
+    74→
+    75→/**
+    76→ * Recursively diff two parsed JSON values and push DiffEntry rows into `out`.
+    77→ *
+    78→ * - For plain objects: iterate over the union of keys (sorted for stable
+    79→ *   ordering), recurse into keys present in both, or emit added/removed
+    80→ *   entries for keys present in only one side.
+    81→ * - For arrays: compare index-by-index up to the longer length. Trailing
+    82→ *   indices on the longer side become added/removed entries. If lengths
+    83→ *   differ, we emit a synthetic `[length]` row noting the mismatch.
+    84→ * - For primitives (or mismatched types): emit a single leaf entry.
+    85→ */
+    86→function diffRecursive(
+    87→  left: unknown,
+    88→  right: unknown,
+    89→  path: string,
+    90→  out: DiffEntry[],
+    91→): void {
+    92→  const lt = typeName(left);
+    93→  const rt = typeName(right);
+    94→
+    95→  // Type mismatch -> single type-changed leaf (no recursion).
+    96→  if (lt !== rt) {
+    97→    out.push({
+    98→      key: path,
+    99→      leftType: lt,
+   100→      rightType: rt,
+   101→      left,
+   102→      right,
+   103→      status: 'type-changed',
+   104→    });
+   105→    return;
+   106→  }
+   107→
+   108→  // Both null or both primitives -> compare for equality.
+   109→  if (lt !== 'array' && lt !== 'object') {
+   110→    out.push({
+   111→      key: path,
+   112→      leftType: lt,
+   113→      rightType: rt,
+   114→      left,
+   115→      right,
+   116→      status: deepEqual(left, right) ? 'equal' : 'changed',
+   117→    });
+   118→    return;
+   119→  }
+   120→
+   121→  // Both arrays -> index-by-index comparison + length mismatch note.
+   122→  if (lt === 'array') {
+   123→    const la = left as unknown[];
+   124→    const ra = right as unknown[];
+   125→    const max = Math.max(la.length, ra.length);
+   126→    for (let i = 0; i < max; i++) {
+   127→      const childPath = `${path}[${i}]`;
+   128→      const lItem = i < la.length ? la[i] : undefined;
+   129→      const rItem = i < ra.length ? ra[i] : undefined;
+   130→      if (i >= la.length) {
+   131→        out.push({
+   132→          key: childPath,
+   133→          leftType: 'undefined',
+   134→          rightType: typeName(rItem),
+   135→          left: undefined,
+   136→          right: rItem,
+   137→          status: 'added',
+   138→        });
+   139→      } else if (i >= ra.length) {
+   140→        out.push({
+   141→          key: childPath,
+   142→          leftType: typeName(lItem),
+   143→          rightType: 'undefined',
+   144→          left: lItem,
+   145→          right: undefined,
+   146→          status: 'removed',
+   147→        });
+   148→      } else {
+   149→        diffRecursive(lItem, rItem, childPath, out);
+   150→      }
+   151→    }
+   152→    // If lengths differ, surface it as an explicit synthetic row so the
+   153→    // summary "changed" count captures the structural mismatch.
+   154→    if (la.length !== ra.length) {
+   155→      out.push({
+   156→        key: `${path}.length`,
+   157→        leftType: 'number',
+   158→        rightType: 'number',
+   159→        left: la.length,
+   160→        right: ra.length,
+   161→        status: 'changed',
+   162→      });
+   163→    }
+   164→    return;
+   165→  }
+   166→
+   167→  // Both plain objects -> union of keys, sorted for stable ordering.
+   168→  const lo = left as Record<string, unknown>;
+   169→  const ro = right as Record<string, unknown>;
+   170→  const keys = Array.from(new Set([...Object.keys(lo), ...Object.keys(ro)])).sort();
+   171→  for (const key of keys) {
+   172→    const childPath = path ? `${path}.${key}` : key;
+   173→    const hasL = Object.prototype.hasOwnProperty.call(lo, key);
+   174→    const hasR = Object.prototype.hasOwnProperty.call(ro, key);
+   175→    if (hasL && !hasR) {
+   176→      out.push({
+   177→        key: childPath,
+   178→        leftType: typeName(lo[key]),
+   179→        rightType: 'undefined',
+   180→        left: lo[key],
+   181→        right: undefined,
+   182→        status: 'removed',
+   183→      });
+   184→    } else if (!hasL && hasR) {
+   185→      out.push({
+   186→        key: childPath,
+   187→        leftType: 'undefined',
+   188→        rightType: typeName(ro[key]),
+   189→        left: undefined,
+   190→        right: ro[key],
+   191→        status: 'added',
+   192→      });
+   193→    } else {
+   194→      diffRecursive(lo[key], ro[key], childPath, out);
+   195→    }
+   196→  }
+   197→}
+   198→
+   199→/**
+   200→ * Parse two JSON strings and return a flat list of DiffEntry rows.
+   201→ *
+   202→ * Robustness:
+   203→ *  - Empty strings are treated as `null` (so two empty payloads are "equal").
+   204→ *  - Invalid JSON on either side returns a single 'changed' entry whose
+   205→ *    `left`/`right` carry the raw string (so the UI can still display it).
+   206→ *  - Top-level primitives (not object/array) produce a single row at path "".
+   207→ */
+   208→export function diffJsonPayloads(leftStr: string, rightStr: string): DiffEntry[] {
+   209→  const leftTrimmed = (leftStr ?? '').trim();
+   210→  const rightTrimmed = (rightStr ?? '').trim();
+   211→
+   212→  let leftVal: unknown = null;
+   213→  let rightVal: unknown = null;
+   214→  let leftErr: string | null = null;
+   215→  let rightErr: string | null = null;
+   216→
+   217→  if (leftTrimmed) {
+   218→    try {
+   219→      leftVal = JSON.parse(leftTrimmed);
+   220→    } catch (e) {
+   221→      leftErr = (e as Error).message;
+   222→    }
+   223→  }
+   224→  if (rightTrimmed) {
+   225→    try {
+   226→      rightVal = JSON.parse(rightTrimmed);
+   227→    } catch (e) {
+   228→      rightErr = (e as Error).message;
+   229→    }
+   230→  }
+   231→
+   232→  // If either side failed to parse, surface as a single 'changed' entry
+   233→  // carrying the raw text (the UI will render it as a <pre>).
+   234→  if (leftErr || rightErr) {
+   235→    return [
+   236→      {
+   237→        key: leftErr && rightErr ? '<invalid JSON on both sides>' : leftErr ? '<invalid JSON on Job A>' : '<invalid JSON on Job B>',
+   238→        leftType: leftErr ? 'parse-error' : typeName(leftVal),
+   239→        rightType: rightErr ? 'parse-error' : typeName(rightVal),
+   240→        left: leftErr ? leftStr : leftVal,
+   241→        right: rightErr ? rightStr : rightVal,
+   242→        status: 'changed',
+   243→      },
+   244→    ];
+   245→  }
+   246→
+   247→  const out: DiffEntry[] = [];
+   248→  diffRecursive(leftVal, rightVal, '', out);
+   249→  return out;
+   250→}
+   251→
+   252→/** CLI args diff — set operations over whitespace-split tokens. */
+   253→export interface CliArgsDiff {
+   254→  left: string[];
+   255→  right: string[];
+   256→  common: string[];
+   257→  leftOnly: string[];
+   258→  rightOnly: string[];
+   259→}
+   260→
+   261→/**
+   262→ * Split two CLI arg strings on whitespace and compute set operations.
+   263→ *
+   264→ * - `left` / `right`: the raw split tokens (deduplicated, order preserved).
+   265→ * - `common`: tokens present in BOTH (preserves left's order).
+   266→ * - `leftOnly` / `rightOnly`: set differences (preserves each side's order).
+   267→ *
+   268→ * We use string equality (not key=value parsing) so this stays simple and
+   269→ * agnostic to the underlying CLI grammar — a future enhancement could parse
+   270→ * `key=value` pairs and compare values per key.
+   271→ */
+   272→export function diffCliArgs(left: string, right: string): CliArgsDiff {
+   273→  const split = (s: string): string[] => {
+   274→    const trimmed = (s ?? '').trim();
+   275→    if (!trimmed) return [];
+   276→    // Match runs of non-whitespace (handles spaces, tabs, newlines).
+   277→    const tokens = trimmed.match(/\S+/g) ?? [];
+   278→    // Dedupe while preserving insertion order.
+   279→    const seen = new Set<string>();
+   280→    const out: string[] = [];
+   281→    for (const t of tokens) {
+   282→      if (!seen.has(t)) {
+   283→        seen.add(t);
+   284→        out.push(t);
+   285→      }
+   286→    }
+   287→    return out;
+   288→  };
+   289→
+   290→  const leftArr = split(left);
+   291→  const rightArr = split(right);
+   292→
+   293→  const rightSet = new Set(rightArr);
+   294→  const leftSet = new Set(leftArr);
+   295→
+   296→  const common: string[] = [];
+   297→  const leftOnly: string[] = [];
+   298→  for (const t of leftArr) {
+   299→    if (rightSet.has(t)) common.push(t);
+   300→    else leftOnly.push(t);
+   301→  }
+   302→  const rightOnly = rightArr.filter((t) => !leftSet.has(t));
+   303→
+   304→  return { left: leftArr, right: rightArr, common, leftOnly, rightOnly };
+   305→}
+   306→
+   307→/**
+   308→ * Tally DiffEntry rows by status. Used by the summary card row in the UI.
+   309→ * `type-changed` is counted separately (not folded into `changed`).
+   310→ */
+   311→export function summarizeDiff(entries: DiffEntry[]): DiffSummary {
+   312→  const summary: DiffSummary = {
+   313→    added: 0,
+   314→    removed: 0,
+   315→    changed: 0,
+   316→    typeChanged: 0,
+   317→    equal: 0,
+   318→  };
+   319→  for (const e of entries) {
+   320→    switch (e.status) {
+   321→      case 'added':
+   322→        summary.added += 1;
+   323→        break;
+   324→      case 'removed':
+   325→        summary.removed += 1;
+   326→        break;
+   327→      case 'changed':
+   328→        summary.changed += 1;
+   329→        break;
+   330→      case 'type-changed':
+   331→        summary.typeChanged += 1;
+   332→        break;
+   333→      case 'equal':
+   334→        summary.equal += 1;
+   335→        break;
+   336→    }
+   337→  }
+   338→  return summary;
+   339→}
+   340→
+   341→// ---------------------------------------------------------------------------
+   342→// Result-surface diff helpers (metrics / outputFiles / sequences)
+   343→// ---------------------------------------------------------------------------
+   344→
+   345→/** A single metric (label-value pair) compared across two jobs' results. */
+   346→export interface MetricDiff {
+   347→  /** Metric label, matched case-insensitively across the two sides. */
+   348→  label: string;
+   349→  /** Job A's metric value (null if the metric only exists in Job B). */
+   350→  leftValue: string | null;
+   351→  /** Job B's metric value (null if the metric only exists in Job A). */
+   352→  rightValue: string | null;
+   353→  /** Optional hint for Job A's value. */
+   354→  leftHint?: string;
+   355→  /** Optional hint for Job B's value. */
+   356→  rightHint?: string;
+   357→  status: 'equal' | 'changed' | 'only-left' | 'only-right';
+   358→}
+   359→
+   360→/**
+   361→ * Match metrics across two jobs' results by `label` (case-insensitive) and
+   362→ * produce a row per union-of-labels.
+   363→ *
+   364→ *  - Matched labels with string-equal values -> `equal`.
+   365→ *  - Matched labels with differing values -> `changed`.
+   366→ *  - Labels only in left -> `only-left`.
+   367→ *  - Labels only in right -> `only-right`.
+   368→ *
+   369→ * Labels are rendered in the order: left's original order (preserving the
+   370→ * designer's intent), followed by right-only labels in right's order.
+   371→ */
+   372→export function diffMetrics(
+   373→  left: JobResult['metrics'] | undefined | null,
+   374→  right: JobResult['metrics'] | undefined | null,
+   375→): MetricDiff[] {
+   376→  const leftArr = left ?? [];
+   377→  const rightArr = right ?? [];
+   378→
+   379→  // Build a case-insensitive lookup of right's metrics, but keep track of
+   380→  // the original right labels so we can preserve their casing on render.
+   381→  const rightByKey = new Map<string, { value: string; hint?: string; originalLabel: string }>();
+   382→  for (const m of rightArr) {
+   383→    const key = (m.label ?? '').toLowerCase();
+   384→    // First occurrence wins (mirrors left's behavior below).
+   385→    if (!rightByKey.has(key)) {
+   386→      rightByKey.set(key, { value: m.value, hint: m.hint, originalLabel: m.label });
+   387→    }
+   388→  }
+   389→
+   390→  const seenKeys = new Set<string>();
+   391→  const out: MetricDiff[] = [];
+   392→
+   393→  // Pass 1: walk left's order; emit equal/changed/only-left.
+   394→  for (const m of leftArr) {
+   395→    const key = (m.label ?? '').toLowerCase();
+   396→    if (seenKeys.has(key)) continue; // dedupe within left
+   397→    seenKeys.add(key);
+   398→    const r = rightByKey.get(key);
+   399→    if (r) {
+   400→      out.push({
+   401→        label: m.label,
+   402→        leftValue: m.value,
+   403→        rightValue: r.value,
+   404→        leftHint: m.hint,
+   405→        rightHint: r.hint,
+   406→        status: m.value === r.value ? 'equal' : 'changed',
+   407→      });
+   408→    } else {
+   409→      out.push({
+   410→        label: m.label,
+   411→        leftValue: m.value,
+   412→        rightValue: null,
+   413→        leftHint: m.hint,
+   414→        status: 'only-left',
+   415→      });
+   416→    }
+   417→  }
+   418→
+   419→  // Pass 2: walk right's order; emit only-right for unseen keys.
+   420→  for (const m of rightArr) {
+   421→    const key = (m.label ?? '').toLowerCase();
+   422→    if (seenKeys.has(key)) continue;
+   423→    seenKeys.add(key);
+   424→    out.push({
+   425→      label: m.label,
+   426→      leftValue: null,
+   427→      rightValue: m.value,
+   428→      rightHint: m.hint,
+   429→      status: 'only-right',
+   430→    });
+   431→  }
+   432→
+   433→  return out;
+   434→}
+   435→
+   436→/** A single output file compared across two jobs' results. */
+   437→export interface OutputFileDiff {
+   438→  /** File name — matched exactly across the two sides. */
+   439→  name: string;
+   440→  /** File kind in Job A (undefined if the file only exists in Job B). */
+   441→  leftKind?: string;
+   442→  /** File kind in Job B (undefined if the file only exists in Job A). */
+   443→  rightKind?: string;
+   444→  /** File size in bytes in Job A. */
+   445→  leftSize?: number;
+   446→  /** File size in bytes in Job B. */
+   447→  rightSize?: number;
+   448→  status: 'equal' | 'changed' | 'only-left' | 'only-right';
+   449→  /** rightSize - leftSize, only present when both sizes are known. */
+   450→  sizeDelta?: number;
+   451→}
+   452→
+   453→/**
+   454→ * Match output files across two jobs' results by `name` and produce a row
+   455→ * per union-of-names.
+   456→ *
+   457→ *  - Matched name + same kind + same size -> `equal`.
+   458→ *  - Matched name but kind or size differ -> `changed` (with sizeDelta).
+   459→ *  - Names only in left -> `only-left`. Only in right -> `only-right`.
+   460→ *
+   461→ * Names are rendered in left's order first, then right-only names in right's
+   462→ * order (mirroring `diffMetrics`).
+   463→ */
+   464→export function diffOutputFiles(
+   465→  left: JobResult['outputFiles'] | undefined | null,
+   466→  right: JobResult['outputFiles'] | undefined | null,
+   467→): OutputFileDiff[] {
+   468→  const leftArr = left ?? [];
+   469→  const rightArr = right ?? [];
+   470→
+   471→  const rightByName = new Map<string, { kind: string; sizeBytes: number }>();
+   472→  for (const f of rightArr) {
+   473→    if (!rightByName.has(f.name)) {
+   474→      rightByName.set(f.name, { kind: f.kind, sizeBytes: f.sizeBytes });
+   475→    }
+   476→  }
+   477→
+   478→  const seenNames = new Set<string>();
+   479→  const out: OutputFileDiff[] = [];
+   480→
+   481→  for (const f of leftArr) {
+   482→    if (seenNames.has(f.name)) continue;
+   483→    seenNames.add(f.name);
+   484→    const r = rightByName.get(f.name);
+   485→    if (r) {
+   486→      const sameKind = f.kind === r.kind;
+   487→      const sameSize = f.sizeBytes === r.sizeBytes;
+   488→      const status: OutputFileDiff['status'] =
+   489→        sameKind && sameSize ? 'equal' : 'changed';
+   490→      out.push({
+   491→        name: f.name,
+   492→        leftKind: f.kind,
+   493→        rightKind: r.kind,
+   494→        leftSize: f.sizeBytes,
+   495→        rightSize: r.sizeBytes,
+   496→        status,
+   497→        sizeDelta: r.sizeBytes - f.sizeBytes,
+   498→      });
+   499→    } else {
+   500→      out.push({
+   501→        name: f.name,
+   502→        leftKind: f.kind,
+   503→        leftSize: f.sizeBytes,
+   504→        status: 'only-left',
+   505→      });
+   506→    }
+   507→  }
+   508→
+   509→  for (const f of rightArr) {
+   510→    if (seenNames.has(f.name)) continue;
+   511→    seenNames.add(f.name);
+   512→    out.push({
+   513→      name: f.name,
+   514→      rightKind: f.kind,
+   515→      rightSize: f.sizeBytes,
+   516→      status: 'only-right',
+   517→    });
+   518→  }
+   519→
+   520→  return out;
+   521→}
+   522→
+   523→/** A single sequence (label + sequence string) compared across two jobs. */
+   524→export interface SequenceDiff {
+   525→  /** Sequence label, matched exactly across the two sides. */
+   526→  label: string;
+   527→  /** Job A's sequence string (null if the label only exists in Job B). */
+   528→  leftSequence: string | null;
+   529→  /** Job B's sequence string (null if the label only exists in Job A). */
+   530→  rightSequence: string | null;
+   531→  /** Optional description for Job A's sequence. */
+   532→  leftDescription?: string;
+   533→  /** Optional description for Job B's sequence. */
+   534→  rightDescription?: string;
+   535→  status: 'equal' | 'changed' | 'only-left' | 'only-right';
+   536→  /**
+   537→   * Hamming distance (count of positions where characters differ) when both
+   538→   * sequences are present and have the same length. Undefined when lengths
+   539→   * differ or when the row is one-sided.
+   540→   */
+   541→  hammingDistance?: number;
+   542→}
+   543→
+   544→/**
+   545→ * Compute the Hamming distance between two equal-length strings — i.e. the
+   546→ * count of positions where characters differ. Returns `null` if the lengths
+   547→ * differ (Hamming distance is undefined for unequal lengths).
+   548→ */
+   549→export function computeHammingDistance(a: string, b: string): number | null {
+   550→  if (a.length !== b.length) return null;
+   551→  let count = 0;
+   552→  for (let i = 0; i < a.length; i++) {
+   553→    if (a[i] !== b[i]) count += 1;
+   554→  }
+   555→  return count;
+   556→}
+   557→
+   558→/**
+   559→ * Match sequences across two jobs' results by `label` and produce a row per
+   560→ * union-of-labels.
+   561→ *
+   562→ *  - Matched label + identical sequence -> `equal`.
+   563→ *  - Matched label + differing sequence -> `changed` (with `hammingDistance`
+   564→ *    populated if lengths are equal, otherwise undefined).
+   565→ *  - Labels only in left -> `only-left`. Only in right -> `only-right`.
+   566→ *
+   567→ * Labels are rendered in left's order first, then right-only labels in
+   568→ * right's order.
+   569→ */
+   570→export function diffSequences(
+   571→  left: JobResult['sequences'] | undefined | null,
+   572→  right: JobResult['sequences'] | undefined | null,
+   573→): SequenceDiff[] {
+   574→  const leftArr = left ?? [];
+   575→  const rightArr = right ?? [];
+   576→
+   577→  const rightByLabel = new Map<string, { sequence: string; description?: string }>();
+   578→  for (const s of rightArr) {
+   579→    if (!rightByLabel.has(s.label)) {
+   580→      rightByLabel.set(s.label, { sequence: s.sequence, description: s.description });
+   581→    }
+   582→  }
+   583→
+   584→  const seenLabels = new Set<string>();
+   585→  const out: SequenceDiff[] = [];
+   586→
+   587→  for (const s of leftArr) {
+   588→    if (seenLabels.has(s.label)) continue;
+   589→    seenLabels.add(s.label);
+   590→    const r = rightByLabel.get(s.label);
+   591→    if (r) {
+   592→      const same = s.sequence === r.sequence;
+   593→      const hamming = same ? undefined : computeHammingDistance(s.sequence, r.sequence) ?? undefined;
+   594→      out.push({
+   595→        label: s.label,
+   596→        leftSequence: s.sequence,
+   597→        rightSequence: r.sequence,
+   598→        leftDescription: s.description,
+   599→        rightDescription: r.description,
+   600→        status: same ? 'equal' : 'changed',
+   601→        hammingDistance: hamming,
+   602→      });
+   603→    } else {
+   604→      out.push({
+   605→        label: s.label,
+   606→        leftSequence: s.sequence,
+   607→        rightSequence: null,
+   608→        leftDescription: s.description,
+   609→        status: 'only-left',
+   610→      });
+   611→    }
+   612→  }
+   613→
+   614→  for (const s of rightArr) {
+   615→    if (seenLabels.has(s.label)) continue;
+   616→    seenLabels.add(s.label);
+   617→    out.push({
+   618→      label: s.label,
+   619→      leftSequence: null,
+   620→      rightSequence: s.sequence,
+   621→      rightDescription: s.description,
+   622→      status: 'only-right',
+   623→    });
+   624→  }
+   625→
+   626→  return out;
+   627→}
+   628→
+   629→// ---------------------------------------------------------------------------
+   630→// Tree-view helpers (Task 23-b Feature 1)
+   631→// ---------------------------------------------------------------------------
+   632→
+   633→/**
+   634→ * A node in a hierarchical view of a flat DiffEntry list. Built by
+   635→ * `buildDiffTree` from the flat dotted-path entries produced by
+   636→ * `diffJsonPayloads`.
+   637→ *
+   638→ *  - `key` is the local segment name (e.g. `"contig_str"` or `"[0]"`).
+   639→ *  - `path` is the full dotted path (e.g. `"contigmap.contig_str"`).
+   640→ *  - `status` is the entry's own status for leaf nodes, or the "worst"
+   641→ *    descendant status for internal nodes (so a collapsed parent can show a
+   642→ *    colored badge summarizing its subtree).
+   643→ *  - `leftValue`/`rightValue`/`leftType`/`rightType` are the entry's data for
+   644→ *    leaf nodes. For internal nodes without their own entry, types are
+   645→ *    derived (`"object"` or `"array"`) and values are `undefined`.
+   646→ *  - `children` is the recursive subtree. Empty for leaves.
+   647→ *  - `isLeaf` is `true` when the node has no children (scalar value or
+   648→ *    type-changed row).
+   649→ */
+   650→export interface DiffTreeNode {
+   651→  key: string;
+   652→  path: string;
+   653→  status: DiffStatus;
+   654→  leftValue: unknown;
+   655→  rightValue: unknown;
+   656→  leftType: string;
+   657→  rightType: string;
+   658→  children: DiffTreeNode[];
+   659→  isLeaf: boolean;
+   660→}
+   661→
+   662→/** Internal: trie node used while building. */
+   663→interface DiffTrieNode {
+   664→  segment: string;
+   665→  path: string;
+   666→  entry: DiffEntry | null;
+   667→  children: Map<string, DiffTrieNode>;
+   668→}
+   669→
+   670→/** Status severity ranking — higher = worse. Used to pick "worst descendant". */
+   671→const STATUS_RANK: Record<DiffStatus, number> = {
+   672→  equal: 0,
+   673→  'type-changed': 1,
+   674→  changed: 2,
+   675→  added: 3,
+   676→  removed: 4,
+   677→};
+   678→
+   679→/**
+   680→ * Pick the worst (highest-severity) status from a non-empty list. Returns
+   681→ * `'equal'` for an empty list (defensive — should never happen in practice
+   682→ * because internal nodes always have at least one descendant).
+   683→ */
+   684→function worstStatus(statuses: DiffStatus[]): DiffStatus {
+   685→  if (statuses.length === 0) return 'equal';
+   686→  let worst: DiffStatus = 'equal';
+   687→  let worstRank = -1;
+   688→  for (const s of statuses) {
+   689→    const r = STATUS_RANK[s];
+   690→    if (r > worstRank) {
+   691→      worst = s;
+   692→      worstRank = r;
+   693→    }
+   694→  }
+   695→  return worst;
+   696→}
+   697→
+   698→/** Internal: a parsed path segment — either an object key or an array index. */
+   699→interface PathSegment {
+   700→  /** Raw segment text, e.g. `"contigmap"` or `"[0]"`. */
+   701→  raw: string;
+   702→  /** True if this segment is an array index like `[0]`. */
+   703→  isIndex: boolean;
+   704→}
+   705→
+   706→/**
+   707→ * Internal: split a dotted path (with optional `[i]` array indices) into
+   708→ * segments. Examples:
+   709→ *  - `"contigmap.contig_str"` -> `[{raw:"contigmap"}, {raw:"contig_str"}]`
+   710→ *  - `"inputs[0].pdb"`        -> `[{raw:"inputs"}, {raw:"[0]", isIndex:true}, {raw:"pdb"}]`
+   711→ *  - `""`                     -> `[]` (root-level primitive diff)
+   712→ *  - `"length"`               -> `[{raw:"length"}]`
+   713→ */
+   714→function splitDiffPath(path: string): PathSegment[] {
+   715→  const segments: PathSegment[] = [];
+   716→  let i = 0;
+   717→  while (i < path.length) {
+   718→    const ch = path[i];
+   719→    if (ch === '.') {
+   720→      i++;
+   721→      continue;
+   722→    }
+   723→    if (ch === '[') {
+   724→      const end = path.indexOf(']', i);
+   725→      if (end === -1) {
+   726→        // Malformed — treat the rest as a literal key segment.
+   727→        segments.push({ raw: path.slice(i), isIndex: false });
+   728→        break;
+   729→      }
+   730→      segments.push({ raw: path.slice(i, end + 1), isIndex: true });
+   731→      i = end + 1;
+   732→    } else {
+   733→      let end = i;
+   734→      while (end < path.length && path[end] !== '.' && path[end] !== '[') {
+   735→        end++;
+   736→      }
+   737→      segments.push({ raw: path.slice(i, end), isIndex: false });
+   738→      i = end;
+   739→    }
+   740→  }
+   741→  return segments;
+   742→}
+   743→
+   744→/** Internal: join a parent path with a segment, mirroring `splitDiffPath`. */
+   745→function joinDiffPath(prefix: string, segment: PathSegment): string {
+   746→  if (segment.isIndex) {
+   747→    return prefix + segment.raw; // e.g. "inputs" + "[0]" = "inputs[0]"
+   748→  }
+   749→  return prefix ? `${prefix}.${segment.raw}` : segment.raw;
+   750→}
+   751→
+   752→/** Internal: create a fresh empty trie node. */
+   753→function newTrieNode(segment: string, path: string): DiffTrieNode {
+   754→  return { segment, path, entry: null, children: new Map() };
+   755→}
+   756→
+   757→/** Internal: collect all statuses in a subtree (DFS) for "worst descendant". */
+   758→function collectSubtreeStatuses(nodes: DiffTreeNode[]): DiffStatus[] {
+   759→  const out: DiffStatus[] = [];
+   760→  const walk = (ns: DiffTreeNode[]): void => {
+   761→    for (const n of ns) {
+   762→      out.push(n.status);
+   763→      if (n.children.length > 0) walk(n.children);
+   764→    }
+   765→  };
+   766→  walk(nodes);
+   767→  return out;
+   768→}
+   769→
+   770→/**
+   771→ * Internal: convert a trie node into a DiffTreeNode. Recursively converts
+   772→ * children. Sorts children so object-key children come first (alphabetical),
+   773→ * then array-index children (numeric).
+   774→ */
+   775→function convertTrieNode(node: DiffTrieNode): DiffTreeNode {
+   776→  const childTrieNodes = Array.from(node.children.values()).sort((a, b) => {
+   777→    const aIsIdx = a.segment.startsWith('[');
+   778→    const bIsIdx = b.segment.startsWith('[');
+   779→    if (aIsIdx !== bIsIdx) return aIsIdx ? 1 : -1; // keys before indices
+   780→    if (aIsIdx) {
+   781→      const aNum = parseInt(a.segment.slice(1, -1), 10);
+   782→      const bNum = parseInt(b.segment.slice(1, -1), 10);
+   783→      const aN = Number.isNaN(aNum) ? 0 : aNum;
+   784→      const bN = Number.isNaN(bNum) ? 0 : bNum;
+   785→      return aN - bN;
+   786→    }
+   787→    return a.segment.localeCompare(b.segment);
+   788→  });
+   789→  const childNodes = childTrieNodes.map(convertTrieNode);
+   790→  const isLeaf = childNodes.length === 0;
+   791→
+   792→  let status: DiffStatus;
+   793→  let leftValue: unknown;
+   794→  let rightValue: unknown;
+   795→  let leftType: string;
+   796→  let rightType: string;
+   797→
+   798→  if (node.entry) {
+   799→    // The node has its own DiffEntry — use its data.
+   800→    status = node.entry.status;
+   801→    leftValue = node.entry.left;
+   802→    rightValue = node.entry.right;
+   803→    leftType = node.entry.leftType;
+   804→    rightType = node.entry.rightType;
+   805→    // Defensive: if there are also children (rare/never with diffRecursive),
+   806→    // bump the status to the worst of self + descendants.
+   807→    if (!isLeaf) {
+   808→      const childStatuses = collectSubtreeStatuses(childNodes);
+   809→      status = worstStatus([status, ...childStatuses]);
+   810→    }
+   811→  } else {
+   812→    // Internal node without its own entry — derive status from descendants.
+   813→    const childStatuses = collectSubtreeStatuses(childNodes);
+   814→    status = worstStatus(childStatuses);
+   815→    leftValue = undefined;
+   816→    rightValue = undefined;
+   817→    // Derive types: array if any child is an index, else object.
+   818→    const hasIndexChild = Array.from(node.children.keys()).some((k) => k.startsWith('['));
+   819→    leftType = hasIndexChild ? 'array' : 'object';
+   820→    rightType = leftType;
+   821→  }
+   822→
+   823→  return {
+   824→    key: node.segment,
+   825→    path: node.path,
+   826→    status,
+   827→    leftValue,
+   828→    rightValue,
+   829→    leftType,
+   830→    rightType,
+   831→    children: childNodes,
+   832→    isLeaf,
+   833→  };
+   834→}
+   835→
+   836→/**
+   837→ * Build a hierarchical tree from a flat list of DiffEntry rows (each with a
+   838→ * dotted `key` path). Top-level nodes correspond to the first path segment of
+   839→ * each entry; nested nodes correspond to deeper segments.
+   840→ *
+   841→ * Leaf nodes (no children) carry the entry's own data. Internal nodes carry
+   842→ * the "worst descendant" status so a collapsed parent can be color-coded by
+   843→ * the most severe change in its subtree.
+   844→ *
+   845→ * Edge cases:
+   846→ *  - Empty input -> empty output.
+   847→ *  - A root-level primitive diff (entry with `key === ""`) is wrapped as a
+   848→ *    single synthetic top-level leaf node with `key === "(root)"`.
+   849→ */
+   850→export function buildDiffTree(entries: DiffEntry[]): DiffTreeNode[] {
+   851→  const root: DiffTrieNode = newTrieNode('', '');
+   852→
+   853→  for (const entry of entries) {
+   854→    const segments = splitDiffPath(entry.key);
+   855→    let cur = root;
+   856→    let curPath = '';
+   857→    for (const seg of segments) {
+   858→      curPath = joinDiffPath(curPath, seg);
+   859→      let child = cur.children.get(seg.raw);
+   860→      if (!child) {
+   861→        child = newTrieNode(seg.raw, curPath);
+   862→        cur.children.set(seg.raw, child);
+   863→      }
+   864→      cur = child;
+   865→    }
+   866→    cur.entry = entry;
+   867→  }
+   868→
+   869→  const out: DiffTreeNode[] = Array.from(root.children.values())
+   870→    .sort((a, b) => {
+   871→      const aIsIdx = a.segment.startsWith('[');
+   872→      const bIsIdx = b.segment.startsWith('[');
+   873→      if (aIsIdx !== bIsIdx) return aIsIdx ? 1 : -1;
+   874→      if (aIsIdx) {
+   875→        const aNum = parseInt(a.segment.slice(1, -1), 10);
+   876→        const bNum = parseInt(b.segment.slice(1, -1), 10);
+   877→        const aN = Number.isNaN(aNum) ? 0 : aNum;
+   878→        const bN = Number.isNaN(bNum) ? 0 : bNum;
+   879→        return aN - bN;
+   880→      }
+   881→      return a.segment.localeCompare(b.segment);
+   882→    })
+   883→    .map(convertTrieNode);
+   884→
+   885→  // If the root itself carries an entry (top-level primitive or type-mismatch
+   886→  // diff), wrap it as a synthetic top-level leaf node so it shows up in the
+   887→  // tree. In practice this case has no siblings (diffRecursive emits a single
+   888→  // leaf at path "" and doesn't recurse), so we prepend it standalone.
+   889→  if (root.entry) {
+   890→    return [
+   891→      {
+   892→        key: '(root)',
+   893→        path: '',
+   894→        status: root.entry.status,
+   895→        leftValue: root.entry.left,
+   896→        rightValue: root.entry.right,
+   897→        leftType: root.entry.leftType,
+   898→        rightType: root.entry.rightType,
+   899→        children: [],
+   900→        isLeaf: true,
+   901→      },
+   902→      ...out,
+   903→    ];
+   904→  }
+   905→
+   906→  return out;
+   907→}
+   908→
+   909→// ---------------------------------------------------------------------------
+   910→// Pipeline diff helpers (Task 23-b Feature 2)
+   911→// ---------------------------------------------------------------------------
+   912→
+   913→/**
+   914→ * A single stage compared across two saved pipelines. Stages are matched by
+   915→ * `title` (case-insensitive).
+   916→ *
+   917→ *  - `only-left`  : stage exists only in pipeline A.
+   918→ *  - `only-right` : stage exists only in pipeline B.
+   919→ *  - `model-changed` : stage in both, but `modelType` differs.
+   920→ *  - `cli-changed`   : stage in both, same `modelType`, but `cliArgs` differs.
+   921→ *  - `identical`     : stage in both, same `modelType` AND same `cliArgs`.
+   922→ */
+   923→export interface PipelineStageDiff {
+   924→  title: string;
+   925→  leftModelType?: string;
+   926→  rightModelType?: string;
+   927→  leftCliArgs?: string;
+   928→  rightCliArgs?: string;
+   929→  status: 'only-left' | 'only-right' | 'model-changed' | 'cli-changed' | 'identical';
+   930→}
+   931→
+   932→/** Summary counts for a pipeline stage diff. */
+   933→export interface PipelineDiffSummary {
+   934→  /** Stages only in pipeline B (= only-right count). */
+   935→  added: number;
+   936→  /** Stages only in pipeline A (= only-left count). */
+   937→  removed: number;
+   938→  /** Stages in both with differing modelType OR cliArgs. */
+   939→  changed: number;
+   940→  /** Stages in both with identical modelType AND cliArgs. */
+   941→  identical: number;
+   942→}
+   943→
+   944→/** Result of `diffPipelines` — the per-stage rows + summary counts. */
+   945→export interface PipelineDiffResult {
+   946→  stages: PipelineStageDiff[];
+   947→  summary: PipelineDiffSummary;
+   948→}
+   949→
+   950→/**
+   951→ * Compare two saved pipelines' stage lists. Stages are matched by `title`
+   952→ * (case-insensitive, first occurrence wins on duplicates within a side).
+   953→ *
+   954→ *  - Matched title + same modelType + same cliArgs -> `identical`.
+   955→ *  - Matched title + different modelType           -> `model-changed`.
+   956→ *  - Matched title + same modelType + diff cliArgs -> `cli-changed`.
+   957→ *  - Title only in left  -> `only-left`.
+   958→ *  - Title only in right -> `only-right`.
+   959→ *
+   960→ * Stages render in left's order first, then right-only stages in right's
+   961→ * order (mirrors `diffMetrics` / `diffOutputFiles`).
+   962→ *
+   963→ * The `left`/`right` parameter shape is structural (a subset of the
+   964→ * `PipelineSpec` interface exported by the Pipeline Builder view) so this
+   965→ * helper stays decoupled from the view layer.
+   966→ */
+   967→export function diffPipelines(
+   968→  left: { name: string; stages: { title: string; modelType: string; cliArgs: string }[] },
+   969→  right: { name: string; stages: { title: string; modelType: string; cliArgs: string }[] },
+   970→): PipelineDiffResult {
+   971→  const rightByTitle = new Map<string, { modelType: string; cliArgs: string }>();
+   972→  for (const s of right.stages) {
+   973→    const key = (s.title ?? '').toLowerCase();
+   974→    if (!rightByTitle.has(key)) {
+   975→      rightByTitle.set(key, { modelType: s.modelType, cliArgs: s.cliArgs });
+   976→    }
+   977→  }
+   978→
+   979→  const seenKeys = new Set<string>();
+   980→  const out: PipelineStageDiff[] = [];
+   981→
+   982→  // Pass 1: walk left's order — emit identical/model-changed/cli-changed/only-left.
+   983→  for (const s of left.stages) {
+   984→    const key = (s.title ?? '').toLowerCase();
+   985→    if (seenKeys.has(key)) continue; // dedupe within left
+   986→    seenKeys.add(key);
+   987→    const r = rightByTitle.get(key);
+   988→    if (r) {
+   989→      const modelSame = s.modelType === r.modelType;
+   990→      const cliSame = s.cliArgs === r.cliArgs;
+   991→      out.push({
+   992→        title: s.title,
+   993→        leftModelType: s.modelType,
+   994→        rightModelType: r.modelType,
+   995→        leftCliArgs: s.cliArgs,
+   996→        rightCliArgs: r.cliArgs,
+   997→        status: modelSame ? (cliSame ? 'identical' : 'cli-changed') : 'model-changed',
+   998→      });
+   999→    } else {
+  1000→      out.push({
+  1001→        title: s.title,
+  1002→        leftModelType: s.modelType,
+  1003→        leftCliArgs: s.cliArgs,
+  1004→        status: 'only-left',
+  1005→      });
+  1006→    }
+  1007→  }
+  1008→
+  1009→  // Pass 2: walk right's order — emit only-right for unseen titles.
+  1010→  for (const s of right.stages) {
+  1011→    const key = (s.title ?? '').toLowerCase();
+  1012→    if (seenKeys.has(key)) continue;
+  1013→    seenKeys.add(key);
+  1014→    out.push({
+  1015→      title: s.title,
+  1016→      rightModelType: s.modelType,
+  1017→      rightCliArgs: s.cliArgs,
+  1018→      status: 'only-right',
+  1019→    });
+  1020→  }
+  1021→
+  1022→  const summary: PipelineDiffSummary = { added: 0, removed: 0, changed: 0, identical: 0 };
+  1023→  for (const r of out) {
+  1024→    if (r.status === 'only-right') summary.added += 1;
+  1025→    else if (r.status === 'only-left') summary.removed += 1;
+  1026→    else if (r.status === 'model-changed' || r.status === 'cli-changed') summary.changed += 1;
+  1027→    else summary.identical += 1;
+  1028→  }
+  1029→
+  1030→  return { stages: out, summary };
+  1031→}
+  1032→

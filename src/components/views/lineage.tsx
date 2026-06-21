@@ -1875,7 +1875,7 @@ function DetailPanel({ job, upstreamJobs, downstreamJobs, onSelectJob, onOpenInJ
       {/* Header */}
       <div className="flex items-start gap-2">
         <div
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
+          className="hover-glow-24r flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
           style={{ backgroundColor: MODEL_COLOR[job.modelType] }}
         >
           <Icon className="h-4 w-4" />

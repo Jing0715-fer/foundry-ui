@@ -27,7 +27,7 @@ function CliCommandCard({ command, description }: { command: string; description
   }, [command]);
 
   return (
-    <Card className="depth-shadow-17r transition-all hover:border-primary/30">
+    <Card className="depth-shadow-17r hover-glow-24r transition-all hover:border-primary/30">
       <CardContent className="p-3">
         <div className="group relative">
           <pre className="scrollbar-thin-16e overflow-x-auto rounded-md bg-muted/40 p-2.5 pr-10 font-mono text-xs">
@@ -114,7 +114,7 @@ export function DocsView() {
               <Card key={m.type}>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <div className="icon-badge-24r flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
                       <ModelIcon name={m.icon} className="h-5 w-5" />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -178,7 +178,7 @@ export function DocsView() {
             <CardContent className="space-y-3 p-4">
               <div>
                 <div className="mb-1 text-[11px] uppercase tracking-wider text-muted-foreground">1. Install Foundry</div>
-                <pre className="overflow-x-auto rounded-md bg-muted/40 p-2.5 font-mono text-xs">
+                <pre className="gradient-border-24r overflow-x-auto rounded-md bg-muted/40 p-2.5 font-mono text-xs">
                   pip install "rc-foundry[all]"
                 </pre>
               </div>
@@ -186,7 +186,7 @@ export function DocsView() {
                 <div className="mb-1 text-[11px] uppercase tracking-wider text-muted-foreground">
                   2. Download base model weights
                 </div>
-                <pre className="overflow-x-auto rounded-md bg-muted/40 p-2.5 font-mono text-xs">
+                <pre className="gradient-border-24r overflow-x-auto rounded-md bg-muted/40 p-2.5 font-mono text-xs">
                   foundry install base-models --checkpoint-dir ~/.foundry/checkpoints
                 </pre>
               </div>
@@ -194,7 +194,7 @@ export function DocsView() {
                 <div className="mb-1 text-[11px] uppercase tracking-wider text-muted-foreground">
                   3. List available / installed
                 </div>
-                <pre className="overflow-x-auto rounded-md bg-muted/40 p-2.5 font-mono text-xs">
+                <pre className="gradient-border-24r overflow-x-auto rounded-md bg-muted/40 p-2.5 font-mono text-xs">
 {`foundry list-available
 foundry list-installed`}
                 </pre>
@@ -226,7 +226,7 @@ function ExampleCard({
   onOpen: () => void;
 }) {
   return (
-    <Card>
+    <Card className="hover-glow-24r">
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="text-sm">{title}</CardTitle>

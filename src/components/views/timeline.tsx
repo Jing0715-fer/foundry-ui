@@ -184,7 +184,7 @@ function FilterChip({ active, onClick, children, dot }: FilterChipProps) {
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-all',
+        'focus-ring-soft-24r inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-all',
         active
           ? 'border-primary bg-primary text-primary-foreground shadow-sm'
           : 'border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground',
@@ -206,7 +206,7 @@ interface StatCardProps {
 
 function StatCard({ label, value, hint, icon: Icon, iconClass }: StatCardProps) {
   return (
-    <div className="card-hover-lift rounded-xl border bg-card p-4 shadow-sm">
+    <div className="card-hover-lift hover-glow-24r rounded-xl border bg-card p-4 shadow-sm">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">

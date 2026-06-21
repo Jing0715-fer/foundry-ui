@@ -2998,3 +2998,310 @@ body.tooltips-disabled [data-radix-tooltip] {
     transform: none !important;
   }
 }
+
+/* =========================================================================
+   ROUND 24 — Styling polish (suffix `-24r`)
+   Added by Task 24-c. Focus: bulk-action sticky toolbars, pill-style
+   checkbox filter rows, mode chips with active state, expandable row
+   containers, inline toggle+label groups, gradient borders, kbd shortcut
+   hints, shimmer skeletons (distinct from -23r wave), data bars with fill
+   gradient, icon badges with semantic variants, hover glow halos, and a
+   softer focus ring (muted, distinct from the bright -23r ring) for
+   secondary interactive elements.
+   12 new additive utility classes; none collide with prior rounds'
+   `-14*`/`-15*`/`-16*`/`-17*`/`-18r`/`-19r`/`-20r`/`-21r`/`-22r`/`-23r`
+   classes. All animations honor the prefers-reduced-motion block at the
+   bottom of this section. Uses the project's OKLCH theme tokens via
+   `color-mix(in oklch, …)` — no blue/indigo.
+   ========================================================================= */
+
+/* --- 1. sticky-toolbar-24r — sticky bulk-action toolbar container ---------- */
+/* Apply to bulk-action toolbars that need to stick to the top of the viewport
+   while a list is scrolled. Uses a 95%-card translucent background + 8px
+   backdrop blur so the underlying content stays readable through the toolbar.
+   A faint 12% muted-foreground border + a soft 8%-foreground shadow lift the
+   toolbar off the content without a hard edge. */
+.sticky-toolbar-24r {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in oklch, var(--card) 95%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid color-mix(in oklch, var(--muted-foreground) 12%, transparent);
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 12px -4px color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+/* --- 2. pill-checkbox-24r — pill-style checkbox row ----------------------- */
+/* Apply to filter checkbox labels (model type, category, etc.) to render as
+   pill chips instead of bare rows. 30% muted background + 20% muted-foreground
+   border. Hover bumps to 50% muted. The `.is-checked` modifier flips to a
+   12% primary tint background + 40% primary border + primary text so the
+   active state is clearly readable. */
+.pill-checkbox-24r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in oklch, var(--muted-foreground) 20%, transparent);
+  background: color-mix(in oklch, var(--muted) 30%, transparent);
+  font-size: 0.75rem;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.pill-checkbox-24r:hover {
+  background: color-mix(in oklch, var(--muted) 50%, transparent);
+}
+.pill-checkbox-24r.is-checked {
+  background: color-mix(in oklch, var(--primary) 12%, transparent);
+  border-color: color-mix(in oklch, var(--primary) 40%, transparent);
+  color: var(--primary);
+}
+
+/* --- 3. mode-chip-24r — mode chip with active state ----------------------- */
+/* Apply to mode/filter toggle chips (e.g. layout selector, time-range
+   selector). Base state is muted-foreground with a 150ms all-property
+   transition. The `.is-active` modifier paints a 15% primary background +
+   primary text so the active chip pops without being a heavy primary block.
+   Uppercase + 0.05em letter-spacing read these as "mode" chips at a glance. */
+.mode-chip-24r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-foreground);
+  transition: all 150ms ease;
+}
+.mode-chip-24r.is-active {
+  background: color-mix(in oklch, var(--primary) 15%, transparent);
+  color: var(--primary);
+}
+
+/* --- 4. expand-row-24r — expandable row container ------------------------- */
+/* Apply to the expanded content row beneath a parent row (e.g. timeline /
+   lineage drilldown, analytics TopJobsTable detail). 20% muted background +
+   2px primary-tinted left border indent the content from the parent. The
+   expand-fade-24r keyframe runs once on mount (opacity 0→1, translateY
+   -4px→0) so the row feels like it slides open. */
+.expand-row-24r {
+  background: color-mix(in oklch, var(--muted) 20%, transparent);
+  border-left: 2px solid color-mix(in oklch, var(--primary) 40%, transparent);
+  padding: 0.75rem 1rem;
+  animation: expand-fade-24r 200ms ease-out;
+}
+@keyframes expand-fade-24r {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* --- 5. toggle-label-24r — inline Switch + label group -------------------- */
+/* Apply to a wrapping span around a shadcn Switch + its label, when they
+   should read as a single inline control (e.g. dense preference rows).
+   Muted-foreground base; hover lifts to foreground so the user knows the
+   whole row is the pointer target (not just the switch). */
+.toggle-label-24r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  transition: color 150ms ease;
+}
+.toggle-label-24r:hover {
+  color: var(--foreground);
+}
+
+/* --- 6. gradient-border-24r — gradient border via mask technique ---------- */
+/* Apply to cards / panels that need a subtle 135deg primary → chart-2
+   gradient border. Uses the standard dual-background technique: the first
+   linear-gradient fills the padding-box with the card color (covering the
+   interior), the second linear-gradient paints the border-box with the
+   primary→chart-2 gradient (135deg). transparent outer border so the
+   gradient shows through. */
+.gradient-border-24r {
+  border: 1px solid transparent;
+  background-clip: padding-box, border-box;
+  background-origin: padding-box, border-box;
+  background-image:
+    linear-gradient(var(--card), var(--card)),
+    linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--primary) 50%, transparent),
+      color-mix(in oklch, var(--chart-2) 50%, transparent)
+    );
+}
+
+/* --- 7. kbd-hint-24r — keyboard shortcut hint chip ------------------------ */
+/* Apply to <kbd> elements (or spans) that display a keyboard shortcut hint
+   (e.g. "⌘K", "G P"). Monospace font + 0.625rem size + 600 weight reads as
+   "key cap". 25% muted-foreground border + 40% muted background + 1.25rem
+   min-width/height so single-char and multi-char keys align in a row. */
+.kbd-hint-24r {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 0.25rem;
+  border: 1px solid color-mix(in oklch, var(--muted-foreground) 25%, transparent);
+  background: color-mix(in oklch, var(--muted) 40%, transparent);
+  font-family: ui-monospace, monospace;
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  line-height: 1;
+}
+
+/* --- 8. shimmer-skeleton-24r — shimmer skeleton loading ------------------- */
+/* Apply to inline skeleton placeholders as an alternative to the Round 23
+   `skeleton-wave-23r` (which is a 3-stop wave). This class is a 3-stop
+   linear-gradient (30% → 60% → 30% muted) sized to 200% width so the
+   1.6s linear-infinite animation slides the gradient across, producing a
+   subtle "shimmer" highlight that's visually distinct from the wave. */
+.shimmer-skeleton-24r {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--muted) 30%, transparent) 0%,
+    color-mix(in oklch, var(--muted) 60%, transparent) 50%,
+    color-mix(in oklch, var(--muted) 30%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer-slide-24r 1.6s linear infinite;
+}
+@keyframes shimmer-slide-24r {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* --- 9. data-bar-24r — horizontal data bar with fill gradient ------------- */
+/* Apply to a wrapper div that renders a percentage / progress bar. The
+   wrapper is 0.5rem tall + 9999px rounded + 40% muted background + overflow
+   hidden. Place a child `<div data-fill style={{ width: '60%' }} />` inside
+   — the [data-fill] selector paints a 90deg primary → chart-2 gradient fill
+   that animates its width over 400ms ease-out. */
+.data-bar-24r {
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--muted) 40%, transparent);
+  overflow: hidden;
+  position: relative;
+}
+.data-bar-24r > [data-fill] {
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary), var(--chart-2));
+  border-radius: inherit;
+  transition: width 400ms ease-out;
+}
+
+/* --- 10. icon-badge-24r — icon in a colored badge ------------------------- */
+/* Apply to a wrapper div around an icon to render it inside a 1.75rem square
+   rounded badge. Default variant uses a 12% primary tint + primary color.
+   Variant modifiers swap the tint:
+     .variant-success  → chart-2 (teal in this theme — pass for "good")
+     .variant-warning  → chart-3 (per spec mapping; amber in spec, purple here)
+     .variant-danger   → destructive
+     .variant-neutral  → muted-foreground
+   Compose with Tailwind utilities for additional sizing if needed — note
+   that the -24r width/height will override Tailwind h-X w-X utilities
+   because it's appended later in the CSS source order. */
+.icon-badge-24r {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.5rem;
+  background: color-mix(in oklch, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+.icon-badge-24r.variant-success {
+  background: color-mix(in oklch, var(--chart-2) 12%, transparent);
+  color: var(--chart-2);
+}
+.icon-badge-24r.variant-warning {
+  background: color-mix(in oklch, var(--chart-3) 12%, transparent);
+  color: var(--chart-3);
+}
+.icon-badge-24r.variant-danger {
+  background: color-mix(in oklch, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+}
+.icon-badge-24r.variant-neutral {
+  background: color-mix(in oklch, var(--muted-foreground) 12%, transparent);
+  color: var(--muted-foreground);
+}
+
+/* --- 11. hover-glow-24r — primary-tinted hover glow halo ------------------ */
+/* Apply to clickable cards / links / buttons that should pick up a soft
+   primary-tinted glow on hover. Default state has no shadow (transparent);
+   :hover paints a 1px 30%-primary ring + an 8px 24px -8px 40%-primary halo
+   over 200ms ease-out. Composes cleanly with transform-based hover lifts
+   (e.g. hover-lift-16e, hover-tilt-23r) since this only affects box-shadow. */
+.hover-glow-24r {
+  transition: box-shadow 200ms ease-out;
+}
+.hover-glow-24r:hover {
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--primary) 30%, transparent),
+    0 8px 24px -8px color-mix(in oklch, var(--primary) 40%, transparent);
+}
+
+/* --- 12. focus-ring-soft-24r — soft (muted) focus ring -------------------- */
+/* Apply to secondary interactive elements (links, ghost buttons, list rows)
+   where the bright `focus-ring-bright-23r` primary ring would be too loud.
+   :focus-visible paints a 2px 60%-muted-foreground outline at 2px offset
+   with a 0.25rem border-radius. */
+.focus-ring-soft-24r {
+  outline: none;
+}
+.focus-ring-soft-24r:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--muted-foreground) 60%, transparent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+/* --- prefers-reduced-motion — disable all Task 24-r animations ------------- */
+@media (prefers-reduced-motion: reduce) {
+  .sticky-toolbar-24r,
+  .pill-checkbox-24r,
+  .pill-checkbox-24r:hover,
+  .pill-checkbox-24r.is-checked,
+  .mode-chip-24r,
+  .mode-chip-24r.is-active,
+  .expand-row-24r,
+  .toggle-label-24r,
+  .toggle-label-24r:hover,
+  .shimmer-skeleton-24r,
+  .data-bar-24r,
+  .data-bar-24r > [data-fill],
+  .icon-badge-24r,
+  .icon-badge-24r.variant-success,
+  .icon-badge-24r.variant-warning,
+  .icon-badge-24r.variant-danger,
+  .icon-badge-24r.variant-neutral,
+  .hover-glow-24r,
+  .hover-glow-24r:hover,
+  .focus-ring-soft-24r,
+  .focus-ring-soft-24r:focus-visible {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

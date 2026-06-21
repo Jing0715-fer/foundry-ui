@@ -41,6 +41,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import {
   Tooltip,
   TooltipContent,
@@ -169,6 +170,32 @@ function renderValue(value: unknown, type: string): React.ReactNode {
       </code>
     );
   }
+}
+
+/**
+ * Task 24-b Feature 2 — Strip `createdAt` and `updatedAt` keys (top-level AND
+ * nested, recursively) from a parsed pipeline spec. Returns a new object; does
+ * not mutate the input. Used by the "Exclude timestamps" toggle in
+ * PipelinesDiffMode so the full-spec JSON diff isn't drowned out by
+ * near-always-changed timestamp fields.
+ *
+ * Kept inline (not in `@/lib/job-diff`) so the lib stays pure of view-layer
+ * concerns — the decision to strip timestamps is a UX preference, not a
+ * semantic property of the diff.
+ */
+function stripTimestamps(spec: unknown): unknown {
+  if (Array.isArray(spec)) {
+    return spec.map(stripTimestamps);
+  }
+  if (spec && typeof spec === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(spec as Record<string, unknown>)) {
+      if (k === 'createdAt' || k === 'updatedAt') continue;
+      out[k] = stripTimestamps(v);
+    }
+    return out;
+  }
+  return spec;
 }
 
 // ---------------------------------------------------------------------------
@@ -412,6 +439,7 @@ function PayloadDiffSection({
   rightLabel = 'Job B',
   emptyText = 'Input payloads are identical.',
   cardClassName,
+  headerExtra,
 }: {
   entries: DiffEntry[];
   title?: string;
@@ -420,8 +448,26 @@ function PayloadDiffSection({
   rightLabel?: string;
   emptyText?: string;
   cardClassName?: string;
+  /**
+   * Optional extra content rendered in the CardTitle row (after the Flat/Tree
+   * toggle). Used by PipelinesDiffMode to mount the "Exclude timestamps"
+   * Switch (Task 24-b Feature 2).
+   */
+  headerExtra?: React.ReactNode;
 }) {
   const [diffMode, setDiffMode] = React.useState<'flat' | 'tree'>('flat');
+  // Task 24-b Feature 3 — expanded-paths Set is OWNED here (lifted up from
+  // DiffTreeRenderer) so it survives Flat→Tree→Flat toggles. DiffTreeRenderer
+  // unmounts on toggle and previously lost all expansion state.
+  const [expandedPaths, setExpandedPaths] = React.useState<Set<string>>(new Set());
+  const togglePath = React.useCallback((path: string) => {
+    setExpandedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
   return (
     <Card className={cn('focus-ring-21r', cardClassName)}>
       <CardHeader>
@@ -465,6 +511,7 @@ function PayloadDiffSection({
               Tree
             </button>
           </div>
+          {headerExtra}
         </CardTitle>
         <CardDescription className="text-xs">
           {description}
@@ -487,7 +534,12 @@ function PayloadDiffSection({
             )}
           </div>
         ) : (
-          <DiffTreeRenderer entries={entries} emptyText={emptyText} />
+          <DiffTreeRenderer
+            entries={entries}
+            emptyText={emptyText}
+            expanded={expandedPaths}
+            onTogglePath={togglePath}
+          />
         )}
       </CardContent>
     </Card>
@@ -506,22 +558,21 @@ function PayloadDiffSection({
 function DiffTreeRenderer({
   entries,
   emptyText,
+  expanded,
+  onTogglePath,
 }: {
   entries: DiffEntry[];
   emptyText: string;
+  /**
+   * Task 24-b Feature 3 — expanded-paths Set is now OWNED by the parent
+   * PayloadDiffSection (lifted up from here) so it survives Flat→Tree→Flat
+   * toggles. DiffTreeRenderer is a controlled component (no internal state
+   * for expanded paths).
+   */
+  expanded: Set<string>;
+  onTogglePath: (path: string) => void;
 }) {
   const tree = React.useMemo(() => buildDiffTree(entries), [entries]);
-  const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
-
-  const toggle = React.useCallback((path: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  }, []);
-
   return (
     <div className="max-h-96 overflow-y-auto rounded-md border bg-card/30">
       {tree.length === 0 ? (
@@ -536,7 +587,7 @@ function DiffTreeRenderer({
             node={node}
             depth={0}
             expanded={expanded}
-            onToggle={toggle}
+            onToggle={onTogglePath}
           />
         ))
       )}
@@ -1508,13 +1559,150 @@ function PipelineSummaryRow({
   );
 }
 
-/** Pipeline stages diff section — 5-column grid (title, A model, A cli, B model, B cli). */
+/**
+ * Task 24-b Feature 1 — Compact inline diff of a single pipeline stage's
+ * inputPayload JSON, rendered in the expanded row beneath a stage. Shows
+ * only differences (equal entries are filtered out for compactness).
+ *
+ *  - Both payloads undefined          → muted "Input payloads identical" message.
+ *  - Only one side defined             → "Only in A" / "Only in B" badge + the
+ *                                        defined side's raw JSON in a <pre>.
+ *  - Both defined, entries all equal   → muted "Input payloads identical" message.
+ *  - Both defined, some entries differ → 4-column grid (path | A | B | status).
+ *
+ * Deliberately does NOT reuse PayloadDiffSection (too heavy for an inline
+ * expandable — no Flat/Tree toggle, no summary cards, no scroll container).
+ */
+function StageInputPayloadDiff({
+  leftPayload,
+  rightPayload,
+}: {
+  leftPayload?: string;
+  rightPayload?: string;
+}) {
+  // Both undefined → nothing to show. (Caller should not render the chevron
+  // in this case, but we defend against it anyway.)
+  if (leftPayload === undefined && rightPayload === undefined) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+        <Check className="h-4 w-4 text-emerald-500" />
+        Input payloads identical.
+      </div>
+    );
+  }
+
+  // Only one side defined → show a one-sided badge + the raw JSON.
+  if (leftPayload !== undefined && rightPayload === undefined) {
+    return (
+      <div className="flex flex-col gap-2 py-2">
+        <Badge variant="outline" className="w-fit border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400">
+          Only in A
+        </Badge>
+        <pre className="overflow-x-auto rounded bg-muted/30 p-2 font-mono text-[11px] text-foreground">
+          {leftPayload || '(empty)'}
+        </pre>
+      </div>
+    );
+  }
+  if (leftPayload === undefined && rightPayload !== undefined) {
+    return (
+      <div className="flex flex-col gap-2 py-2">
+        <Badge variant="outline" className="w-fit border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+          Only in B
+        </Badge>
+        <pre className="overflow-x-auto rounded bg-muted/30 p-2 font-mono text-[11px] text-foreground">
+          {rightPayload || '(empty)'}
+        </pre>
+      </div>
+    );
+  }
+
+  // Both defined → compute diff, filter to non-equal entries for compactness.
+  const entries = diffJsonPayloads(leftPayload!, rightPayload!);
+  const diffEntries = entries.filter((e) => e.status !== 'equal');
+
+  if (diffEntries.length === 0) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+        <Check className="h-4 w-4 text-emerald-500" />
+        Input payloads identical.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-1 gap-2 border-b pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:grid-cols-4 sm:gap-3">
+        <div>Path</div>
+        <div className="sm:border-l sm:pl-2">A value</div>
+        <div className="sm:border-l sm:pl-2">B value</div>
+        <div className="sm:border-l sm:pl-2">Status</div>
+      </div>
+      <div className="max-h-64 overflow-y-auto rounded-md border bg-card/30">
+        {diffEntries.map((entry, i) => {
+          const meta = STATUS_META[entry.status];
+          const StatusIcon = meta.Icon;
+          return (
+            <div
+              key={`${entry.key}-${i}`}
+              className={cn(
+                'grid grid-cols-1 gap-2 border-l-2 border-b px-3 py-2 sm:grid-cols-4 sm:gap-3',
+                meta.border,
+                PAYLOAD_ROW_22R[entry.status],
+              )}
+            >
+              <div className="flex items-center gap-1.5">
+                <StatusIcon className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
+                <code
+                  className="truncate font-mono text-[11px] font-medium text-foreground"
+                  title={entry.key}
+                >
+                  {entry.key || '(root)'}
+                </code>
+              </div>
+              <div className="sm:border-l sm:pl-2">
+                {renderValue(entry.left, entry.leftType)}
+              </div>
+              <div className="sm:border-l sm:pl-2">
+                {renderValue(entry.right, entry.rightType)}
+              </div>
+              <div className="sm:border-l sm:pl-2">
+                <Badge variant="outline" className={cn('h-4 px-1 text-[9px]', meta.chip)}>
+                  {meta.label}
+                </Badge>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Pipeline stages diff section — 5-column grid (title, A model, A cli, B
+ * model, B cli). Task 24-b Feature 1: each stage row present in BOTH
+ * pipelines has a chevron button that expands an inline inputPayload JSON
+ * diff beneath the row.
+ */
 function PipelineStagesDiffSection({
   stages,
 }: {
   stages: PipelineStageDiff[];
 }) {
   const total = stages.length;
+  // Task 24-b Feature 1 — track which stage rows are expanded to show their
+  // per-stage inputPayload diff. Keyed by stage title (unique within the diff
+  // output because diffPipelines dedupes by title within each side).
+  const [expandedStages, setExpandedStages] = React.useState<Set<string>>(new Set());
+  const toggleStage = React.useCallback((title: string) => {
+    setExpandedStages((prev) => {
+      const next = new Set(prev);
+      if (next.has(title)) next.delete(title);
+      else next.add(title);
+      return next;
+    });
+  }, []);
   return (
     <Card>
       <CardHeader>
@@ -1527,7 +1715,9 @@ function PipelineStagesDiffSection({
         </CardTitle>
         <CardDescription className="text-xs">
           Stages matched by title (case-insensitive). Compares modelType and
-          cliArgs per stage. Truncated cliArgs show the full string on hover.
+          cliArgs per stage. Click the chevron next to a matched stage to
+          expand its per-stage inputPayload JSON diff. Truncated cliArgs show
+          the full string on hover.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -1547,66 +1737,119 @@ function PipelineStagesDiffSection({
           ) : (
             stages.map((row, i) => {
               const meta = PIPELINE_STAGE_STATUS_META[row.status];
+              // Task 24-b Feature 1 — only stages present in BOTH pipelines
+              // have an inputPayload to diff. One-sided stages (only-left /
+              // only-right) have nothing to compare, so no chevron. Also
+              // require at least one side to have a defined inputPayload
+              // (defensive — the field is required on PipelineStage but
+              // optional on PipelineStageInput).
+              const canExpand =
+                row.status !== 'only-left' &&
+                row.status !== 'only-right' &&
+                (row.leftInputPayload !== undefined ||
+                  row.rightInputPayload !== undefined);
+              const isExpanded = canExpand && expandedStages.has(row.title);
               return (
-                <div
-                  key={`${row.title}-${i}`}
-                  className={cn(
-                    'grid grid-cols-5 gap-2 border-l-2 border-b px-3 py-2.5',
-                    meta.border,
-                    meta.rowBg,
-                    PIPELINE_STAGE_ROW_22R[row.status],
-                  )}
-                >
-                  <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">
-                    <code
-                      className="truncate font-mono text-[11px] font-medium text-foreground"
-                      title={row.title}
+                <React.Fragment key={`${row.title}-${i}`}>
+                  <div
+                    className={cn(
+                      'grid grid-cols-5 gap-2 border-l-2 border-b px-3 py-2.5',
+                      meta.border,
+                      meta.rowBg,
+                      PIPELINE_STAGE_ROW_22R[row.status],
+                    )}
+                  >
+                    <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">
+                      <div className="flex items-center gap-1.5">
+                        {canExpand && (
+                          <button
+                            type="button"
+                            onClick={() => toggleStage(row.title)}
+                            aria-expanded={isExpanded}
+                            title={
+                              isExpanded
+                                ? 'Collapse inputPayload diff'
+                                : 'Expand inputPayload diff'
+                            }
+                            className="focus-visible:ring-2 focus-visible:ring-primary/50 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-muted/60 focus:outline-none"
+                          >
+                            <ChevronRight
+                              className={cn(
+                                'h-3 w-3 motion-safe:transition-transform',
+                                isExpanded && 'rotate-90',
+                              )}
+                              aria-hidden
+                            />
+                          </button>
+                        )}
+                        <code
+                          className="truncate font-mono text-[11px] font-medium text-foreground"
+                          title={row.title}
+                        >
+                          {row.title || '(untitled)'}
+                        </code>
+                      </div>
+                      <Badge variant="outline" className="h-4 w-fit px-1 text-[9px] text-muted-foreground">
+                        {meta.label}
+                      </Badge>
+                    </div>
+                    <div className="border-l pl-2">
+                      {row.leftModelType ? (
+                        <code className="font-mono text-[11px] text-foreground">{row.leftModelType}</code>
+                      ) : (
+                        <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
+                      )}
+                    </div>
+                    <div className="border-l pl-2">
+                      {row.leftCliArgs ? (
+                        <code
+                          className="break-all font-mono text-[10px] text-foreground"
+                          title={row.leftCliArgs}
+                        >
+                          {truncateCliArgs(row.leftCliArgs)}
+                        </code>
+                      ) : (
+                        <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
+                      )}
+                    </div>
+                    <div className="border-l pl-2">
+                      {row.rightModelType ? (
+                        <code className="font-mono text-[11px] text-foreground">{row.rightModelType}</code>
+                      ) : (
+                        <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
+                      )}
+                    </div>
+                    <div className="border-l pl-2">
+                      {row.rightCliArgs ? (
+                        <code
+                          className="break-all font-mono text-[10px] text-foreground"
+                          title={row.rightCliArgs}
+                        >
+                          {truncateCliArgs(row.rightCliArgs)}
+                        </code>
+                      ) : (
+                        <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
+                      )}
+                    </div>
+                  </div>
+                  {isExpanded && (
+                    <div
+                      className={cn(
+                        'border-l-2 border-b bg-muted/20 px-4 py-3',
+                        meta.border,
+                      )}
                     >
-                      {row.title || '(untitled)'}
-                    </code>
-                    <Badge variant="outline" className="h-4 w-fit px-1 text-[9px] text-muted-foreground">
-                      {meta.label}
-                    </Badge>
-                  </div>
-                  <div className="border-l pl-2">
-                    {row.leftModelType ? (
-                      <code className="font-mono text-[11px] text-foreground">{row.leftModelType}</code>
-                    ) : (
-                      <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
-                    )}
-                  </div>
-                  <div className="border-l pl-2">
-                    {row.leftCliArgs ? (
-                      <code
-                        className="break-all font-mono text-[10px] text-foreground"
-                        title={row.leftCliArgs}
-                      >
-                        {truncateCliArgs(row.leftCliArgs)}
-                      </code>
-                    ) : (
-                      <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
-                    )}
-                  </div>
-                  <div className="border-l pl-2">
-                    {row.rightModelType ? (
-                      <code className="font-mono text-[11px] text-foreground">{row.rightModelType}</code>
-                    ) : (
-                      <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
-                    )}
-                  </div>
-                  <div className="border-l pl-2">
-                    {row.rightCliArgs ? (
-                      <code
-                        className="break-all font-mono text-[10px] text-foreground"
-                        title={row.rightCliArgs}
-                      >
-                        {truncateCliArgs(row.rightCliArgs)}
-                      </code>
-                    ) : (
-                      <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
-                    )}
-                  </div>
-                </div>
+                      <div className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        <FileJson className="h-3 w-3" />
+                        Input payload diff
+                      </div>
+                      <StageInputPayloadDiff
+                        leftPayload={row.leftInputPayload}
+                        rightPayload={row.rightInputPayload}
+                      />
+                    </div>
+                  )}
+                </React.Fragment>
               );
             })
           )}
@@ -1667,10 +1910,20 @@ function PipelinesDiffMode() {
     return diffPipelines(specA, specB);
   }, [specA, specB]);
 
+  // Task 24-b Feature 2 — exclude createdAt/updatedAt from the full-spec diff
+  // by default (they're almost always "Changed" and drown out meaningful
+  // diffs). The Switch in the PayloadDiffSection header toggles this.
+  const [excludeTimestamps, setExcludeTimestamps] = React.useState(true);
+
   const specDiff = React.useMemo<DiffEntry[]>(() => {
     if (!specA || !specB) return [];
-    return diffJsonPayloads(JSON.stringify(specA, null, 2), JSON.stringify(specB, null, 2));
-  }, [specA, specB]);
+    const aForDiff = excludeTimestamps ? stripTimestamps(specA) : specA;
+    const bForDiff = excludeTimestamps ? stripTimestamps(specB) : specB;
+    return diffJsonPayloads(
+      JSON.stringify(aForDiff, null, 2),
+      JSON.stringify(bForDiff, null, 2),
+    );
+  }, [specA, specB, excludeTimestamps]);
 
   const handleSwap = React.useCallback(() => {
     setPipelineAName(pipelineBName);
@@ -1786,10 +2039,20 @@ function PipelinesDiffMode() {
           <PayloadDiffSection
             entries={specDiff}
             title="Full spec JSON diff"
-            description="Deep recursive diff of the two pipelines' serialized JSON specs (name, stages, and timestamps are all included). Toggle Flat/Tree to switch between dotted-path and hierarchical views."
+            description="Deep recursive diff of the two pipelines' serialized JSON specs. Toggle Flat/Tree to switch between dotted-path and hierarchical views. Use 'Exclude timestamps' to hide createdAt/updatedAt noise."
             leftLabel="Pipeline A"
             rightLabel="Pipeline B"
             emptyText="Pipeline specs are identical."
+            headerExtra={
+              <label className="flex shrink-0 items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <Switch
+                  checked={excludeTimestamps}
+                  onCheckedChange={setExcludeTimestamps}
+                  aria-label="Exclude timestamps from diff"
+                />
+                Exclude timestamps
+              </label>
+            }
           />
         </div>
       )}
