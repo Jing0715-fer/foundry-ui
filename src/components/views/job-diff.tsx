@@ -15,6 +15,12 @@ import {
   ListOrdered,
   Dna,
   ArrowRight,
+  ChevronRight,
+  ChevronDown,
+  Folder,
+  FolderOpen,
+  File,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { useJobs } from '@/components/shared/hooks';
@@ -44,6 +50,8 @@ import {
 import { ModelTypeBadge } from '@/components/shared/ui';
 import { cn } from '@/lib/utils';
 import { formatBytes } from '@/lib/export-utils';
+import { useAppStore } from '@/lib/store';
+import type { PipelineSpec } from '@/components/views/pipeline-builder';
 import {
   diffJsonPayloads,
   diffCliArgs,
@@ -51,11 +59,16 @@ import {
   diffMetrics,
   diffOutputFiles,
   diffSequences,
+  buildDiffTree,
+  diffPipelines,
   type DiffEntry,
   type DiffStatus,
   type DiffSummary,
+  type DiffTreeNode,
   type MetricDiff,
   type OutputFileDiff,
+  type PipelineDiffResult,
+  type PipelineStageDiff,
   type SequenceDiff,
 } from '@/lib/job-diff';
 
@@ -234,7 +247,7 @@ function SummaryStat({
   return (
     <div
       className={cn(
-        'rounded-lg border p-3 transition-colors',
+        'stat-card-23r rounded-lg border p-3 transition-colors',
         className,
       )}
     >
@@ -390,40 +403,350 @@ function DiffRow({ entry }: { entry: DiffEntry }) {
   );
 }
 
-/** Input payload diff section — 2-column grid of DiffRow entries. */
-function PayloadDiffSection({ entries }: { entries: DiffEntry[] }) {
+/** Input payload diff section — 2-column grid of DiffRow entries, with a Flat/Tree toggle. */
+function PayloadDiffSection({
+  entries,
+  title = 'Input payload diff',
+  description = 'Deep recursive diff of the parsed JSON inputPayload for each job. Field paths are shown in dotted notation.',
+  leftLabel = 'Job A',
+  rightLabel = 'Job B',
+  emptyText = 'Input payloads are identical.',
+  cardClassName,
+}: {
+  entries: DiffEntry[];
+  title?: string;
+  description?: string;
+  leftLabel?: string;
+  rightLabel?: string;
+  emptyText?: string;
+  cardClassName?: string;
+}) {
+  const [diffMode, setDiffMode] = React.useState<'flat' | 'tree'>('flat');
   return (
-    <Card className="focus-ring-21r">
+    <Card className={cn('focus-ring-21r', cardClassName)}>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-sm">
+        <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
           <FileJson className="h-4 w-4 text-primary" />
-          Input payload diff
+          {title}
           <Badge variant="secondary" className="text-[10px]">
             {entries.length} {entries.length === 1 ? 'field' : 'fields'}
           </Badge>
+          <div
+            className="segmented-toggle-23r ml-auto flex shrink-0 items-center gap-0.5 rounded-md border bg-muted/30 p-0.5"
+            role="group"
+            aria-label="Diff display mode"
+          >
+            <button
+              type="button"
+              onClick={() => setDiffMode('flat')}
+              aria-pressed={diffMode === 'flat'}
+              className={cn(
+                'segmented-btn-23r rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider',
+                diffMode === 'flat' && 'is-active',
+                diffMode !== 'flat' &&
+                  'text-muted-foreground hover:text-foreground',
+                diffMode === 'flat' && 'bg-primary/10 text-primary',
+              )}
+            >
+              Flat
+            </button>
+            <button
+              type="button"
+              onClick={() => setDiffMode('tree')}
+              aria-pressed={diffMode === 'tree'}
+              className={cn(
+                'segmented-btn-23r rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider',
+                diffMode === 'tree' && 'is-active',
+                diffMode !== 'tree' &&
+                  'text-muted-foreground hover:text-foreground',
+                diffMode === 'tree' && 'bg-primary/10 text-primary',
+              )}
+            >
+              Tree
+            </button>
+          </div>
         </CardTitle>
         <CardDescription className="text-xs">
-          Deep recursive diff of the parsed JSON inputPayload for each job.
-          Field paths are shown in dotted notation.
+          {description}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="mb-2 grid grid-cols-1 gap-2 border-b pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:grid-cols-2 sm:gap-3">
-          <div>Job A</div>
-          <div className="sm:border-l sm:pl-3">Job B</div>
+          <div>{leftLabel}</div>
+          <div className="sm:border-l sm:pl-3">{rightLabel}</div>
         </div>
-        <div className="max-h-96 overflow-y-auto rounded-md border bg-card/30">
-          {entries.length === 0 ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
-              <Check className="h-4 w-4 text-emerald-500" />
-              Input payloads are identical.
-            </div>
-          ) : (
-            entries.map((entry, i) => <DiffRow key={`${entry.key}-${i}`} entry={entry} />)
-          )}
-        </div>
+        {diffMode === 'flat' ? (
+          <div className="max-h-96 overflow-y-auto rounded-md border bg-card/30">
+            {entries.length === 0 ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+                <Check className="h-4 w-4 text-emerald-500" />
+                {emptyText}
+              </div>
+            ) : (
+              entries.map((entry, i) => <DiffRow key={`${entry.key}-${i}`} entry={entry} />)
+            )}
+          </div>
+        ) : (
+          <DiffTreeRenderer entries={entries} emptyText={emptyText} />
+        )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Tree-view renderer for a flat DiffEntry list. Builds the tree once via
+ * `buildDiffTree` (memoized) and renders each top-level node recursively.
+ * Internal nodes are collapsible (chevron toggles expanded state, tracked in
+ * a Set<string> of expanded paths). Leaf nodes render like the flat DiffRow.
+ *
+ * Depth is capped at 6 levels — deeper nodes render as flat leaf rows using
+ * their full dotted path (no further indentation) to avoid runaway nesting.
+ */
+function DiffTreeRenderer({
+  entries,
+  emptyText,
+}: {
+  entries: DiffEntry[];
+  emptyText: string;
+}) {
+  const tree = React.useMemo(() => buildDiffTree(entries), [entries]);
+  const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
+
+  const toggle = React.useCallback((path: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+
+  return (
+    <div className="max-h-96 overflow-y-auto rounded-md border bg-card/30">
+      {tree.length === 0 ? (
+        <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+          <Check className="h-4 w-4 text-emerald-500" />
+          {emptyText}
+        </div>
+      ) : (
+        tree.map((node, i) => (
+          <DiffTreeRow
+            key={`${node.path || '(root)'}-${i}`}
+            node={node}
+            depth={0}
+            expanded={expanded}
+            onToggle={toggle}
+          />
+        ))
+      )}
+    </div>
+  );
+}
+
+/** Indentation helper — 1.5rem per depth level, anchored at 0.75rem. */
+function treeIndentStyle(depth: number): React.CSSProperties {
+  return { paddingLeft: `${0.75 + depth * 1.5}rem` };
+}
+
+/**
+ * Recursive tree row. Three rendering branches:
+ *  1. depth >= 6: flat leaf row (full path) + descendants flat (no further indent).
+ *  2. isLeaf: leaf row with local key + values (like the flat DiffRow).
+ *  3. internal: collapsible summary row (folder icon + status badge + child count).
+ */
+function DiffTreeRow({
+  node,
+  depth,
+  expanded,
+  onToggle,
+}: {
+  node: DiffTreeNode;
+  depth: number;
+  expanded: Set<string>;
+  onToggle: (path: string) => void;
+}) {
+  // Depth cap: render this node and all descendants as flat leaf rows.
+  if (depth >= 6) {
+    return (
+      <>
+        <FlatLeafRow node={node} />
+        {node.children.map((child, i) => (
+          <DiffTreeRow
+            key={`${child.path || '(root)'}-${i}`}
+            node={child}
+            depth={depth}
+            expanded={expanded}
+            onToggle={onToggle}
+          />
+        ))}
+      </>
+    );
+  }
+
+  if (node.isLeaf) {
+    return <LeafTreeRow node={node} depth={depth} />;
+  }
+
+  return (
+    <InternalTreeRow
+      node={node}
+      depth={depth}
+      expanded={expanded}
+      onToggle={onToggle}
+    />
+  );
+}
+
+/** Leaf row in tree mode — renders like the flat DiffRow, indented by depth. */
+function LeafTreeRow({ node, depth }: { node: DiffTreeNode; depth: number }) {
+  const meta = STATUS_META[node.status];
+  const StatusIcon = meta.Icon;
+  return (
+    <div
+      className={cn(
+        'tree-node-23r grid grid-cols-1 gap-2 border-l-2 border-b px-3 py-2.5 sm:grid-cols-2 sm:gap-3',
+        meta.border,
+        PAYLOAD_ROW_22R[node.status],
+      )}
+      style={treeIndentStyle(depth)}
+    >
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <File className="tree-leaf-icon-23r h-3 w-3" aria-hidden />
+          <StatusIcon className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
+          <code
+            className="truncate font-mono text-[11px] font-medium text-foreground"
+            title={node.path}
+          >
+            {node.key || '(root)'}
+          </code>
+          <Badge variant="outline" className={cn('h-4 px-1 text-[9px]', meta.chip)}>
+            {meta.label}
+          </Badge>
+        </div>
+        {renderValue(node.leftValue, node.leftType)}
+      </div>
+      <div className="flex flex-col gap-1 sm:border-l sm:pl-3">
+        <div className="flex items-center gap-2 sm:opacity-0">
+          <span className="text-[9px] text-muted-foreground">B</span>
+        </div>
+        {renderValue(node.rightValue, node.rightType)}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Internal (collapsible) row in tree mode. Shows a folder icon + key + status
+ * badge + child count. When expanded, children render recursively.
+ */
+function InternalTreeRow({
+  node,
+  depth,
+  expanded,
+  onToggle,
+}: {
+  node: DiffTreeNode;
+  depth: number;
+  expanded: Set<string>;
+  onToggle: (path: string) => void;
+}) {
+  const isExpanded = expanded.has(node.path);
+  const meta = STATUS_META[node.status];
+  const childCount = node.children.length;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => onToggle(node.path)}
+        aria-expanded={isExpanded}
+        className={cn(
+          'tree-node-23r',
+          isExpanded && 'is-expanded',
+          'flex w-full items-center gap-2 border-l-2 border-b px-3 py-2 text-left transition-colors hover:bg-muted/40',
+          meta.border,
+          PAYLOAD_ROW_22R[node.status],
+        )}
+        style={treeIndentStyle(depth)}
+      >
+        {isExpanded ? (
+          <ChevronDown className="tree-expand-icon-23r h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden />
+        ) : (
+          <ChevronRight className="tree-expand-icon-23r h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden />
+        )}
+        {isExpanded ? (
+          <FolderOpen className="tree-folder-icon-23r h-3.5 w-3.5" aria-hidden />
+        ) : (
+          <Folder className="tree-folder-icon-23r h-3.5 w-3.5" aria-hidden />
+        )}
+        <code
+          className="truncate font-mono text-[11px] font-medium text-foreground"
+          title={node.path}
+        >
+          {node.key || '(root)'}
+        </code>
+        <Badge variant="outline" className={cn('h-4 px-1 text-[9px]', meta.chip)}>
+          {meta.label}
+        </Badge>
+        <Badge variant="secondary" className="h-4 px-1 text-[9px]">
+          {childCount} {childCount === 1 ? 'child' : 'children'}
+        </Badge>
+      </button>
+      {isExpanded &&
+        node.children.map((child, i) => (
+          <DiffTreeRow
+            key={`${child.path || '(root)'}-${i}`}
+            node={child}
+            depth={depth + 1}
+            expanded={expanded}
+            onToggle={onToggle}
+          />
+        ))}
+    </>
+  );
+}
+
+/**
+ * Flat leaf row used at depth >= 6 to avoid runaway indentation. Shows the
+ * full dotted path (since there's no indentation context). For internal
+ * nodes (rare at this depth), only the path + status badge are shown.
+ */
+function FlatLeafRow({ node }: { node: DiffTreeNode }) {
+  const meta = STATUS_META[node.status];
+  const StatusIcon = meta.Icon;
+  return (
+    <div
+      className={cn(
+        'tree-node-23r grid grid-cols-1 gap-2 border-l-2 border-b px-3 py-2.5 sm:grid-cols-2 sm:gap-3',
+        meta.border,
+        PAYLOAD_ROW_22R[node.status],
+      )}
+      style={treeIndentStyle(6)}
+    >
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <File className="tree-leaf-icon-23r h-3 w-3" aria-hidden />
+          <StatusIcon className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
+          <code
+            className="truncate font-mono text-[11px] font-medium text-foreground"
+            title={node.path}
+          >
+            {node.path || '(root)'}
+          </code>
+          <Badge variant="outline" className={cn('h-4 px-1 text-[9px]', meta.chip)}>
+            {meta.label}
+          </Badge>
+        </div>
+        {node.isLeaf ? renderValue(node.leftValue, node.leftType) : null}
+      </div>
+      <div className="flex flex-col gap-1 sm:border-l sm:pl-3">
+        <div className="flex items-center gap-2 sm:opacity-0">
+          <span className="text-[9px] text-muted-foreground">B</span>
+        </div>
+        {node.isLeaf ? renderValue(node.rightValue, node.rightType) : null}
+      </div>
+    </div>
   );
 }
 
@@ -1012,11 +1335,478 @@ function SequencesDiffSection({
 }
 
 // ---------------------------------------------------------------------------
+// Pipeline-diff mode (Task 23-b Feature 2)
+// ---------------------------------------------------------------------------
+
+/**
+ * localStorage keys — mirrored from `pipeline-builder.tsx` (which 23-a owns).
+ * Defined here so we can READ saved pipelines without modifying the Pipeline
+ * Builder view. If the Pipeline Builder ever changes its keys, this constant
+ * must be updated to match.
+ */
+const PIPELINE_SAVED_PREFIX = 'foundry:pipeline:';
+const PIPELINE_SAVED_INDEX_KEY = 'foundry:pipelines:index';
+
+/** Read the list of saved pipeline names from localStorage. SSR-safe. */
+function listSavedPipelines(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PIPELINE_SAVED_INDEX_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Read a single saved pipeline spec by name. SSR-safe. */
+function loadSavedPipeline(name: string): PipelineSpec | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PIPELINE_SAVED_PREFIX + name);
+    if (!raw) return null;
+    return JSON.parse(raw) as PipelineSpec;
+  } catch {
+    return null;
+  }
+}
+
+/** Per-status styling for pipeline stage diff rows. */
+const PIPELINE_STAGE_STATUS_META: Record<
+  PipelineStageDiff['status'],
+  { border: string; rowBg: string; label: string }
+> = {
+  'only-left': {
+    border: 'border-l-rose-500',
+    rowBg: '',
+    label: 'Only-A',
+  },
+  'only-right': {
+    border: 'border-l-emerald-500',
+    rowBg: '',
+    label: 'Only-B',
+  },
+  'model-changed': {
+    border: 'border-l-amber-500',
+    rowBg: 'bg-amber-500/5',
+    label: 'Model changed',
+  },
+  'cli-changed': {
+    border: 'border-l-cyan-500',
+    rowBg: 'bg-cyan-500/5',
+    label: 'CLI changed',
+  },
+  identical: {
+    border: 'border-l-border',
+    rowBg: '',
+    label: 'Identical',
+  },
+};
+
+/** Task 22-c row-polish class per pipeline stage diff status. */
+const PIPELINE_STAGE_ROW_22R: Record<PipelineStageDiff['status'], string> = {
+  'only-left': 'diff-row-removed-22r',
+  'only-right': 'diff-row-added-22r',
+  'model-changed': 'diff-row-changed-22r',
+  'cli-changed': 'diff-row-changed-22r',
+  identical: 'diff-row-equal-22r',
+};
+
+/** Truncate a CLI args string for display, with an ellipsis. */
+function truncateCliArgs(s: string | undefined, max = 60): string {
+  if (!s) return '';
+  return s.length > max ? s.slice(0, max) + '\u2026' : s;
+}
+
+/** Saved-pipeline-name dropdown — mirrors JobSelect's shape. */
+function PipelineSelect({
+  value,
+  onChange,
+  names,
+  placeholder,
+  label,
+  accent,
+}: {
+  value: string | null;
+  onChange: (name: string) => void;
+  names: string[];
+  placeholder: string;
+  label: string;
+  accent: 'a' | 'b';
+}) {
+  const accentRing = accent === 'a' ? 'ring-primary/30' : 'ring-chart-3/30';
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {label}
+      </label>
+      <Select value={value ?? undefined} onValueChange={onChange}>
+        <SelectTrigger
+          className={cn('focus-visible:ring-2 w-full ring-offset-0', accentRing)}
+        >
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent position="popper" className="max-h-80">
+          {names.length === 0 ? (
+            <div className="px-2 py-3 text-xs text-muted-foreground">
+              No saved pipelines
+            </div>
+          ) : (
+            names.map((name) => (
+              <SelectItem key={name} value={name} className="flex items-center gap-2">
+                <Workflow className="h-3 w-3 shrink-0 text-muted-foreground" />
+                <span className="truncate">{name}</span>
+              </SelectItem>
+            ))
+          )}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/** Summary card row for the pipeline stage diff — 4 cards. */
+function PipelineSummaryRow({
+  summary,
+}: {
+  summary: PipelineDiffResult['summary'];
+}) {
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <Workflow className="h-3 w-3" />
+        Pipeline stages
+      </div>
+      <div className="stat-grid-22r grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <SummaryStat
+          label="Stages added"
+          count={summary.added}
+          Icon={Plus}
+          className="border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400"
+        />
+        <SummaryStat
+          label="Stages removed"
+          count={summary.removed}
+          Icon={Minus}
+          className="border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-400"
+        />
+        <SummaryStat
+          label="Stages changed"
+          count={summary.changed}
+          Icon={ArrowLeftRight}
+          className="border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400"
+        />
+        <SummaryStat
+          label="Stages identical"
+          count={summary.identical}
+          Icon={Check}
+          className="border-border bg-muted/30 text-muted-foreground"
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Pipeline stages diff section — 5-column grid (title, A model, A cli, B model, B cli). */
+function PipelineStagesDiffSection({
+  stages,
+}: {
+  stages: PipelineStageDiff[];
+}) {
+  const total = stages.length;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <Workflow className="h-4 w-4 text-primary" />
+          Stages diff
+          <Badge variant="secondary" className="text-[10px]">
+            {total} {total === 1 ? 'stage' : 'stages'}
+          </Badge>
+        </CardTitle>
+        <CardDescription className="text-xs">
+          Stages matched by title (case-insensitive). Compares modelType and
+          cliArgs per stage. Truncated cliArgs show the full string on hover.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid grid-cols-5 gap-2 border-b pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="col-span-2 sm:col-span-1">Stage title</div>
+          <div className="border-l pl-2">A model</div>
+          <div className="border-l pl-2">A cliArgs</div>
+          <div className="border-l pl-2">B model</div>
+          <div className="border-l pl-2">B cliArgs</div>
+        </div>
+        <div className="max-h-96 overflow-y-auto rounded-md border bg-card/30">
+          {total === 0 ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+              <Check className="h-4 w-4 text-emerald-500" />
+              No stages in either pipeline.
+            </div>
+          ) : (
+            stages.map((row, i) => {
+              const meta = PIPELINE_STAGE_STATUS_META[row.status];
+              return (
+                <div
+                  key={`${row.title}-${i}`}
+                  className={cn(
+                    'grid grid-cols-5 gap-2 border-l-2 border-b px-3 py-2.5',
+                    meta.border,
+                    meta.rowBg,
+                    PIPELINE_STAGE_ROW_22R[row.status],
+                  )}
+                >
+                  <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">
+                    <code
+                      className="truncate font-mono text-[11px] font-medium text-foreground"
+                      title={row.title}
+                    >
+                      {row.title || '(untitled)'}
+                    </code>
+                    <Badge variant="outline" className="h-4 w-fit px-1 text-[9px] text-muted-foreground">
+                      {meta.label}
+                    </Badge>
+                  </div>
+                  <div className="border-l pl-2">
+                    {row.leftModelType ? (
+                      <code className="font-mono text-[11px] text-foreground">{row.leftModelType}</code>
+                    ) : (
+                      <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
+                    )}
+                  </div>
+                  <div className="border-l pl-2">
+                    {row.leftCliArgs ? (
+                      <code
+                        className="break-all font-mono text-[10px] text-foreground"
+                        title={row.leftCliArgs}
+                      >
+                        {truncateCliArgs(row.leftCliArgs)}
+                      </code>
+                    ) : (
+                      <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
+                    )}
+                  </div>
+                  <div className="border-l pl-2">
+                    {row.rightModelType ? (
+                      <code className="font-mono text-[11px] text-foreground">{row.rightModelType}</code>
+                    ) : (
+                      <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
+                    )}
+                  </div>
+                  <div className="border-l pl-2">
+                    {row.rightCliArgs ? (
+                      <code
+                        className="break-all font-mono text-[10px] text-foreground"
+                        title={row.rightCliArgs}
+                      >
+                        {truncateCliArgs(row.rightCliArgs)}
+                      </code>
+                    ) : (
+                      <span className="text-[11px] italic text-muted-foreground">&mdash;</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * "Compare two pipelines" mode. Reads saved pipelines from localStorage (same
+ * keys as the Pipeline Builder), shows two selectors, computes the stage diff
+ * via `diffPipelines` and a full-spec JSON diff via `diffJsonPayloads` (with
+ * the new tree renderer toggle). Falls back to a friendly empty state with an
+ * "Open Pipeline Builder" button when no pipelines are saved.
+ */
+function PipelinesDiffMode() {
+  const [savedNames, setSavedNames] = React.useState<string[]>([]);
+  const [pipelineAName, setPipelineAName] = React.useState<string | null>(null);
+  const [pipelineBName, setPipelineBName] = React.useState<string | null>(null);
+
+  // Hydrate saved pipeline names on mount + on window focus (so a pipeline
+  // saved in another tab / in the Pipeline Builder view shows up here without
+  // a manual refresh).
+  const refreshSaved = React.useCallback(() => {
+    setSavedNames(listSavedPipelines());
+  }, []);
+
+  React.useEffect(() => {
+    refreshSaved();
+    const onFocus = () => refreshSaved();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshSaved]);
+
+  // Default-select the first two saved pipelines (once, when the list first
+  // becomes non-empty).
+  const defaultsApplied = React.useRef(false);
+  React.useEffect(() => {
+    if (defaultsApplied.current) return;
+    if (savedNames.length === 0) return;
+    defaultsApplied.current = true;
+    if (savedNames.length >= 1) setPipelineAName(savedNames[0]);
+    if (savedNames.length >= 2) setPipelineBName(savedNames[1]);
+  }, [savedNames]);
+
+  const specA = React.useMemo(
+    () => (pipelineAName ? loadSavedPipeline(pipelineAName) : null),
+    [pipelineAName],
+  );
+  const specB = React.useMemo(
+    () => (pipelineBName ? loadSavedPipeline(pipelineBName) : null),
+    [pipelineBName],
+  );
+
+  const stageDiff = React.useMemo<PipelineDiffResult | null>(() => {
+    if (!specA || !specB) return null;
+    return diffPipelines(specA, specB);
+  }, [specA, specB]);
+
+  const specDiff = React.useMemo<DiffEntry[]>(() => {
+    if (!specA || !specB) return [];
+    return diffJsonPayloads(JSON.stringify(specA, null, 2), JSON.stringify(specB, null, 2));
+  }, [specA, specB]);
+
+  const handleSwap = React.useCallback(() => {
+    setPipelineAName(pipelineBName);
+    setPipelineBName(pipelineAName);
+  }, [pipelineAName, pipelineBName]);
+
+  // Friendly empty state.
+  if (savedNames.length === 0) {
+    return (
+      <div className="empty-state-card-23r flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+          <Workflow className="h-6 w-6 text-muted-foreground" />
+        </div>
+        <div>
+          <div className="text-sm font-medium">No saved pipelines yet</div>
+          <div className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+            Save a pipeline from the Pipeline Builder&apos;s Export button first.
+          </div>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5"
+          onClick={() => useAppStore.getState().setActiveView('pipeline')}
+        >
+          <Workflow className="h-3.5 w-3.5" />
+          Open Pipeline Builder
+        </Button>
+      </div>
+    );
+  }
+
+  const bothSelected = !!specA && !!specB;
+
+  return (
+    <div className="space-y-4">
+      {/* Pipeline selectors + swap */}
+      <Card>
+        <CardContent className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <PipelineSelect
+              value={pipelineAName}
+              onChange={setPipelineAName}
+              names={savedNames}
+              placeholder="Select Pipeline A"
+              label="Pipeline A"
+              accent="a"
+            />
+            <PipelineSelect
+              value={pipelineBName}
+              onChange={setPipelineBName}
+              names={savedNames}
+              placeholder="Select Pipeline B"
+              label="Pipeline B"
+              accent="b"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              {specA && (
+                <span className="flex items-center gap-1">
+                  A:
+                  <span className="truncate font-medium text-foreground">{specA.name}</span>
+                  <Badge variant="secondary" className="text-[10px]">
+                    {specA.stages.length} {specA.stages.length === 1 ? 'stage' : 'stages'}
+                  </Badge>
+                </span>
+              )}
+              {specA && specB && <span className="text-border">&middot;</span>}
+              {specB && (
+                <span className="flex items-center gap-1">
+                  B:
+                  <span className="truncate font-medium text-foreground">{specB.name}</span>
+                  <Badge variant="secondary" className="text-[10px]">
+                    {specB.stages.length} {specB.stages.length === 1 ? 'stage' : 'stages'}
+                  </Badge>
+                </span>
+              )}
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleSwap}
+              disabled={!bothSelected}
+              className="gap-1.5"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              Swap A &harr; B
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {!bothSelected && (
+        <div className="empty-state-card-23r flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+            <GitCompare className="h-6 w-6 text-muted-foreground" />
+          </div>
+          <div>
+            <div className="text-sm font-medium">Select two pipelines above to see their diff</div>
+            <div className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+              Pick a Pipeline A and Pipeline B from the dropdowns. The diff
+              will compute automatically as soon as both are selected.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {bothSelected && stageDiff && (
+        <div className="space-y-4">
+          <PipelineSummaryRow summary={stageDiff.summary} />
+          <PipelineStagesDiffSection stages={stageDiff.stages} />
+          <PayloadDiffSection
+            entries={specDiff}
+            title="Full spec JSON diff"
+            description="Deep recursive diff of the two pipelines' serialized JSON specs (name, stages, and timestamps are all included). Toggle Flat/Tree to switch between dotted-path and hierarchical views."
+            leftLabel="Pipeline A"
+            rightLabel="Pipeline B"
+            emptyText="Pipeline specs are identical."
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main view
 // ---------------------------------------------------------------------------
 
 export function JobDiffView() {
   const { data: jobs, isLoading } = useJobs();
+
+  // Top-level mode toggle: compare two JOBS (default, existing behavior) or
+  // two saved PIPELINES (Feature 2).
+  const [mode, setMode] = React.useState<'jobs' | 'pipelines'>('jobs');
 
   const [jobAId, setJobAId] = React.useState<string | null>(null);
   const [jobBId, setJobBId] = React.useState<string | null>(null);
@@ -1101,7 +1891,8 @@ export function JobDiffView() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Job Diff</h1>
           <p className="text-sm text-muted-foreground">
-            Compare two jobs&apos; input payloads and CLI args field-by-field.
+            Compare two jobs&apos; input payloads and CLI args field-by-field,
+            or compare two saved pipelines stage-by-stage.
           </p>
         </div>
         <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
@@ -1118,112 +1909,155 @@ export function JobDiffView() {
 
   return (
     <div className="animate-fade-in-up space-y-4">
-      {/* Header */}
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Job Diff</h1>
-        <p className="text-sm text-muted-foreground">
-          Compare two jobs&apos; input payloads and CLI args field-by-field.
-        </p>
+      {/* Header + mode toggle */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Job Diff</h1>
+          <p className="text-sm text-muted-foreground">
+            Compare two jobs&apos; input payloads and CLI args field-by-field,
+            or compare two saved pipelines stage-by-stage.
+          </p>
+        </div>
+        <div
+          className="segmented-toggle-23r flex shrink-0 items-center gap-0.5 rounded-md border bg-muted/30 p-0.5"
+          role="group"
+          aria-label="Diff mode"
+        >
+          <button
+            type="button"
+            onClick={() => setMode('jobs')}
+            aria-pressed={mode === 'jobs'}
+            className={cn(
+              'segmented-btn-23r flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider',
+              mode === 'jobs' && 'is-active',
+              mode !== 'jobs' && 'text-muted-foreground hover:text-foreground',
+              mode === 'jobs' && 'bg-primary/10 text-primary',
+            )}
+          >
+            <GitCompare className="h-3.5 w-3.5" />
+            Compare two jobs
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('pipelines')}
+            aria-pressed={mode === 'pipelines'}
+            className={cn(
+              'segmented-btn-23r flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider',
+              mode === 'pipelines' && 'is-active',
+              mode !== 'pipelines' && 'text-muted-foreground hover:text-foreground',
+              mode === 'pipelines' && 'bg-primary/10 text-primary',
+            )}
+          >
+            <Workflow className="h-3.5 w-3.5" />
+            Compare two pipelines
+          </button>
+        </div>
       </div>
 
-      {/* Job selectors + swap */}
-      <Card>
-        <CardContent className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <JobSelect
-              value={jobAId}
-              onChange={setJobAId}
-              jobs={jobsForSelect}
-              placeholder="Select Job A"
-              label="Job A"
-              accent="a"
-            />
-            <JobSelect
-              value={jobBId}
-              onChange={setJobBId}
-              jobs={jobsForSelect}
-              placeholder="Select Job B"
-              label="Job B"
-              accent="b"
-            />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-              {jobA && (
-                <span className="flex items-center gap-1">
-                  A:
-                  <ModelTypeBadge modelType={jobA.modelType} />
-                  <span className="truncate font-medium text-foreground">{jobA.title}</span>
-                </span>
-              )}
-              {jobA && jobB && <span className="text-border">·</span>}
-              {jobB && (
-                <span className="flex items-center gap-1">
-                  B:
-                  <ModelTypeBadge modelType={jobB.modelType} />
-                  <span className="truncate font-medium text-foreground">{jobB.title}</span>
-                </span>
-              )}
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSwap}
-              disabled={!bothSelected}
-              className="gap-1.5"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              Swap A ↔ B
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      {mode === 'pipelines' ? (
+        <PipelinesDiffMode />
+      ) : (
+        <>
+          {/* Job selectors + swap */}
+          <Card>
+            <CardContent className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <JobSelect
+                  value={jobAId}
+                  onChange={setJobAId}
+                  jobs={jobsForSelect}
+                  placeholder="Select Job A"
+                  label="Job A"
+                  accent="a"
+                />
+                <JobSelect
+                  value={jobBId}
+                  onChange={setJobBId}
+                  jobs={jobsForSelect}
+                  placeholder="Select Job B"
+                  label="Job B"
+                  accent="b"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  {jobA && (
+                    <span className="flex items-center gap-1">
+                      A:
+                      <ModelTypeBadge modelType={jobA.modelType} />
+                      <span className="truncate font-medium text-foreground">{jobA.title}</span>
+                    </span>
+                  )}
+                  {jobA && jobB && <span className="text-border">·</span>}
+                  {jobB && (
+                    <span className="flex items-center gap-1">
+                      B:
+                      <ModelTypeBadge modelType={jobB.modelType} />
+                      <span className="truncate font-medium text-foreground">{jobB.title}</span>
+                    </span>
+                  )}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSwap}
+                  disabled={!bothSelected}
+                  className="gap-1.5"
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5" />
+                  Swap A ↔ B
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
 
-      {/* Empty state */}
-      {!hasJobs && (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <GitCompare className="h-6 w-6 text-muted-foreground" />
-          </div>
-          <div>
-            <div className="text-sm font-medium">No jobs to diff yet</div>
-            <div className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-              Run a job from any of the model designers (RFD3, RF3, MPNN) to
-              populate the diff selector.
+          {/* Empty state */}
+          {!hasJobs && (
+            <div className="empty-state-card-23r flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+                <GitCompare className="h-6 w-6 text-muted-foreground" />
+              </div>
+              <div>
+                <div className="text-sm font-medium">No jobs to diff yet</div>
+                <div className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+                  Run a job from any of the model designers (RFD3, RF3, MPNN) to
+                  populate the diff selector.
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {hasJobs && !bothSelected && (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <GitCompare className="h-6 w-6 text-muted-foreground" />
-          </div>
-          <div>
-            <div className="text-sm font-medium">Select two jobs above to see their diff</div>
-            <div className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-              Pick a Job A and Job B from the dropdowns. The diff will compute
-              automatically as soon as both are selected.
+          {hasJobs && !bothSelected && (
+            <div className="empty-state-card-23r flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+                <GitCompare className="h-6 w-6 text-muted-foreground" />
+              </div>
+              <div>
+                <div className="text-sm font-medium">Select two jobs above to see their diff</div>
+                <div className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+                  Pick a Job A and Job B from the dropdowns. The diff will compute
+                  automatically as soon as both are selected.
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {/* Diff results */}
-      {bothSelected && (
-        <div className="space-y-4">
-          <SummaryRow summary={summary} metricSummary={metricSummary} />
-          <PayloadDiffSection entries={payloadDiff} />
-          <CliArgsDiffSection cliDiff={cliDiff} />
-          <ResultMetricsDiffSection rows={metricDiff} bothHaveResult={bothHaveResult} />
-          <OutputFilesDiffSection rows={outputFileDiff} bothHaveResult={bothHaveResult} />
-          <SequencesDiffSection
-            rows={sequenceDiff}
-            bothHaveResult={bothHaveResult}
-            anyHasSequences={anyHasSequences}
-          />
-        </div>
+          {/* Diff results */}
+          {bothSelected && (
+            <div className="space-y-4">
+              <SummaryRow summary={summary} metricSummary={metricSummary} />
+              <PayloadDiffSection entries={payloadDiff} />
+              <CliArgsDiffSection cliDiff={cliDiff} />
+              <ResultMetricsDiffSection rows={metricDiff} bothHaveResult={bothHaveResult} />
+              <OutputFilesDiffSection rows={outputFileDiff} bothHaveResult={bothHaveResult} />
+              <SequencesDiffSection
+                rows={sequenceDiff}
+                bothHaveResult={bothHaveResult}
+                anyHasSequences={anyHasSequences}
+              />
+            </div>
+          )}
+        </>
       )}
     </div>
   );

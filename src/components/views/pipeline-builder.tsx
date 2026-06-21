@@ -19,6 +19,7 @@ import {
   Settings2,
   SkipForward,
   Sparkles,
+  Square,
   Trash2,
   Upload,
   Workflow,
@@ -1305,6 +1306,68 @@ export function PipelineBuilderView() {
     toast.success('Run reset');
   }, []);
 
+  // Task 23-a — cancel an in-flight pipeline run. Unlike handleResetRun
+  // (which silently clears stage state without touching the underlying Job
+  // rows), this calls POST /api/jobs/[id]/cancel for every stage that is
+  // currently 'running' and has a createdJobId. Timers are cleared, the
+  // abort flag is set so any in-flight tStart/tEnd callbacks short-circuit,
+  // and running stages are flipped back to 'configured' (done stages stay
+  // done). The cancelledCount in the toast reflects how many cancel POSTs
+  // resolved successfully.
+  const handleCancelRun = React.useCallback(async () => {
+    // 1. Stop the local scheduler immediately so no further stage transitions
+    //    fire while the cancel POSTs are in flight.
+    timersRef.current.forEach((t) => clearTimeout(t));
+    timersRef.current = [];
+    runAbortedRef.current = true;
+
+    // 2. Collect in-flight jobs: stages whose status is 'running' and that
+    //    have already created a Job row via POST /api/jobs. The type guard
+    //    narrows createdJobId to `string` so the fetch URL is well-formed.
+    const inFlightJobs = pipeline.stages.filter(
+      (s): s is PipelineStage & { createdJobId: string } =>
+        s.status === 'running' && typeof s.createdJobId === 'string',
+    );
+
+    // 3. Fire all cancel POSTs in parallel. We don't `throw` on HTTP 4xx
+    //    (cancel is idempotent for our purposes), so we use Promise.allSettled
+    //    and count only fulfilled results.
+    const cancelResults = await Promise.allSettled(
+      inFlightJobs.map((s) =>
+        fetch(`/api/jobs/${s.createdJobId}/cancel`, { method: 'POST' }).then(
+          (r): Promise<unknown> => r.json(),
+        ),
+      ),
+    );
+    const cancelledCount = cancelResults.filter(
+      (r) => r.status === 'fulfilled',
+    ).length;
+
+    // 4. Flip running stages back to 'configured' so the user can re-run
+    //    them. Done stages stay done (their jobs have completed naturally).
+    //    createdJobId is preserved on the cancelled stages so the "View job"
+    //    link still works (the job row is now 'cancelled' in the DB).
+    setPipeline((p) => ({
+      ...p,
+      stages: p.stages.map((s) =>
+        s.status === 'running'
+          ? { ...s, status: 'configured' as StageStatus }
+          : s,
+      ),
+    }));
+
+    // 5. Clear run state.
+    setRunning(false);
+    setCurrentRunStage(-1);
+
+    // 6. Surface the outcome. Bump the global refresh tick so the Jobs view
+    //    (if open in another tab / re-mounted next) re-fetches promptly.
+    useAppStore.getState().bumpRefresh();
+    toast.success('Pipeline run cancelled', {
+      description: `${cancelledCount} job${cancelledCount === 1 ? '' : 's'} cancelled.`,
+    });
+  }, [pipeline.stages]);
+
   // Navigate to the Jobs view and pre-set the pending-job-detail helper so a
   // future Jobs view mount can auto-open this job's detail panel.
   const handleViewJob = React.useCallback((jobId: string) => {
@@ -1549,17 +1612,17 @@ export function PipelineBuilderView() {
             {pipeline.stages.length} stage{pipeline.stages.length === 1 ? '' : 's'}
           </Badge>
           {hasFailed ? (
-            <Badge variant="destructive" className="gap-1">
+            <Badge variant="destructive" className="pipeline-status-badge-23r gap-1">
               <AlertCircle className="h-3 w-3" />
               Failed
             </Badge>
           ) : hasSkipped ? (
-            <Badge variant="outline" className="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400">
+            <Badge variant="outline" className="pipeline-status-badge-23r gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400">
               <AlertTriangle className="h-3 w-3" />
               Completed with skips
             </Badge>
           ) : allDone ? (
-            <Badge variant="outline" className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+            <Badge variant="outline" className="pipeline-status-badge-23r gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
               <Check className="h-3 w-3" />
               Run complete
             </Badge>
@@ -1577,7 +1640,7 @@ export function PipelineBuilderView() {
           {TEMPLATES.map((tpl) => (
             <article
               key={tpl.id}
-              className="card-hover-lift group flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm"
+              className="hover-tilt-23r card-hover-lift group flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm"
               onClick={() => handleApplyTemplate(tpl)}
               role="button"
               tabIndex={0}
@@ -1707,7 +1770,13 @@ export function PipelineBuilderView() {
             </div>
             <span className="font-mono text-[11px] text-muted-foreground">{overallProgress}%</span>
           </div>
-          <Progress value={overallProgress} className="progress-track-22r h-2" />
+          {/* Task 23-c Fix B — wrap shadcn Progress in a progress-track-22r
+              div so the existing `> [role="progressbar"]` child selector
+              actually applies the primary to chart-2 gradient fill (the
+              shadcn Progress root IS the role=progressbar). */}
+          <div className="progress-track-22r">
+            <Progress value={overallProgress} className="h-2" />
+          </div>
         </section>
       )}
 
@@ -1724,7 +1793,7 @@ export function PipelineBuilderView() {
         />
 
         {pipeline.stages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
+          <div className="empty-state-card-23r flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
               <Workflow className="h-6 w-6" />
             </div>
@@ -1744,7 +1813,13 @@ export function PipelineBuilderView() {
             {/* Horizontal layout on lg+, vertical on mobile */}
             <div className="grid-pattern-16e flex flex-col items-stretch gap-2 rounded-lg p-2 lg:flex-row lg:items-start lg:gap-0">
               {pipeline.stages.map((stage, i) => (
-                <React.Fragment key={stage.id}>
+                <React.Fragment
+                  // Task 23-c Fix A — force-remount the StageCard when
+                  // runError or skipped flips so the shake-22r CSS
+                  // animation re-fires on running → failed transitions
+                  // (and so the amber-skipped border cleanly re-paints).
+                  key={`${stage.id}${stage.runError ? '-err' : ''}${stage.skipped ? '-skip' : ''}`}
+                >
                   <StageCard
                     stage={stage}
                     index={i}
@@ -1804,7 +1879,7 @@ export function PipelineBuilderView() {
           <Button
             onClick={handleRun}
             disabled={running || pipeline.stages.length === 0}
-            className="btn-halo"
+            className="focus-ring-bright-23r btn-halo"
             size="lg"
           >
             <Play className="h-4 w-4" />
@@ -1829,10 +1904,23 @@ export function PipelineBuilderView() {
             variant="outline"
             onClick={handleResetRun}
             disabled={pipeline.stages.length === 0}
+            title="Clear all stage statuses without cancelling jobs"
           >
             <RotateCcw className="h-4 w-4" />
             Reset run
           </Button>
+          {running && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="recovery-btn-22r"
+              onClick={handleCancelRun}
+              title="Cancel in-flight jobs and stop the run"
+            >
+              <Square className="h-3.5 w-3.5" />
+              Cancel run
+            </Button>
+          )}
           <span className="text-[11px] text-muted-foreground">
             Each stage takes ~2s · {pipeline.stages.length * 2}s total
           </span>
@@ -1844,7 +1932,7 @@ export function PipelineBuilderView() {
             {pipeline.stages.map((s, i) => (
               <div
                 key={s.id}
-                className="flex items-center gap-2 rounded-md border bg-muted/30 px-2.5 py-1.5"
+                className="stat-card-23r flex items-center gap-2 rounded-md border bg-muted/30 px-2.5 py-1.5"
               >
                 <StageStatusDot status={s.status} />
                 <div className="flex flex-col">

@@ -240,7 +240,7 @@ function KpiStatCard({
 }: KpiStatCardProps) {
   const good = isPositiveGood(deltaPct ?? null, invertDelta);
   return (
-    <Card className="card-hover-lift elevated-button-18r overflow-hidden">
+    <Card className="stat-card-23r card-hover-lift elevated-button-18r overflow-hidden">
       <CardContent className="p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -317,7 +317,7 @@ function ChartCard({
   return (
     <Card
       className={cn(
-        'depth-shadow-17r card-glow-16e ambient-blob-15d relative overflow-hidden',
+        'hover-tilt-23r depth-shadow-17r card-glow-16e ambient-blob-15d relative overflow-hidden',
         className,
       )}
     >
@@ -1522,24 +1522,24 @@ function AnalyticsSkeleton() {
           <div key={i} className="rounded-lg border bg-card p-4 shadow-sm">
             <div className="flex items-start justify-between gap-2">
               <div className="flex-1 space-y-2">
-                <div className="skeleton h-3 w-20" />
-                <div className="skeleton skeleton-shimmer-20r h-7 w-14" />
-                <div className="skeleton h-3 w-24" />
+                <div className="skeleton skeleton-wave-23r h-3 w-20" />
+                <div className="skeleton skeleton-wave-23r h-7 w-14" />
+                <div className="skeleton skeleton-wave-23r h-3 w-24" />
               </div>
-              <div className="skeleton h-9 w-9 rounded-lg" />
+              <div className="skeleton skeleton-wave-23r h-9 w-9 rounded-lg" />
             </div>
-            <div className="skeleton mt-3 h-7 w-full" />
+            <div className="skeleton skeleton-wave-23r mt-3 h-7 w-full" />
           </div>
         ))}
       </div>
       {/* Big chart placeholder */}
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="skeleton lg:col-span-2 h-72 w-full rounded-lg" />
-        <div className="skeleton h-72 w-full rounded-lg" />
+        <div className="skeleton skeleton-wave-23r lg:col-span-2 h-72 w-full rounded-lg" />
+        <div className="skeleton skeleton-wave-23r h-72 w-full rounded-lg" />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="skeleton h-72 w-full rounded-lg" />
-        <div className="skeleton h-72 w-full rounded-lg" />
+        <div className="skeleton skeleton-wave-23r h-72 w-full rounded-lg" />
+        <div className="skeleton skeleton-wave-23r h-72 w-full rounded-lg" />
       </div>
     </div>
   );
@@ -1851,8 +1851,8 @@ export function AnalyticsView() {
     return (
       <div className="space-y-6">
         <div className="flex items-center justify-between">
-          <div className="skeleton h-8 w-48" />
-          <div className="skeleton h-8 w-64" />
+          <div className="skeleton skeleton-wave-23r h-8 w-48" />
+          <div className="skeleton skeleton-wave-23r h-8 w-64" />
         </div>
         <AnalyticsSkeleton />
       </div>

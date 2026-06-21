@@ -2741,3 +2741,260 @@ body.tooltips-disabled [data-radix-tooltip] {
     transform: none !important;
   }
 }
+
+/* =========================================================================
+   ROUND 23 — Styling polish (suffix `-23r`)
+   Added by Task 23-c. Focus: tree-view polish (Job Diff Flat/Tree toggle
+   from Task 23-b), segmented toggles (mode + Flat/Tree switches), pipeline
+   status indicators (Failed/Skipped/Complete badges), refined empty
+   states, stat-card gradients + 3D tilt + wave skeleton + brighter
+   focus ring for primary actions. Also resolves the two known Round 22
+   styling issues:
+     (1) shake-22r now re-fires on stage runError/skipped transitions —
+         the parent adds `key={stage.id + (runError?'-err':'') + (skipped?'-skip':'')}`
+         so React remounts the StageCard when runError/skipped flips.
+     (2) progress-track-22r's `> [role="progressbar"]` selector now
+         applies — callers wrap <Progress> in <div className="progress-track-22r">
+         so the shadcn Progress root IS the [role="progressbar"] child.
+   12 new additive utility classes; none collide with prior rounds'
+   `-14*`/`-15*`/`-16*`/`-17*`/`-18r`/`-19r`/`-20r`/`-21r`/`-22r` classes.
+   All animations honor the prefers-reduced-motion block at the bottom of
+   this section. Uses the project's OKLCH theme tokens via
+   `color-mix(in oklch, …)` — no blue/indigo.
+   ========================================================================= */
+
+/* --- 1. tree-node-23r — base tree node row with hover bg ----------------- */
+/* Apply to each row in the Job Diff Tree renderer (LeafTreeRow, InternalTreeRow,
+   FlatLeafRow). Tightens padding, rounds the row, and adds a subtle 8%
+   muted-foreground background tint on hover so the user has a clear pointer
+   target. Composes with the existing border-l-2 + PAYLOAD_ROW_22R classes. */
+.tree-node-23r {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  transition: background-color 120ms ease;
+}
+.tree-node-23r:hover {
+  background: color-mix(in oklch, var(--muted-foreground) 8%, transparent);
+}
+
+/* --- 2. tree-expand-icon-23r — chevron rotation transition --------------- */
+/* Apply to the ChevronRight/ChevronDown icon in collapsible tree rows. The
+   `.is-expanded &` selector mirrors the parent's expanded state so the icon
+   rotates 90deg when the row is expanded. The 150ms cubic-bezier easing
+   matches the rest of the tree's micro-interactions. */
+.tree-expand-icon-23r {
+  transition: transform 150ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.is-expanded > .tree-expand-icon-23r,
+.tree-node-23r.is-expanded .tree-expand-icon-23r {
+  transform: rotate(90deg);
+}
+
+/* --- 3. tree-leaf-icon-23r — leaf File icon tint ------------------------- */
+/* Apply to the File icon in LeafTreeRow / FlatLeafRow. Uses a 70/30 mix of
+   muted-foreground + foreground so leaf icons read as "data" without
+   competing with the folder icons (which use a primary tint). */
+.tree-leaf-icon-23r {
+  color: color-mix(in oklch, var(--muted-foreground) 70%, var(--foreground));
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+}
+
+/* --- 4. tree-folder-icon-23r — folder icon tint -------------------------- */
+/* Apply to the Folder / FolderOpen icon in InternalTreeRow. Uses an 80/20
+   mix of primary + foreground so folder icons share the primary accent
+   family used by the rest of the Job Diff header + badges. */
+.tree-folder-icon-23r {
+  color: color-mix(in oklch, var(--primary) 80%, var(--foreground));
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+}
+
+/* --- 5. segmented-toggle-23r — container for segmented toggles ----------- */
+/* Apply to the wrapper <div role="group"> of a segmented toggle (e.g. the
+   Flat/Tree switch in the PayloadDiffSection header, or the Compare two
+   jobs / Compare two pipelines switch in the Job Diff view header). Renders
+   as inline-flex with a 12% muted-foreground background tint + a faint
+   60% border so the toggle reads as a single control rather than loose
+   buttons. */
+.segmented-toggle-23r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border-radius: 0.375rem;
+  background: color-mix(in oklch, var(--muted-foreground) 12%, transparent);
+  border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+}
+
+/* --- 6. segmented-btn-23r — individual segmented toggle button ------------ */
+/* Apply to each <button> inside a .segmented-toggle-23r. The base state is
+   muted-foreground with a 150ms transition; `.is-active` flips to a
+   background-popping look (var(--background) bg + var(--foreground) text +
+   a 1px 2px 20%-muted shadow). Hover-not-active nudges the text to
+   foreground so the user knows the button is interactive. */
+.segmented-btn-23r {
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-radius: 0.25rem;
+  color: var(--muted-foreground);
+  transition: all 150ms ease;
+  cursor: pointer;
+}
+.segmented-btn-23r.is-active {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--muted-foreground) 20%, transparent);
+}
+.segmented-btn-23r:hover:not(.is-active) {
+  color: var(--foreground);
+}
+
+/* --- 7. pipeline-status-badge-23r — pipeline status badge ---------------- */
+/* Apply to the Failed / Completed-with-skips / Run complete badges in the
+   Pipeline Builder header. Tightens padding to a pill (0.125rem / 0.5rem),
+   uses an 0.6875rem font-size + 600 weight + slight letter-spacing so the
+   badge reads as a status indicator at a glance. Composes with shadcn
+   Badge variants (variant="destructive" for Failed, variant="outline"
+   for the amber/emerald variants). */
+.pipeline-status-badge-23r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* --- 8. empty-state-card-23r — refined empty state card ------------------ */
+/* Apply to inline empty-state wrappers (e.g. "No saved pipelines yet", "No
+   stages yet", "Select two pipelines above"). Uses a 30%-muted-foreground
+   dashed border + a 4% muted-foreground background tint so the empty state
+   reads as a placeholder without competing with real cards. Tight 0.75rem
+   gap + 2rem vertical padding centers the icon + heading + description. */
+.empty-state-card-23r {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 2rem 1.5rem;
+  text-align: center;
+  border: 1px dashed color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+  border-radius: 0.75rem;
+  background: color-mix(in oklch, var(--muted-foreground) 4%, transparent);
+}
+
+/* --- 9. stat-card-23r — stat card with subtle gradient + top accent ------- */
+/* Apply to KPI / summary stat cards (Overview's Stat cards, Job Diff's
+   SummaryStat cards, Analytics's KpiStatCard, Jobs's metric cards). Layers
+   a 135deg gradient from var(--card) → 4%-primary-in-card for subtle depth.
+   The ::before pseudo paints a 2px primary-tinted gradient stripe across
+   the top edge — extra visual hierarchy without a heavy border. Set
+   position: relative + overflow: hidden so the stripe stays clipped. */
+.stat-card-23r {
+  position: relative;
+  padding: 0.875rem 1rem;
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+  background: linear-gradient(
+    135deg,
+    var(--card),
+    color-mix(in oklch, var(--primary) 4%, var(--card))
+  );
+  overflow: hidden;
+}
+.stat-card-23r::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklch, var(--primary) 50%, transparent),
+    transparent
+  );
+}
+
+/* --- 10. hover-tilt-23r — subtle 3D tilt on hover ------------------------ */
+/* Apply to interactive cards that should feel "lifted" on hover (template
+   cards, model cards, recommendation cards, job selector cards). On hover
+   applies a tiny 0.5deg X-axis + 0.5deg Y-axis rotation in a 600px
+   perspective + a 1px upward translate. The 200ms cubic-bezier transition
+   keeps the motion subtle. transform-style: preserve-3d so child elements
+   can layer correctly. */
+.hover-tilt-23r {
+  transition: transform 200ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  transform-style: preserve-3d;
+}
+.hover-tilt-23r:hover {
+  transform: perspective(600px) rotateX(0.5deg) rotateY(-0.5deg) translateY(-1px);
+}
+
+/* --- 11. skeleton-wave-23r — wave skeleton loading ----------------------- */
+/* Apply to inline skeleton placeholders (e.g. AnalyticsSkeleton's bar divs,
+   ActivityFeedPanel's loading state). The base background is a 3-stop
+   linear gradient (10% / 20% / 10% muted-foreground tints) sized to 400%
+   width so the animation can pan the gradient across. The 1.4s ease-infinite
+   animation translates background-position from 100% to 0%, producing a
+   wave-like shimmer. */
+.skeleton-wave-23r {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--muted-foreground) 10%, transparent) 25%,
+    color-mix(in oklch, var(--muted-foreground) 20%, transparent) 37%,
+    color-mix(in oklch, var(--muted-foreground) 10%, transparent) 63%
+  );
+  background-size: 400% 100%;
+  animation: skeleton-wave-23r 1.4s ease infinite;
+}
+@keyframes skeleton-wave-23r {
+  0%   { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* --- 12. focus-ring-bright-23r — brighter focus ring for primary actions - */
+/* Apply to primary action buttons + key inputs that need a stronger focus
+   indicator than the default ring-color outline (e.g. Pipeline Builder's
+   "Run pipeline" button, Job Diff search, Settings checkpoint-dir input).
+   The :focus-visible pseudo paints a 2px solid primary outline at 2px
+   offset + a 4px 20%-primary box-shadow halo for extra emphasis. */
+.focus-ring-bright-23r {
+  outline: none;
+}
+.focus-ring-bright-23r:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 20%, transparent);
+}
+
+/* --- prefers-reduced-motion — disable all Task 23-r animations ------------- */
+@media (prefers-reduced-motion: reduce) {
+  .tree-node-23r,
+  .tree-expand-icon-23r,
+  .segmented-toggle-23r,
+  .segmented-btn-23r,
+  .hover-tilt-23r,
+  .skeleton-wave-23r,
+  .focus-ring-bright-23r,
+  .stat-card-23r,
+  .tree-node-23r:hover,
+  .hover-tilt-23r:hover,
+  .segmented-btn-23r.is-active,
+  .segmented-btn-23r:hover:not(.is-active),
+  .focus-ring-bright-23r:focus-visible {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

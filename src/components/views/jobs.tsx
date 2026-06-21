@@ -90,6 +90,7 @@ import {
   useJobMetaStore,
   usePinnedJobIds,
 } from '@/hooks/use-job-meta';
+import { consumePendingJobDetail } from '@/lib/pending-job-detail';
 
 export function JobsView() {
   const jobsQ = useJobs();
@@ -176,6 +177,57 @@ export function JobsView() {
       setSelectedId(jobs[0].id);
     }
   }, [pendingJobId, jobs, selectedId]);
+
+  // Task 23-a — auto-open a job's detail panel from the Pipeline Builder's
+  // "View job" link (Task 22-b). The Pipeline Builder calls
+  // setPendingJobDetail(jobId) BEFORE calling setActiveView('jobs'), so we
+  // consume that pending id on mount and open the detail panel for it.
+  // Because the Pipeline Builder may have JUST created the job (milliseconds
+  // ago), the jobs query might not have refetched yet — we stash the id in a
+  // ref and retry once the query resolves successfully. We also listen for
+  // the 'foundry:open-job-detail' window event so an in-page "View job"
+  // click (user is already on the Jobs view) re-targets the detail panel
+  // without a navigation.
+  const pendingDetailIdRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const consumed = consumePendingJobDetail();
+    if (consumed) {
+      pendingDetailIdRef.current = consumed;
+      // If the jobs query already has data containing this id (cached from
+      // a prior visit), apply it right away so the user lands on the right
+      // detail without a flash of the first-job selection.
+      const cached = jobsQ.data;
+      if (cached && cached.some((j) => j.id === consumed)) {
+        pendingDetailIdRef.current = null;
+        setSelectedId(consumed);
+      }
+    }
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ jobId?: string }>).detail;
+      if (detail && typeof detail.jobId === 'string') {
+        pendingDetailIdRef.current = null;
+        setSelectedId(detail.jobId);
+      }
+    };
+    window.addEventListener('foundry:open-job-detail', handler);
+    return () => window.removeEventListener('foundry:open-job-detail', handler);
+    // Mount-only: consumePendingJobDetail() is module-state and must run
+    // exactly once on mount; setSelectedId is a stable useState setter.
+    // jobsQ.data is read defensively on mount only (the retry effect below
+    // handles subsequent query resolutions).
+  }, []);
+
+  // Retry-once: if the pending detail id was consumed before the jobs query
+  // had the new job in its cache, apply it as soon as the query resolves.
+  React.useEffect(() => {
+    const pendingId = pendingDetailIdRef.current;
+    if (!pendingId || !jobsQ.isSuccess) return;
+    const list = jobsQ.data ?? [];
+    if (list.some((j) => j.id === pendingId)) {
+      pendingDetailIdRef.current = null;
+      setSelectedId(pendingId);
+    }
+  }, [jobsQ.isSuccess, jobsQ.data, setSelectedId]);
 
   const filtered = jobs.filter((j) => {
     if (statusFilter !== 'all' && j.status !== statusFilter) return false;
@@ -357,7 +409,7 @@ export function JobsView() {
               <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search jobs…"
-                className="h-9 pl-8"
+                className="focus-ring-bright-23r h-9 pl-8"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -613,7 +665,11 @@ export function JobsView() {
                         )}
                       </div>
                       {job.status === 'running' && (
-                        <Progress value={job.progress} className="progress-track-22r h-1" />
+                        // Task 23-c Fix B — wrap Progress in a progress-track-22r
+                        // div so the gradient fill selector applies.
+                        <div className="progress-track-22r">
+                          <Progress value={job.progress} className="h-1" />
+                        </div>
                       )}
                     </div>
                   );
@@ -795,7 +851,9 @@ function JobDetail({
                 <span className="text-muted-foreground">Progress</span>
                 <span className="metric-value-20r font-mono text-sm">{job.progress}%</span>
               </div>
-              <Progress value={job.progress} className="progress-track-22r" />
+              <div className="progress-track-22r">
+                <Progress value={job.progress} />
+              </div>
             </div>
           </CardContent>
         )}
@@ -980,7 +1038,7 @@ function JobResultPanel({ job }: { job: Job }) {
               return (
                 <div
                   key={m.label}
-                  className="group relative overflow-hidden rounded-md border bg-muted/30 p-2.5 transition-colors hover:bg-muted/50"
+                  className="stat-card-23r group relative overflow-hidden rounded-md border bg-muted/30 p-2.5 transition-colors hover:bg-muted/50"
                 >
                   <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
                     {m.label}

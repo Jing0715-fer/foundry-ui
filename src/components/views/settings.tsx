@@ -86,9 +86,9 @@ export function SettingsView() {
       <PreferencesExportImport />
       <hr className="divider-dots-19r" aria-hidden />
       <div className="stat-grid-22r grid gap-3 sm:grid-cols-3">
-        <Stat label="Checkpoint dir" value={<span className="font-mono text-xs">{dir}</span>} icon={FolderTree} />
-        <Stat label="Env vars" value={Object.keys(envVars).length} icon={FileCog} />
-        <Stat label="Device" value={useGpu ? 'CUDA' : 'CPU'} icon={Terminal} />
+        <Stat label="Checkpoint dir" value={<span className="font-mono text-xs">{dir}</span>} icon={FolderTree} className="stat-card-23r" />
+        <Stat label="Env vars" value={Object.keys(envVars).length} icon={FileCog} className="stat-card-23r" />
+        <Stat label="Device" value={useGpu ? 'CUDA' : 'CPU'} icon={Terminal} className="stat-card-23r" />
       </div>
 
       <Card>
@@ -100,7 +100,7 @@ export function SettingsView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="focus-ring-21r input-focus-glow-16e flex gap-2 rounded-md border border-transparent">
+          <div className="focus-ring-21r focus-ring-bright-23r input-focus-glow-16e flex gap-2 rounded-md border border-transparent">
             <Input value={dir} onChange={(e) => setDir(e.target.value)} className="font-mono text-sm" />
             <Button
               onClick={() => {
@@ -135,7 +135,7 @@ export function SettingsView() {
         </CardHeader>
         <CardContent className="space-y-3">
           {Object.entries(envVars).map(([k, v]) => (
-            <div key={k} className="focus-ring-21r input-focus-glow-16e grid items-center gap-2 rounded-md border border-transparent sm:grid-cols-[260px_1fr]">
+            <div key={k} className="focus-ring-21r focus-ring-bright-23r input-focus-glow-16e grid items-center gap-2 rounded-md border border-transparent sm:grid-cols-[260px_1fr]">
               <Label className="font-mono text-xs">{k}</Label>
               <Input
                 value={v}

@@ -83,7 +83,7 @@ export function Header() {
           <button
             type="button"
             onClick={() => setCommandOpen(true)}
-            className="input-focus-glow-16e focus-ring-15d group relative inline-flex h-9 w-56 items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70"
+            className="focus-ring-bright-23r input-focus-glow-16e focus-ring-15d group relative inline-flex h-9 w-56 items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70"
             aria-label="Open command palette"
           >
             <Search className="h-3.5 w-3.5" />

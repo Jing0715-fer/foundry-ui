@@ -460,7 +460,7 @@ export function SmartRecommendations({ jobs }: { jobs: Job[] }) {
                 className="min-w-[280px] max-w-[320px]"
               >
                 <Card className={cn(
-                  'hover-ripple-18r elevated-button-18r card-hover-lift hover-lift-card-19r relative h-full overflow-hidden py-0',
+                  'stat-card-23r hover-tilt-23r hover-ripple-18r elevated-button-18r card-hover-lift hover-lift-card-19r relative h-full overflow-hidden py-0',
                   rec.priority === 'high' && 'toast-accent-20r',
                 )}>
                   {/* Left-edge accent stripe — 4px wide, full height. */}

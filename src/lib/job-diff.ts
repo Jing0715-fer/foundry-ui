@@ -625,3 +625,407 @@ export function diffSequences(
 
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Tree-view helpers (Task 23-b Feature 1)
+// ---------------------------------------------------------------------------
+
+/**
+ * A node in a hierarchical view of a flat DiffEntry list. Built by
+ * `buildDiffTree` from the flat dotted-path entries produced by
+ * `diffJsonPayloads`.
+ *
+ *  - `key` is the local segment name (e.g. `"contig_str"` or `"[0]"`).
+ *  - `path` is the full dotted path (e.g. `"contigmap.contig_str"`).
+ *  - `status` is the entry's own status for leaf nodes, or the "worst"
+ *    descendant status for internal nodes (so a collapsed parent can show a
+ *    colored badge summarizing its subtree).
+ *  - `leftValue`/`rightValue`/`leftType`/`rightType` are the entry's data for
+ *    leaf nodes. For internal nodes without their own entry, types are
+ *    derived (`"object"` or `"array"`) and values are `undefined`.
+ *  - `children` is the recursive subtree. Empty for leaves.
+ *  - `isLeaf` is `true` when the node has no children (scalar value or
+ *    type-changed row).
+ */
+export interface DiffTreeNode {
+  key: string;
+  path: string;
+  status: DiffStatus;
+  leftValue: unknown;
+  rightValue: unknown;
+  leftType: string;
+  rightType: string;
+  children: DiffTreeNode[];
+  isLeaf: boolean;
+}
+
+/** Internal: trie node used while building. */
+interface DiffTrieNode {
+  segment: string;
+  path: string;
+  entry: DiffEntry | null;
+  children: Map<string, DiffTrieNode>;
+}
+
+/** Status severity ranking — higher = worse. Used to pick "worst descendant". */
+const STATUS_RANK: Record<DiffStatus, number> = {
+  equal: 0,
+  'type-changed': 1,
+  changed: 2,
+  added: 3,
+  removed: 4,
+};
+
+/**
+ * Pick the worst (highest-severity) status from a non-empty list. Returns
+ * `'equal'` for an empty list (defensive — should never happen in practice
+ * because internal nodes always have at least one descendant).
+ */
+function worstStatus(statuses: DiffStatus[]): DiffStatus {
+  if (statuses.length === 0) return 'equal';
+  let worst: DiffStatus = 'equal';
+  let worstRank = -1;
+  for (const s of statuses) {
+    const r = STATUS_RANK[s];
+    if (r > worstRank) {
+      worst = s;
+      worstRank = r;
+    }
+  }
+  return worst;
+}
+
+/** Internal: a parsed path segment — either an object key or an array index. */
+interface PathSegment {
+  /** Raw segment text, e.g. `"contigmap"` or `"[0]"`. */
+  raw: string;
+  /** True if this segment is an array index like `[0]`. */
+  isIndex: boolean;
+}
+
+/**
+ * Internal: split a dotted path (with optional `[i]` array indices) into
+ * segments. Examples:
+ *  - `"contigmap.contig_str"` -> `[{raw:"contigmap"}, {raw:"contig_str"}]`
+ *  - `"inputs[0].pdb"`        -> `[{raw:"inputs"}, {raw:"[0]", isIndex:true}, {raw:"pdb"}]`
+ *  - `""`                     -> `[]` (root-level primitive diff)
+ *  - `"length"`               -> `[{raw:"length"}]`
+ */
+function splitDiffPath(path: string): PathSegment[] {
+  const segments: PathSegment[] = [];
+  let i = 0;
+  while (i < path.length) {
+    const ch = path[i];
+    if (ch === '.') {
+      i++;
+      continue;
+    }
+    if (ch === '[') {
+      const end = path.indexOf(']', i);
+      if (end === -1) {
+        // Malformed — treat the rest as a literal key segment.
+        segments.push({ raw: path.slice(i), isIndex: false });
+        break;
+      }
+      segments.push({ raw: path.slice(i, end + 1), isIndex: true });
+      i = end + 1;
+    } else {
+      let end = i;
+      while (end < path.length && path[end] !== '.' && path[end] !== '[') {
+        end++;
+      }
+      segments.push({ raw: path.slice(i, end), isIndex: false });
+      i = end;
+    }
+  }
+  return segments;
+}
+
+/** Internal: join a parent path with a segment, mirroring `splitDiffPath`. */
+function joinDiffPath(prefix: string, segment: PathSegment): string {
+  if (segment.isIndex) {
+    return prefix + segment.raw; // e.g. "inputs" + "[0]" = "inputs[0]"
+  }
+  return prefix ? `${prefix}.${segment.raw}` : segment.raw;
+}
+
+/** Internal: create a fresh empty trie node. */
+function newTrieNode(segment: string, path: string): DiffTrieNode {
+  return { segment, path, entry: null, children: new Map() };
+}
+
+/** Internal: collect all statuses in a subtree (DFS) for "worst descendant". */
+function collectSubtreeStatuses(nodes: DiffTreeNode[]): DiffStatus[] {
+  const out: DiffStatus[] = [];
+  const walk = (ns: DiffTreeNode[]): void => {
+    for (const n of ns) {
+      out.push(n.status);
+      if (n.children.length > 0) walk(n.children);
+    }
+  };
+  walk(nodes);
+  return out;
+}
+
+/**
+ * Internal: convert a trie node into a DiffTreeNode. Recursively converts
+ * children. Sorts children so object-key children come first (alphabetical),
+ * then array-index children (numeric).
+ */
+function convertTrieNode(node: DiffTrieNode): DiffTreeNode {
+  const childTrieNodes = Array.from(node.children.values()).sort((a, b) => {
+    const aIsIdx = a.segment.startsWith('[');
+    const bIsIdx = b.segment.startsWith('[');
+    if (aIsIdx !== bIsIdx) return aIsIdx ? 1 : -1; // keys before indices
+    if (aIsIdx) {
+      const aNum = parseInt(a.segment.slice(1, -1), 10);
+      const bNum = parseInt(b.segment.slice(1, -1), 10);
+      const aN = Number.isNaN(aNum) ? 0 : aNum;
+      const bN = Number.isNaN(bNum) ? 0 : bNum;
+      return aN - bN;
+    }
+    return a.segment.localeCompare(b.segment);
+  });
+  const childNodes = childTrieNodes.map(convertTrieNode);
+  const isLeaf = childNodes.length === 0;
+
+  let status: DiffStatus;
+  let leftValue: unknown;
+  let rightValue: unknown;
+  let leftType: string;
+  let rightType: string;
+
+  if (node.entry) {
+    // The node has its own DiffEntry — use its data.
+    status = node.entry.status;
+    leftValue = node.entry.left;
+    rightValue = node.entry.right;
+    leftType = node.entry.leftType;
+    rightType = node.entry.rightType;
+    // Defensive: if there are also children (rare/never with diffRecursive),
+    // bump the status to the worst of self + descendants.
+    if (!isLeaf) {
+      const childStatuses = collectSubtreeStatuses(childNodes);
+      status = worstStatus([status, ...childStatuses]);
+    }
+  } else {
+    // Internal node without its own entry — derive status from descendants.
+    const childStatuses = collectSubtreeStatuses(childNodes);
+    status = worstStatus(childStatuses);
+    leftValue = undefined;
+    rightValue = undefined;
+    // Derive types: array if any child is an index, else object.
+    const hasIndexChild = Array.from(node.children.keys()).some((k) => k.startsWith('['));
+    leftType = hasIndexChild ? 'array' : 'object';
+    rightType = leftType;
+  }
+
+  return {
+    key: node.segment,
+    path: node.path,
+    status,
+    leftValue,
+    rightValue,
+    leftType,
+    rightType,
+    children: childNodes,
+    isLeaf,
+  };
+}
+
+/**
+ * Build a hierarchical tree from a flat list of DiffEntry rows (each with a
+ * dotted `key` path). Top-level nodes correspond to the first path segment of
+ * each entry; nested nodes correspond to deeper segments.
+ *
+ * Leaf nodes (no children) carry the entry's own data. Internal nodes carry
+ * the "worst descendant" status so a collapsed parent can be color-coded by
+ * the most severe change in its subtree.
+ *
+ * Edge cases:
+ *  - Empty input -> empty output.
+ *  - A root-level primitive diff (entry with `key === ""`) is wrapped as a
+ *    single synthetic top-level leaf node with `key === "(root)"`.
+ */
+export function buildDiffTree(entries: DiffEntry[]): DiffTreeNode[] {
+  const root: DiffTrieNode = newTrieNode('', '');
+
+  for (const entry of entries) {
+    const segments = splitDiffPath(entry.key);
+    let cur = root;
+    let curPath = '';
+    for (const seg of segments) {
+      curPath = joinDiffPath(curPath, seg);
+      let child = cur.children.get(seg.raw);
+      if (!child) {
+        child = newTrieNode(seg.raw, curPath);
+        cur.children.set(seg.raw, child);
+      }
+      cur = child;
+    }
+    cur.entry = entry;
+  }
+
+  const out: DiffTreeNode[] = Array.from(root.children.values())
+    .sort((a, b) => {
+      const aIsIdx = a.segment.startsWith('[');
+      const bIsIdx = b.segment.startsWith('[');
+      if (aIsIdx !== bIsIdx) return aIsIdx ? 1 : -1;
+      if (aIsIdx) {
+        const aNum = parseInt(a.segment.slice(1, -1), 10);
+        const bNum = parseInt(b.segment.slice(1, -1), 10);
+        const aN = Number.isNaN(aNum) ? 0 : aNum;
+        const bN = Number.isNaN(bNum) ? 0 : bNum;
+        return aN - bN;
+      }
+      return a.segment.localeCompare(b.segment);
+    })
+    .map(convertTrieNode);
+
+  // If the root itself carries an entry (top-level primitive or type-mismatch
+  // diff), wrap it as a synthetic top-level leaf node so it shows up in the
+  // tree. In practice this case has no siblings (diffRecursive emits a single
+  // leaf at path "" and doesn't recurse), so we prepend it standalone.
+  if (root.entry) {
+    return [
+      {
+        key: '(root)',
+        path: '',
+        status: root.entry.status,
+        leftValue: root.entry.left,
+        rightValue: root.entry.right,
+        leftType: root.entry.leftType,
+        rightType: root.entry.rightType,
+        children: [],
+        isLeaf: true,
+      },
+      ...out,
+    ];
+  }
+
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Pipeline diff helpers (Task 23-b Feature 2)
+// ---------------------------------------------------------------------------
+
+/**
+ * A single stage compared across two saved pipelines. Stages are matched by
+ * `title` (case-insensitive).
+ *
+ *  - `only-left`  : stage exists only in pipeline A.
+ *  - `only-right` : stage exists only in pipeline B.
+ *  - `model-changed` : stage in both, but `modelType` differs.
+ *  - `cli-changed`   : stage in both, same `modelType`, but `cliArgs` differs.
+ *  - `identical`     : stage in both, same `modelType` AND same `cliArgs`.
+ */
+export interface PipelineStageDiff {
+  title: string;
+  leftModelType?: string;
+  rightModelType?: string;
+  leftCliArgs?: string;
+  rightCliArgs?: string;
+  status: 'only-left' | 'only-right' | 'model-changed' | 'cli-changed' | 'identical';
+}
+
+/** Summary counts for a pipeline stage diff. */
+export interface PipelineDiffSummary {
+  /** Stages only in pipeline B (= only-right count). */
+  added: number;
+  /** Stages only in pipeline A (= only-left count). */
+  removed: number;
+  /** Stages in both with differing modelType OR cliArgs. */
+  changed: number;
+  /** Stages in both with identical modelType AND cliArgs. */
+  identical: number;
+}
+
+/** Result of `diffPipelines` — the per-stage rows + summary counts. */
+export interface PipelineDiffResult {
+  stages: PipelineStageDiff[];
+  summary: PipelineDiffSummary;
+}
+
+/**
+ * Compare two saved pipelines' stage lists. Stages are matched by `title`
+ * (case-insensitive, first occurrence wins on duplicates within a side).
+ *
+ *  - Matched title + same modelType + same cliArgs -> `identical`.
+ *  - Matched title + different modelType           -> `model-changed`.
+ *  - Matched title + same modelType + diff cliArgs -> `cli-changed`.
+ *  - Title only in left  -> `only-left`.
+ *  - Title only in right -> `only-right`.
+ *
+ * Stages render in left's order first, then right-only stages in right's
+ * order (mirrors `diffMetrics` / `diffOutputFiles`).
+ *
+ * The `left`/`right` parameter shape is structural (a subset of the
+ * `PipelineSpec` interface exported by the Pipeline Builder view) so this
+ * helper stays decoupled from the view layer.
+ */
+export function diffPipelines(
+  left: { name: string; stages: { title: string; modelType: string; cliArgs: string }[] },
+  right: { name: string; stages: { title: string; modelType: string; cliArgs: string }[] },
+): PipelineDiffResult {
+  const rightByTitle = new Map<string, { modelType: string; cliArgs: string }>();
+  for (const s of right.stages) {
+    const key = (s.title ?? '').toLowerCase();
+    if (!rightByTitle.has(key)) {
+      rightByTitle.set(key, { modelType: s.modelType, cliArgs: s.cliArgs });
+    }
+  }
+
+  const seenKeys = new Set<string>();
+  const out: PipelineStageDiff[] = [];
+
+  // Pass 1: walk left's order — emit identical/model-changed/cli-changed/only-left.
+  for (const s of left.stages) {
+    const key = (s.title ?? '').toLowerCase();
+    if (seenKeys.has(key)) continue; // dedupe within left
+    seenKeys.add(key);
+    const r = rightByTitle.get(key);
+    if (r) {
+      const modelSame = s.modelType === r.modelType;
+      const cliSame = s.cliArgs === r.cliArgs;
+      out.push({
+        title: s.title,
+        leftModelType: s.modelType,
+        rightModelType: r.modelType,
+        leftCliArgs: s.cliArgs,
+        rightCliArgs: r.cliArgs,
+        status: modelSame ? (cliSame ? 'identical' : 'cli-changed') : 'model-changed',
+      });
+    } else {
+      out.push({
+        title: s.title,
+        leftModelType: s.modelType,
+        leftCliArgs: s.cliArgs,
+        status: 'only-left',
+      });
+    }
+  }
+
+  // Pass 2: walk right's order — emit only-right for unseen titles.
+  for (const s of right.stages) {
+    const key = (s.title ?? '').toLowerCase();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    out.push({
+      title: s.title,
+      rightModelType: s.modelType,
+      rightCliArgs: s.cliArgs,
+      status: 'only-right',
+    });
+  }
+
+  const summary: PipelineDiffSummary = { added: 0, removed: 0, changed: 0, identical: 0 };
+  for (const r of out) {
+    if (r.status === 'only-right') summary.added += 1;
+    else if (r.status === 'only-left') summary.removed += 1;
+    else if (r.status === 'model-changed' || r.status === 'cli-changed') summary.changed += 1;
+    else summary.identical += 1;
+  }
+
+  return { stages: out, summary };
+}

@@ -636,7 +636,7 @@ export function TemplatesView() {
                       key={t.id}
                       type="button"
                       onClick={() => openPreview(t)}
-                      className="group flex w-56 shrink-0 flex-col gap-1.5 rounded-md border bg-card p-2.5 text-left shadow-sm transition-colors hover:border-primary/40 hover:bg-accent/40 btn-press"
+                      className="stat-card-23r group flex w-56 shrink-0 flex-col gap-1.5 rounded-md border bg-card p-2.5 text-left shadow-sm transition-colors hover:border-primary/40 hover:bg-accent/40 btn-press"
                       aria-label={`Open preview for ${t.title}`}
                     >
                       <div className="flex items-start gap-2">
@@ -782,7 +782,7 @@ function TemplateCard({
     <article
       className={cn(
         'group relative flex flex-col overflow-hidden rounded-lg border bg-card',
-        'depth-shadow-17r card-hover-lift hover-lift-card-19r card-sheen-19r tilt-card hover-lift-16e hover-ripple-18r',
+        'hover-tilt-23r depth-shadow-17r card-hover-lift hover-lift-card-19r card-sheen-19r tilt-card hover-lift-16e hover-ripple-18r',
       )}
     >
       {/* "NEW" corner ribbon (Task 18-d) — only on templates in the

@@ -352,7 +352,7 @@ function EventRow({
 /** Empty state when no events (after filtering) are available. */
 function EmptyState() {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+    <div className="empty-state-card-23r flex flex-col items-center justify-center gap-3 px-6 py-10 text-center">
       <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
         <Zap className="h-6 w-6 text-primary" />
       </div>

@@ -223,28 +223,28 @@ export function OverviewView() {
           hint={`of ${ckpts.length} available`}
           icon={Download}
           trend={{ value: `${ckpts.length - installed.length} pending`, positive: installed.length > 0 }}
-          className="hover-lift-card-19r card-sheen-19r"
+          className="stat-card-23r hover-lift-card-19r card-sheen-19r"
         />
         <Stat
           label="Running jobs"
           value={running.length}
           hint={`${queued.length} queued`}
           icon={Activity}
-          className="hover-lift-card-19r card-sheen-19r"
+          className="stat-card-23r hover-lift-card-19r card-sheen-19r"
         />
         <Stat
           label="Completed jobs"
           value={completed.length}
           icon={CheckCircle2}
           trend={completed.length > 0 ? { value: 'this session', positive: true } : undefined}
-          className="hover-lift-card-19r card-sheen-19r"
+          className="stat-card-23r hover-lift-card-19r card-sheen-19r"
         />
         <Stat
           label="Avg. pLDDT (sim.)"
           value={avgPlddt(completed)}
           hint="across recent RF3 runs"
           icon={Zap}
-          className="hover-lift-card-19r card-sheen-19r"
+          className="stat-card-23r hover-lift-card-19r card-sheen-19r"
         />
       </div>
 
@@ -345,7 +345,7 @@ export function OverviewView() {
             return (
               <Card
                 key={m.type}
-                className="card-glow-16e group relative overflow-hidden card-hover-lift tilt-card"
+                className="hover-tilt-23r card-glow-16e group relative overflow-hidden card-hover-lift tilt-card"
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-2">
@@ -464,7 +464,11 @@ export function OverviewView() {
                     </div>
                     {job.status === 'running' && (
                       <div className="hidden w-28 sm:block">
-                        <Progress value={job.progress} className="progress-track-22r h-1.5" />
+                        {/* Task 23-c Fix B — wrap Progress so progress-track-22r's
+                          * `> [role="progressbar"]` child selector applies. */}
+                        <div className="progress-track-22r">
+                          <Progress value={job.progress} className="h-1.5" />
+                        </div>
                       </div>
                     )}
                     <StatusBadge status={job.status} progress={job.progress} />

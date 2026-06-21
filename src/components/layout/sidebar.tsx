@@ -222,7 +222,7 @@ export function Sidebar() {
                       else if (m.type === 'rf3') setActiveView('rf3');
                       else setActiveView('mpnn');
                     }}
-                    className="focus-ring-15d flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent btn-press"
+                    className="hover-tilt-23r focus-ring-15d flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent btn-press"
                   >
                     <Icon className="h-3.5 w-3.5 text-primary" />
                     <span className="truncate font-medium">{m.shortName}</span>
@@ -238,7 +238,7 @@ export function Sidebar() {
         <div className="border-t p-3">
           <button
             onClick={() => useAppStore.getState().setCommandOpen(true)}
-            className="focus-ring-15d mb-2 flex w-full items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground btn-press"
+            className="focus-ring-bright-23r focus-ring-15d mb-2 flex w-full items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground btn-press"
           >
             <span className="flex items-center gap-2">
               <Search className="h-3.5 w-3.5" />
