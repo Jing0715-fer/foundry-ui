@@ -151,7 +151,7 @@ export function OverviewView() {
         <div className="relative bg-grid">
           <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr]">
             <div>
-              <Badge className="mb-3 border-white/20 bg-white/15 text-primary-foreground backdrop-blur">
+              <Badge className="badge-glow-strong-22r mb-3 border-white/20 bg-white/15 text-primary-foreground backdrop-blur">
                 <Sparkles className="mr-1 h-3 w-3" /> Foundry UI
               </Badge>
               <h2
@@ -216,7 +216,7 @@ export function OverviewView() {
       </Card>
 
       {/* Stats */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="stat-grid-22r grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Installed checkpoints"
           value={installed.length}
@@ -464,7 +464,7 @@ export function OverviewView() {
                     </div>
                     {job.status === 'running' && (
                       <div className="hidden w-28 sm:block">
-                        <Progress value={job.progress} className="h-1.5" />
+                        <Progress value={job.progress} className="progress-track-22r h-1.5" />
                       </div>
                     )}
                     <StatusBadge status={job.status} progress={job.progress} />
@@ -600,7 +600,7 @@ function FavoriteTemplatesSection({
                 Star templates from the gallery to pin them here for quick access.
               </p>
             </div>
-            <Button size="sm" onClick={onBrowseAll}>
+            <Button size="sm" onClick={onBrowseAll} className="link-arrow-21r">
               <Sparkles className="mr-1.5 h-3.5 w-3.5" /> Browse templates
               <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
             </Button>

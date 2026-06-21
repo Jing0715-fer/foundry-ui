@@ -1096,7 +1096,7 @@ export function CompareView() {
               title="Summary"
               subtitle="One card per selected job — key facts at a glance."
             />
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 stagger-children">
+            <div className="stat-grid-22r grid gap-3 md:grid-cols-2 lg:grid-cols-3 stagger-children">
               {selected.map((job, i) => (
                 <JobSummaryCard key={job.id} job={job} accent={CHART_COLORS[i % CHART_COLORS.length]} />
               ))}
@@ -1677,7 +1677,7 @@ function DurationBars({ jobs }: { jobs: Job[] }) {
                 {isFastest && (
                   <Badge
                     variant="outline"
-                    className="border-emerald-500/30 bg-emerald-500/10 text-[9px] text-emerald-700 dark:text-emerald-400"
+                    className="badge-glow-strong-22r border-emerald-500/30 bg-emerald-500/10 text-[9px] text-emerald-700 dark:text-emerald-400"
                   >
                     <Trophy className="mr-0.5 h-2.5 w-2.5" /> fastest
                   </Badge>

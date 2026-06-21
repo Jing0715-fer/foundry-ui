@@ -352,7 +352,7 @@ export function JobsView() {
       {/* Left: jobs list */}
       <div className="space-y-3">
         <Card>
-          <CardContent className="input-focus-glow-16e space-y-2 rounded-lg border border-transparent p-3">
+          <CardContent className="focus-ring-21r input-focus-glow-16e space-y-2 rounded-lg border border-transparent p-3">
             <div className="relative">
               <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -613,7 +613,7 @@ export function JobsView() {
                         )}
                       </div>
                       {job.status === 'running' && (
-                        <Progress value={job.progress} className="h-1" />
+                        <Progress value={job.progress} className="progress-track-22r h-1" />
                       )}
                     </div>
                   );
@@ -795,7 +795,7 @@ function JobDetail({
                 <span className="text-muted-foreground">Progress</span>
                 <span className="metric-value-20r font-mono text-sm">{job.progress}%</span>
               </div>
-              <Progress value={job.progress} />
+              <Progress value={job.progress} className="progress-track-22r" />
             </div>
           </CardContent>
         )}
@@ -973,7 +973,7 @@ function JobResultPanel({ job }: { job: Job }) {
           <CardDescription className="text-xs text-muted-foreground">{r.summary}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="stat-grid-22r grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {r.metrics.map((m, i) => {
               // Pull a per-metric sparkline if available
               const trace = r.metricTrace?.[i]?.values;

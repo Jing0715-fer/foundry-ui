@@ -789,7 +789,7 @@ function TemplateCard({
           NEW_TEMPLATE_IDS set. The article already has overflow-hidden
           so the ribbon's rotated corners clip cleanly against the card. */}
       {isNew && (
-        <span className="ribbon-corner-18r" aria-label="New template">
+        <span className="badge-glow-strong-22r ribbon-corner-18r" aria-label="New template">
           NEW
         </span>
       )}

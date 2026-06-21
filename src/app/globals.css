@@ -2560,3 +2560,184 @@ body.tooltips-disabled [data-radix-tooltip] {
     transform: none !important;
   }
 }
+
+/* =========================================================================
+   ROUND 22 — Styling polish (suffix `-22r`)
+   Added by Task 22-c. Focus: visual depth for high-traffic components
+   (Job Diff new sections, Pipeline Builder recovery buttons, Overview,
+   Jobs, Compare, Analytics, Templates, Settings). 12 new additive utility
+   classes; none collide with prior rounds' `-14*`/`-15*`/`-16*`/`-17*`/
+   `-18r`/`-19r`/`-20r`/`-21r` classes. All animations honor the
+   prefers-reduced-motion block at the bottom of this section. Uses the
+   project's OKLCH theme tokens via `color-mix(in oklch, …)` — no
+   blue/indigo. Also wires up the two previously-unused `-21r` classes
+   (link-arrow-21r on Overview's "Browse templates" CTA, focus-ring-21r
+   on Jobs' filter toolbar wrapper).
+   ========================================================================= */
+
+/* --- 1. diff-row-equal-22r — equal-status diff row (muted left border) --- */
+/* Apply to diff rows whose two sides are identical. Sets a 2px left border
+   in a muted-foreground tint (so equal rows still get a hairline accent
+   without competing with changed/added/removed rows). Background stays
+   transparent so equal rows recede visually. Composes with existing
+   `border-l-*` Tailwind utilities — the `border-left` shorthand here
+   overrides both the width and color utilities. */
+.diff-row-equal-22r {
+  border-left: 2px solid color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+  background: transparent;
+}
+
+/* --- 2. diff-row-changed-22r — changed-status diff row (amber/primary) -- */
+/* Apply to diff rows whose two sides differ in value (but both present).
+   Sets a 2px left border in a 70%-opaque primary tint + a faint 5% primary
+   background tint so changed rows pop without screaming. */
+.diff-row-changed-22r {
+  border-left: 2px solid color-mix(in oklch, var(--primary) 70%, transparent);
+  background: color-mix(in oklch, var(--primary) 5%, transparent);
+}
+
+/* --- 3. diff-row-added-22r — added/only-right diff row (green) ---------- */
+/* Apply to diff rows present only in the right-side job (added). Uses a
+   fixed oklch green (0.7 0.15 145) consistent with the -21r status-dot
+   `is-done` modifier. 2px green left border + 6% green background tint. */
+.diff-row-added-22r {
+  border-left: 2px solid oklch(0.7 0.15 145);
+  background: color-mix(in oklch, oklch(0.7 0.15 145) 6%, transparent);
+}
+
+/* --- 4. diff-row-removed-22r — removed/only-left diff row (destructive)  */
+/* Apply to diff rows present only in the left-side job (removed). Uses the
+   theme's `--destructive` token so it adapts to light/dark mode. 2px
+   destructive left border + 5% destructive background tint. */
+.diff-row-removed-22r {
+  border-left: 2px solid var(--destructive);
+  background: color-mix(in oklch, var(--destructive) 5%, transparent);
+}
+
+/* --- 5. recovery-btn-22r — outline button polish with hover lift -------- */
+/* Apply to Pipeline Builder Retry / Skip & continue outline buttons. Adds
+   a 180ms transform + box-shadow transition; on hover lifts the button 1px
+   and casts a soft primary-tinted shadow. Composes with shadcn
+   `variant="outline"` — only adds the transition + :hover state. */
+.recovery-btn-22r {
+  transition: all 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.recovery-btn-22r:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px -4px color-mix(in oklch, var(--primary) 30%, transparent);
+}
+
+/* --- 6. view-job-link-22r — per-stage "View job" link button ------------- */
+/* Apply to the per-stage "View job" navigation button in the Pipeline
+   Builder StageCard. Tightens the font-size to 0.75rem, sets a 0.25rem
+   gap, and uses an 80/20 mix of primary + foreground for the text color
+   so it reads as a link rather than a button. On hover the text shifts to
+   full primary and underlines. */
+.view-job-link-22r {
+  font-size: 0.75rem;
+  gap: 0.25rem;
+  color: color-mix(in oklch, var(--primary) 80%, var(--foreground));
+  transition: color 150ms ease;
+}
+.view-job-link-22r:hover {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+/* --- 7. metric-trend-up-22r — green up-trend indicator ------------------- */
+/* Apply to inline trend indicators next to KPI values when the trend is
+   positive. Renders as an inline-flex pill with a green oklch color,
+   500-weight, and a 0.125rem gap so the icon + value sit close together. */
+.metric-trend-up-22r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  color: oklch(0.7 0.15 145);
+  font-weight: 500;
+}
+
+/* --- 8. metric-trend-down-22r — red down-trend indicator ----------------- */
+/* Apply to inline trend indicators next to KPI values when the trend is
+   negative. Same shape as metric-trend-up-22r but uses the theme's
+   `--destructive` token so it adapts to light/dark mode. */
+.metric-trend-down-22r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  color: var(--destructive);
+  font-weight: 500;
+}
+
+/* --- 9. stat-grid-22r — responsive auto-fit stat grid ------------------- */
+/* Apply to grid containers that hold KPI/stat cards. Uses CSS auto-fit +
+   minmax(min(100%, 12rem), 1fr) so columns fluidly scale from 1 on narrow
+   viewports up to as many as fit at 12rem each. Replaces explicit
+   `sm:grid-cols-2 lg:grid-cols-4` Tailwind breakpoints with a single
+   fluid rule. 0.75rem gap matches the prior `gap-3` utility. */
+.stat-grid-22r {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+}
+
+/* --- 10. badge-glow-strong-22r — stronger glow for important badges ----- */
+/* Apply to badges that need extra visual emphasis (winner/fastest/NEW).
+   Layers a 1px primary-tinted ring + a 12px-blur primary glow on top of
+   the existing badge background. Composes with shadcn Badge variants. */
+.badge-glow-strong-22r {
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--primary) 30%, transparent),
+    0 0 12px -2px color-mix(in oklch, var(--primary) 50%, transparent);
+}
+
+/* --- 11. progress-track-22r — progress bar track polish ----------------- */
+/* Apply to a Progress bar wrapper (or the shadcn Progress root directly).
+   Styles the track itself with a muted-foreground tint + rounded ends +
+   overflow hidden. The `> [role="progressbar"]` selector styles the inner
+   fill with a primary → chart-2 gradient (when applied to a wrapper
+   around the progressbar element). For shadcn Progress (where the root
+   IS the role="progressbar" element), only the track styling applies. */
+.progress-track-22r {
+  background: color-mix(in oklch, var(--muted-foreground) 15%, transparent);
+  border-radius: 9999px;
+  overflow: hidden;
+}
+.progress-track-22r > [role='progressbar'] {
+  background: linear-gradient(
+    90deg,
+    var(--primary),
+    color-mix(in oklch, var(--primary) 70%, var(--chart-2, var(--primary)))
+  );
+}
+
+/* --- 12. shake-22r — shake animation for error feedback ----------------- */
+/* Apply to elements that should shake briefly to signal an error (e.g. a
+   failed Pipeline Builder stage card on mount). The 350ms animation
+   translates the element -3px at 25% and +3px at 75% — a single left-
+   right shake. Runs once on mount (no iteration count). */
+@keyframes shake-22r {
+  0%, 100% { transform: translateX(0); }
+  25%      { transform: translateX(-3px); }
+  75%      { transform: translateX(3px); }
+}
+.shake-22r {
+  animation: shake-22r 350ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* --- prefers-reduced-motion — disable all Task 22-r animations ------------- */
+@media (prefers-reduced-motion: reduce) {
+  .diff-row-equal-22r,
+  .diff-row-changed-22r,
+  .diff-row-added-22r,
+  .diff-row-removed-22r,
+  .recovery-btn-22r,
+  .recovery-btn-22r:hover,
+  .view-job-link-22r,
+  .view-job-link-22r:hover,
+  .badge-glow-strong-22r,
+  .shake-22r {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

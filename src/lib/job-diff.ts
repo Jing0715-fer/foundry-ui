@@ -5,9 +5,15 @@
  * compute a structured side-by-side comparison of two jobs' inputPayload
  * (JSON) and cliArgs (whitespace-separated tokens).
  *
+ * Also includes match-by-label helpers for diffing two completed jobs'
+ * result surfaces: `metrics`, `outputFiles`, and `sequences`. These power
+ * the three result-side diff sections added after the CLI args diff.
+ *
  * All functions are pure (no side effects, no I/O) so they can be
  * unit-tested in isolation and safely memoized at the call site.
  */
+
+import type { JobResult } from '@/lib/types';
 
 /** Status of a single diff entry — drives row styling in the UI. */
 export type DiffStatus = 'equal' | 'added' | 'removed' | 'changed' | 'type-changed';
@@ -330,4 +336,292 @@ export function summarizeDiff(entries: DiffEntry[]): DiffSummary {
     }
   }
   return summary;
+}
+
+// ---------------------------------------------------------------------------
+// Result-surface diff helpers (metrics / outputFiles / sequences)
+// ---------------------------------------------------------------------------
+
+/** A single metric (label-value pair) compared across two jobs' results. */
+export interface MetricDiff {
+  /** Metric label, matched case-insensitively across the two sides. */
+  label: string;
+  /** Job A's metric value (null if the metric only exists in Job B). */
+  leftValue: string | null;
+  /** Job B's metric value (null if the metric only exists in Job A). */
+  rightValue: string | null;
+  /** Optional hint for Job A's value. */
+  leftHint?: string;
+  /** Optional hint for Job B's value. */
+  rightHint?: string;
+  status: 'equal' | 'changed' | 'only-left' | 'only-right';
+}
+
+/**
+ * Match metrics across two jobs' results by `label` (case-insensitive) and
+ * produce a row per union-of-labels.
+ *
+ *  - Matched labels with string-equal values -> `equal`.
+ *  - Matched labels with differing values -> `changed`.
+ *  - Labels only in left -> `only-left`.
+ *  - Labels only in right -> `only-right`.
+ *
+ * Labels are rendered in the order: left's original order (preserving the
+ * designer's intent), followed by right-only labels in right's order.
+ */
+export function diffMetrics(
+  left: JobResult['metrics'] | undefined | null,
+  right: JobResult['metrics'] | undefined | null,
+): MetricDiff[] {
+  const leftArr = left ?? [];
+  const rightArr = right ?? [];
+
+  // Build a case-insensitive lookup of right's metrics, but keep track of
+  // the original right labels so we can preserve their casing on render.
+  const rightByKey = new Map<string, { value: string; hint?: string; originalLabel: string }>();
+  for (const m of rightArr) {
+    const key = (m.label ?? '').toLowerCase();
+    // First occurrence wins (mirrors left's behavior below).
+    if (!rightByKey.has(key)) {
+      rightByKey.set(key, { value: m.value, hint: m.hint, originalLabel: m.label });
+    }
+  }
+
+  const seenKeys = new Set<string>();
+  const out: MetricDiff[] = [];
+
+  // Pass 1: walk left's order; emit equal/changed/only-left.
+  for (const m of leftArr) {
+    const key = (m.label ?? '').toLowerCase();
+    if (seenKeys.has(key)) continue; // dedupe within left
+    seenKeys.add(key);
+    const r = rightByKey.get(key);
+    if (r) {
+      out.push({
+        label: m.label,
+        leftValue: m.value,
+        rightValue: r.value,
+        leftHint: m.hint,
+        rightHint: r.hint,
+        status: m.value === r.value ? 'equal' : 'changed',
+      });
+    } else {
+      out.push({
+        label: m.label,
+        leftValue: m.value,
+        rightValue: null,
+        leftHint: m.hint,
+        status: 'only-left',
+      });
+    }
+  }
+
+  // Pass 2: walk right's order; emit only-right for unseen keys.
+  for (const m of rightArr) {
+    const key = (m.label ?? '').toLowerCase();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    out.push({
+      label: m.label,
+      leftValue: null,
+      rightValue: m.value,
+      rightHint: m.hint,
+      status: 'only-right',
+    });
+  }
+
+  return out;
+}
+
+/** A single output file compared across two jobs' results. */
+export interface OutputFileDiff {
+  /** File name — matched exactly across the two sides. */
+  name: string;
+  /** File kind in Job A (undefined if the file only exists in Job B). */
+  leftKind?: string;
+  /** File kind in Job B (undefined if the file only exists in Job A). */
+  rightKind?: string;
+  /** File size in bytes in Job A. */
+  leftSize?: number;
+  /** File size in bytes in Job B. */
+  rightSize?: number;
+  status: 'equal' | 'changed' | 'only-left' | 'only-right';
+  /** rightSize - leftSize, only present when both sizes are known. */
+  sizeDelta?: number;
+}
+
+/**
+ * Match output files across two jobs' results by `name` and produce a row
+ * per union-of-names.
+ *
+ *  - Matched name + same kind + same size -> `equal`.
+ *  - Matched name but kind or size differ -> `changed` (with sizeDelta).
+ *  - Names only in left -> `only-left`. Only in right -> `only-right`.
+ *
+ * Names are rendered in left's order first, then right-only names in right's
+ * order (mirroring `diffMetrics`).
+ */
+export function diffOutputFiles(
+  left: JobResult['outputFiles'] | undefined | null,
+  right: JobResult['outputFiles'] | undefined | null,
+): OutputFileDiff[] {
+  const leftArr = left ?? [];
+  const rightArr = right ?? [];
+
+  const rightByName = new Map<string, { kind: string; sizeBytes: number }>();
+  for (const f of rightArr) {
+    if (!rightByName.has(f.name)) {
+      rightByName.set(f.name, { kind: f.kind, sizeBytes: f.sizeBytes });
+    }
+  }
+
+  const seenNames = new Set<string>();
+  const out: OutputFileDiff[] = [];
+
+  for (const f of leftArr) {
+    if (seenNames.has(f.name)) continue;
+    seenNames.add(f.name);
+    const r = rightByName.get(f.name);
+    if (r) {
+      const sameKind = f.kind === r.kind;
+      const sameSize = f.sizeBytes === r.sizeBytes;
+      const status: OutputFileDiff['status'] =
+        sameKind && sameSize ? 'equal' : 'changed';
+      out.push({
+        name: f.name,
+        leftKind: f.kind,
+        rightKind: r.kind,
+        leftSize: f.sizeBytes,
+        rightSize: r.sizeBytes,
+        status,
+        sizeDelta: r.sizeBytes - f.sizeBytes,
+      });
+    } else {
+      out.push({
+        name: f.name,
+        leftKind: f.kind,
+        leftSize: f.sizeBytes,
+        status: 'only-left',
+      });
+    }
+  }
+
+  for (const f of rightArr) {
+    if (seenNames.has(f.name)) continue;
+    seenNames.add(f.name);
+    out.push({
+      name: f.name,
+      rightKind: f.kind,
+      rightSize: f.sizeBytes,
+      status: 'only-right',
+    });
+  }
+
+  return out;
+}
+
+/** A single sequence (label + sequence string) compared across two jobs. */
+export interface SequenceDiff {
+  /** Sequence label, matched exactly across the two sides. */
+  label: string;
+  /** Job A's sequence string (null if the label only exists in Job B). */
+  leftSequence: string | null;
+  /** Job B's sequence string (null if the label only exists in Job A). */
+  rightSequence: string | null;
+  /** Optional description for Job A's sequence. */
+  leftDescription?: string;
+  /** Optional description for Job B's sequence. */
+  rightDescription?: string;
+  status: 'equal' | 'changed' | 'only-left' | 'only-right';
+  /**
+   * Hamming distance (count of positions where characters differ) when both
+   * sequences are present and have the same length. Undefined when lengths
+   * differ or when the row is one-sided.
+   */
+  hammingDistance?: number;
+}
+
+/**
+ * Compute the Hamming distance between two equal-length strings — i.e. the
+ * count of positions where characters differ. Returns `null` if the lengths
+ * differ (Hamming distance is undefined for unequal lengths).
+ */
+export function computeHammingDistance(a: string, b: string): number | null {
+  if (a.length !== b.length) return null;
+  let count = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Match sequences across two jobs' results by `label` and produce a row per
+ * union-of-labels.
+ *
+ *  - Matched label + identical sequence -> `equal`.
+ *  - Matched label + differing sequence -> `changed` (with `hammingDistance`
+ *    populated if lengths are equal, otherwise undefined).
+ *  - Labels only in left -> `only-left`. Only in right -> `only-right`.
+ *
+ * Labels are rendered in left's order first, then right-only labels in
+ * right's order.
+ */
+export function diffSequences(
+  left: JobResult['sequences'] | undefined | null,
+  right: JobResult['sequences'] | undefined | null,
+): SequenceDiff[] {
+  const leftArr = left ?? [];
+  const rightArr = right ?? [];
+
+  const rightByLabel = new Map<string, { sequence: string; description?: string }>();
+  for (const s of rightArr) {
+    if (!rightByLabel.has(s.label)) {
+      rightByLabel.set(s.label, { sequence: s.sequence, description: s.description });
+    }
+  }
+
+  const seenLabels = new Set<string>();
+  const out: SequenceDiff[] = [];
+
+  for (const s of leftArr) {
+    if (seenLabels.has(s.label)) continue;
+    seenLabels.add(s.label);
+    const r = rightByLabel.get(s.label);
+    if (r) {
+      const same = s.sequence === r.sequence;
+      const hamming = same ? undefined : computeHammingDistance(s.sequence, r.sequence) ?? undefined;
+      out.push({
+        label: s.label,
+        leftSequence: s.sequence,
+        rightSequence: r.sequence,
+        leftDescription: s.description,
+        rightDescription: r.description,
+        status: same ? 'equal' : 'changed',
+        hammingDistance: hamming,
+      });
+    } else {
+      out.push({
+        label: s.label,
+        leftSequence: s.sequence,
+        rightSequence: null,
+        leftDescription: s.description,
+        status: 'only-left',
+      });
+    }
+  }
+
+  for (const s of rightArr) {
+    if (seenLabels.has(s.label)) continue;
+    seenLabels.add(s.label);
+    out.push({
+      label: s.label,
+      leftSequence: null,
+      rightSequence: s.sequence,
+      rightDescription: s.description,
+      status: 'only-right',
+    });
+  }
+
+  return out;
 }

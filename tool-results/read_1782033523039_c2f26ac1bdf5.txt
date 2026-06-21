@@ -1,0 +1,1192 @@
+     1→'use client';
+     2→
+     3→import * as React from 'react';
+     4→import {
+     5→  GitCompare,
+     6→  ArrowLeftRight,
+     7→  Plus,
+     8→  Minus,
+     9→  RefreshCw,
+    10→  FileJson,
+    11→  Terminal,
+    12→  Check,
+    13→  X,
+    14→  FileBox,
+    15→  ListOrdered,
+    16→  Dna,
+    17→  ArrowRight,
+    18→  type LucideIcon,
+    19→} from 'lucide-react';
+    20→import { useJobs } from '@/components/shared/hooks';
+    21→import type { Job } from '@/lib/types';
+    22→import { Button } from '@/components/ui/button';
+    23→import { Badge } from '@/components/ui/badge';
+    24→import {
+    25→  Card,
+    26→  CardContent,
+    27→  CardHeader,
+    28→  CardTitle,
+    29→  CardDescription,
+    30→} from '@/components/ui/card';
+    31→import {
+    32→  Select,
+    33→  SelectContent,
+    34→  SelectItem,
+    35→  SelectTrigger,
+    36→  SelectValue,
+    37→} from '@/components/ui/select';
+    38→import {
+    39→  Tooltip,
+    40→  TooltipContent,
+    41→  TooltipProvider,
+    42→  TooltipTrigger,
+    43→} from '@/components/ui/tooltip';
+    44→import { ModelTypeBadge } from '@/components/shared/ui';
+    45→import { cn } from '@/lib/utils';
+    46→import { formatBytes } from '@/lib/export-utils';
+    47→import {
+    48→  diffJsonPayloads,
+    49→  diffCliArgs,
+    50→  summarizeDiff,
+    51→  diffMetrics,
+    52→  diffOutputFiles,
+    53→  diffSequences,
+    54→  type DiffEntry,
+    55→  type DiffStatus,
+    56→  type DiffSummary,
+    57→  type MetricDiff,
+    58→  type OutputFileDiff,
+    59→  type SequenceDiff,
+    60→} from '@/lib/job-diff';
+    61→
+    62→// ---------------------------------------------------------------------------
+    63→// Local helpers
+    64→// ---------------------------------------------------------------------------
+    65→
+    66→/** Per-status styling: border-left color, badge bg/text, row label. */
+    67→const STATUS_META: Record<
+    68→  DiffStatus,
+    69→  { label: string; border: string; chip: string; Icon: LucideIcon }
+    70→> = {
+    71→  added: {
+    72→    label: 'Added',
+    73→    border: 'border-l-emerald-500',
+    74→    chip: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
+    75→    Icon: Plus,
+    76→  },
+    77→  removed: {
+    78→    label: 'Removed',
+    79→    border: 'border-l-rose-500',
+    80→    chip: 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/30',
+    81→    Icon: Minus,
+    82→  },
+    83→  changed: {
+    84→    label: 'Changed',
+    85→    border: 'border-l-amber-500',
+    86→    chip: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30',
+    87→    Icon: ArrowLeftRight,
+    88→  },
+    89→  'type-changed': {
+    90→    label: 'Type changed',
+    91→    border: 'border-l-cyan-500',
+    92→    chip: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-500/30',
+    93→    Icon: GitCompare,
+    94→  },
+    95→  equal: {
+    96→    label: 'Equal',
+    97→    border: 'border-l-border',
+    98→    chip: 'bg-muted text-muted-foreground border-border',
+    99→    Icon: Check,
+   100→  },
+   101→};
+   102→
+   103→/** Render a value as a string suitable for the diff cell. */
+   104→function renderValue(value: unknown, type: string): React.ReactNode {
+   105→  if (type === 'undefined') {
+   106→    return <span className="text-muted-foreground italic">—</span>;
+   107→  }
+   108→  if (type === 'parse-error') {
+   109→    return (
+   110→      <pre className="overflow-x-auto rounded bg-rose-500/5 p-2 font-mono text-[11px] text-rose-700 dark:text-rose-300">
+   111→        {String(value)}
+   112→      </pre>
+   113→    );
+   114→  }
+   115→  if (
+   116→    value === null ||
+   117→    typeof value === 'string' ||
+   118→    typeof value === 'number' ||
+   119→    typeof value === 'boolean'
+   120→  ) {
+   121→    return (
+   122→      <code className="font-mono text-[11px] text-foreground">
+   123→        {value === null ? 'null' : typeof value === 'string' ? `"${value}"` : String(value)}
+   124→      </code>
+   125→    );
+   126→  }
+   127→  // Object/array -> pretty-printed JSON.
+   128→  try {
+   129→    return (
+   130→      <pre className="overflow-x-auto rounded bg-muted/40 p-2 font-mono text-[11px] text-foreground">
+   131→        {JSON.stringify(value, null, 2)}
+   132→      </pre>
+   133→    );
+   134→  } catch {
+   135→    return (
+   136→      <code className="font-mono text-[11px] text-muted-foreground">
+   137→        {String(value)}
+   138→      </code>
+   139→    );
+   140→  }
+   141→}
+   142→
+   143→// ---------------------------------------------------------------------------
+   144→// Sub-components
+   145→// ---------------------------------------------------------------------------
+   146→
+   147→/** Job-select dropdown with model + status context. */
+   148→function JobSelect({
+   149→  value,
+   150→  onChange,
+   151→  jobs,
+   152→  placeholder,
+   153→  label,
+   154→  accent,
+   155→}: {
+   156→  value: string | null;
+   157→  onChange: (id: string) => void;
+   158→  jobs: Job[];
+   159→  placeholder: string;
+   160→  label: string;
+   161→  accent: 'a' | 'b';
+   162→}) {
+   163→  const accentRing = accent === 'a' ? 'ring-primary/30' : 'ring-chart-3/30';
+   164→  return (
+   165→    <div className="flex flex-col gap-1.5">
+   166→      <label
+   167→        className={cn(
+   168→          'text-[11px] font-semibold uppercase tracking-wider text-muted-foreground',
+   169→        )}
+   170→      >
+   171→        {label}
+   172→      </label>
+   173→      <Select value={value ?? undefined} onValueChange={onChange}>
+   174→        <SelectTrigger
+   175→          className={cn(
+   176→            'focus-visible:ring-2 w-full ring-offset-0',
+   177→            accentRing,
+   178→          )}
+   179→        >
+   180→          <SelectValue placeholder={placeholder} />
+   181→        </SelectTrigger>
+   182→        <SelectContent position="popper" className="max-h-80">
+   183→          {jobs.length === 0 ? (
+   184→            <div className="px-2 py-3 text-xs text-muted-foreground">
+   185→              No jobs available
+   186→            </div>
+   187→          ) : (
+   188→            jobs.map((job) => (
+   189→              <SelectItem key={job.id} value={job.id} className="flex items-center gap-2">
+   190→                <span className="truncate font-mono text-[11px] text-muted-foreground">
+   191→                  {job.id.slice(0, 8)}
+   192→                </span>
+   193→                <span className="truncate">{job.title}</span>
+   194→                <ModelTypeBadge modelType={job.modelType} />
+   195→              </SelectItem>
+   196→            ))
+   197→          )}
+   198→        </SelectContent>
+   199→      </Select>
+   200→    </div>
+   201→  );
+   202→}
+   203→
+   204→/** Single summary stat card. */
+   205→function SummaryStat({
+   206→  label,
+   207→  count,
+   208→  Icon,
+   209→  className,
+   210→}: {
+   211→  label: string;
+   212→  count: number;
+   213→  Icon: LucideIcon;
+   214→  className: string;
+   215→}) {
+   216→  return (
+   217→    <div
+   218→      className={cn(
+   219→        'rounded-lg border p-3 transition-colors',
+   220→        className,
+   221→      )}
+   222→    >
+   223→      <div className="flex items-center justify-between gap-2">
+   224→        <span className="text-[10px] font-semibold uppercase tracking-wider opacity-80">
+   225→          {label}
+   226→        </span>
+   227→        <Icon className="h-3.5 w-3.5 opacity-70" />
+   228→      </div>
+   229→      <div className="mt-1 text-2xl font-semibold tabular-nums">{count}</div>
+   230→    </div>
+   231→  );
+   232→}
+   233→
+   234→/** Per-status counts for the result-metrics summary card row. */
+   235→interface MetricSummary {
+   236→  equal: number;
+   237→  changed: number;
+   238→  onlyLeft: number;
+   239→  onlyRight: number;
+   240→}
+   241→
+   242→/** Tally MetricDiff rows by status. Kept inline — only used here. */
+   243→function summarizeMetricDiff(rows: MetricDiff[]): MetricSummary {
+   244→  const out: MetricSummary = { equal: 0, changed: 0, onlyLeft: 0, onlyRight: 0 };
+   245→  for (const r of rows) {
+   246→    if (r.status === 'equal') out.equal += 1;
+   247→    else if (r.status === 'changed') out.changed += 1;
+   248→    else if (r.status === 'only-left') out.onlyLeft += 1;
+   249→    else if (r.status === 'only-right') out.onlyRight += 1;
+   250→  }
+   251→  return out;
+   252→}
+   253→
+   254→/** Summary card row — top row of 5 cards for input payload diff, optional bottom row of 4 cards for result metrics. */
+   255→function SummaryRow({
+   256→  summary,
+   257→  metricSummary,
+   258→}: {
+   259→  summary: DiffSummary;
+   260→  metricSummary: MetricSummary | null;
+   261→}) {
+   262→  return (
+   263→    <div className="space-y-3">
+   264→      <div>
+   265→        <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   266→          <FileJson className="h-3 w-3" />
+   267→          Input payload
+   268→        </div>
+   269→        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+   270→          <SummaryStat
+   271→            label="Added"
+   272→            count={summary.added}
+   273→            Icon={Plus}
+   274→            className="border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400"
+   275→          />
+   276→          <SummaryStat
+   277→            label="Removed"
+   278→            count={summary.removed}
+   279→            Icon={Minus}
+   280→            className="border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-400"
+   281→          />
+   282→          <SummaryStat
+   283→            label="Changed"
+   284→            count={summary.changed}
+   285→            Icon={ArrowLeftRight}
+   286→            className="border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400"
+   287→          />
+   288→          <SummaryStat
+   289→            label="Type-changed"
+   290→            count={summary.typeChanged}
+   291→            Icon={GitCompare}
+   292→            className="border-cyan-500/30 bg-cyan-500/5 text-cyan-700 dark:text-cyan-400"
+   293→          />
+   294→          <SummaryStat
+   295→            label="Equal"
+   296→            count={summary.equal}
+   297→            Icon={Check}
+   298→            className="col-span-2 border-border bg-muted/30 text-muted-foreground sm:col-span-1"
+   299→          />
+   300→        </div>
+   301→      </div>
+   302→      {metricSummary && (
+   303→        <div>
+   304→          <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   305→            <ListOrdered className="h-3 w-3" />
+   306→            Result metrics
+   307→          </div>
+   308→          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+   309→            <SummaryStat
+   310→              label="Equal"
+   311→              count={metricSummary.equal}
+   312→              Icon={Check}
+   313→              className="border-border bg-muted/30 text-muted-foreground"
+   314→            />
+   315→            <SummaryStat
+   316→              label="Changed"
+   317→              count={metricSummary.changed}
+   318→              Icon={ArrowLeftRight}
+   319→              className="border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400"
+   320→            />
+   321→            <SummaryStat
+   322→              label="Only-A"
+   323→              count={metricSummary.onlyLeft}
+   324→              Icon={Minus}
+   325→              className="border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-400"
+   326→            />
+   327→            <SummaryStat
+   328→              label="Only-B"
+   329→              count={metricSummary.onlyRight}
+   330→              Icon={Plus}
+   331→              className="border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400"
+   332→            />
+   333→          </div>
+   334→        </div>
+   335→      )}
+   336→    </div>
+   337→  );
+   338→}
+   339→
+   340→/** Single diff row — left value | right value with status-colored border. */
+   341→function DiffRow({ entry }: { entry: DiffEntry }) {
+   342→  const meta = STATUS_META[entry.status];
+   343→  const StatusIcon = meta.Icon;
+   344→  return (
+   345→    <div
+   346→      className={cn(
+   347→        'grid grid-cols-1 gap-2 border-l-2 border-b px-3 py-2.5 sm:grid-cols-2 sm:gap-3',
+   348→        meta.border,
+   349→      )}
+   350→    >
+   351→      <div className="flex flex-col gap-1">
+   352→        <div className="flex items-center gap-2">
+   353→          <StatusIcon className="h-3 w-3 shrink-0 opacity-70" />
+   354→          <code className="truncate font-mono text-[11px] font-medium text-foreground">
+   355→            {entry.key || '(root)'}
+   356→          </code>
+   357→          <Badge variant="outline" className={cn('h-4 px-1 text-[9px]', meta.chip)}>
+   358→            {meta.label}
+   359→          </Badge>
+   360→        </div>
+   361→        {renderValue(entry.left, entry.leftType)}
+   362→      </div>
+   363→      <div className="flex flex-col gap-1 sm:border-l sm:pl-3">
+   364→        <div className="flex items-center gap-2 sm:opacity-0">
+   365→          {/* Spacer on mobile so the right column visually aligns — invisible on sm+. */}
+   366→          <span className="text-[9px] text-muted-foreground">Job B</span>
+   367→        </div>
+   368→        {renderValue(entry.right, entry.rightType)}
+   369→      </div>
+   370→    </div>
+   371→  );
+   372→}
+   373→
+   374→/** Input payload diff section — 2-column grid of DiffRow entries. */
+   375→function PayloadDiffSection({ entries }: { entries: DiffEntry[] }) {
+   376→  return (
+   377→    <Card>
+   378→      <CardHeader>
+   379→        <CardTitle className="flex items-center gap-2 text-sm">
+   380→          <FileJson className="h-4 w-4 text-primary" />
+   381→          Input payload diff
+   382→          <Badge variant="secondary" className="text-[10px]">
+   383→            {entries.length} {entries.length === 1 ? 'field' : 'fields'}
+   384→          </Badge>
+   385→        </CardTitle>
+   386→        <CardDescription className="text-xs">
+   387→          Deep recursive diff of the parsed JSON inputPayload for each job.
+   388→          Field paths are shown in dotted notation.
+   389→        </CardDescription>
+   390→      </CardHeader>
+   391→      <CardContent>
+   392→        <div className="mb-2 grid grid-cols-1 gap-2 border-b pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:grid-cols-2 sm:gap-3">
+   393→          <div>Job A</div>
+   394→          <div className="sm:border-l sm:pl-3">Job B</div>
+   395→        </div>
+   396→        <div className="max-h-96 overflow-y-auto rounded-md border bg-card/30">
+   397→          {entries.length === 0 ? (
+   398→            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+   399→              <Check className="h-4 w-4 text-emerald-500" />
+   400→              Input payloads are identical.
+   401→            </div>
+   402→          ) : (
+   403→            entries.map((entry, i) => <DiffRow key={`${entry.key}-${i}`} entry={entry} />)
+   404→          )}
+   405→        </div>
+   406→      </CardContent>
+   407→    </Card>
+   408→  );
+   409→}
+   410→
+   411→/** CLI args chip column. */
+   412→function CliColumn({
+   413→  title,
+   414→  tokens,
+   415→  Icon,
+   416→  emptyText,
+   417→  className,
+   418→}: {
+   419→  title: string;
+   420→  tokens: string[];
+   421→  Icon: LucideIcon;
+   422→  emptyText: string;
+   423→  className?: string;
+   424→}) {
+   425→  return (
+   426→    <div className="flex flex-col gap-2">
+   427→      <div className="flex items-center justify-between gap-2">
+   428→        <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+   429→          <Icon className="h-3 w-3" />
+   430→          {title}
+   431→        </span>
+   432→        <Badge variant="secondary" className="text-[10px]">
+   433→          {tokens.length}
+   434→        </Badge>
+   435→      </div>
+   436→      <div className="max-h-64 overflow-y-auto rounded-md border bg-card/30 p-2">
+   437→        {tokens.length === 0 ? (
+   438→          <div className="flex items-center justify-center gap-1.5 py-4 text-[11px] italic text-muted-foreground">
+   439→            <X className="h-3 w-3" />
+   440→            {emptyText}
+   441→          </div>
+   442→        ) : (
+   443→          <div className="flex flex-wrap gap-1.5">
+   444→            {tokens.map((tok, i) => (
+   445→              <code
+   446→                key={`${tok}-${i}`}
+   447→                className={cn(
+   448→                  'rounded border px-1.5 py-0.5 font-mono text-[11px]',
+   449→                  className,
+   450→                )}
+   451→              >
+   452→                {tok}
+   453→              </code>
+   454→            ))}
+   455→          </div>
+   456→        )}
+   457→      </div>
+   458→    </div>
+   459→  );
+   460→}
+   461→
+   462→/** CLI args diff section — 3-column layout. */
+   463→function CliArgsDiffSection({
+   464→  cliDiff,
+   465→}: {
+   466→  cliDiff: ReturnType<typeof diffCliArgs>;
+   467→}) {
+   468→  const total = cliDiff.left.length + cliDiff.right.length;
+   469→  return (
+   470→    <Card>
+   471→      <CardHeader>
+   472→        <CardTitle className="flex items-center gap-2 text-sm">
+   473→          <Terminal className="h-4 w-4 text-primary" />
+   474→          CLI args diff
+   475→          <Badge variant="secondary" className="text-[10px]">
+   476→            {total} {total === 1 ? 'token' : 'tokens'}
+   477→          </Badge>
+   478→        </CardTitle>
+   479→        <CardDescription className="text-xs">
+   480→          Set operations over whitespace-split CLI arg tokens. Tokens are
+   481→          compared by exact string equality (key=value is not parsed).
+   482→        </CardDescription>
+   483→      </CardHeader>
+   484→      <CardContent>
+   485→        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+   486→          <CliColumn
+   487→            title="Common args"
+   488→            tokens={cliDiff.common}
+   489→            Icon={Check}
+   490→            emptyText="No shared args"
+   491→            className="border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400"
+   492→          />
+   493→          <CliColumn
+   494→            title="Only in A"
+   495→            tokens={cliDiff.leftOnly}
+   496→            Icon={Minus}
+   497→            emptyText="A has no unique args"
+   498→            className="border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-400"
+   499→          />
+   500→          <CliColumn
+   501→            title="Only in B"
+   502→            tokens={cliDiff.rightOnly}
+   503→            Icon={Plus}
+   504→            emptyText="B has no unique args"
+   505→            className="border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400"
+   506→          />
+   507→        </div>
+   508→      </CardContent>
+   509→    </Card>
+   510→  );
+   511→}
+   512→
+   513→// ---------------------------------------------------------------------------
+   514→// Result-surface diff sections (metrics / output files / sequences)
+   515→// ---------------------------------------------------------------------------
+   516→
+   517→/** Per-status row background + border classes for result-surface diff rows. */
+   518→const RESULT_ROW_META: Record<
+   519→  MetricDiff['status'],
+   520→  { border: string; rowBg: string; leftCellBg: string; rightCellBg: string; label: string }
+   521→> = {
+   522→  equal: {
+   523→    border: 'border-l-border',
+   524→    rowBg: '',
+   525→    leftCellBg: '',
+   526→    rightCellBg: '',
+   527→    label: 'Equal',
+   528→  },
+   529→  changed: {
+   530→    border: 'border-l-amber-500',
+   531→    rowBg: 'bg-amber-500/5',
+   532→    leftCellBg: '',
+   533→    rightCellBg: '',
+   534→    label: 'Changed',
+   535→  },
+   536→  'only-left': {
+   537→    border: 'border-l-rose-500',
+   538→    rowBg: '',
+   539→    leftCellBg: 'bg-rose-500/10',
+   540→    rightCellBg: '',
+   541→    label: 'Only-A',
+   542→  },
+   543→  'only-right': {
+   544→    border: 'border-l-emerald-500',
+   545→    rowBg: '',
+   546→    leftCellBg: '',
+   547→    rightCellBg: 'bg-emerald-500/10',
+   548→    label: 'Only-B',
+   549→  },
+   550→};
+   551→
+   552→/** Result metrics diff section — only renders if both jobs have a result. */
+   553→function ResultMetricsDiffSection({
+   554→  rows,
+   555→  bothHaveResult,
+   556→}: {
+   557→  rows: MetricDiff[];
+   558→  bothHaveResult: boolean;
+   559→}) {
+   560→  if (!bothHaveResult) {
+   561→    return (
+   562→      <Card>
+   563→        <CardHeader>
+   564→          <CardTitle className="flex items-center gap-2 text-sm">
+   565→            <ListOrdered className="h-4 w-4 text-primary" />
+   566→            Result metrics diff
+   567→          </CardTitle>
+   568→          <CardDescription className="text-xs">
+   569→            Compare metrics from each job&apos;s result.
+   570→          </CardDescription>
+   571→        </CardHeader>
+   572→        <CardContent>
+   573→          <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+   574→            <X className="h-4 w-4" />
+   575→            Both jobs must be completed to diff result metrics.
+   576→          </div>
+   577→        </CardContent>
+   578→      </Card>
+   579→    );
+   580→  }
+   581→
+   582→  const summary = summarizeMetricDiff(rows);
+   583→  const total = rows.length;
+   584→
+   585→  return (
+   586→    <Card>
+   587→      <CardHeader>
+   588→        <CardTitle className="flex items-center gap-2 text-sm">
+   589→          <ListOrdered className="h-4 w-4 text-primary" />
+   590→          Result metrics diff
+   591→          <Badge variant="secondary" className="text-[10px]">
+   592→            {total} {total === 1 ? 'metric' : 'metrics'}
+   593→          </Badge>
+   594→        </CardTitle>
+   595→        <CardDescription className="text-xs">
+   596→          Compare metrics from each job&apos;s result. Metrics are matched by
+   597→          label (case-insensitive).
+   598→        </CardDescription>
+   599→      </CardHeader>
+   600→      <CardContent className="space-y-3">
+   601→        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+   602→          <span className="font-semibold text-foreground">{total}</span>
+   603→          <span>{total === 1 ? 'metric' : 'metrics'}</span>
+   604→          <span className="text-border">—</span>
+   605→          <span><span className="font-semibold text-foreground">{summary.equal}</span> equal</span>
+   606→          <span><span className="font-semibold text-amber-700 dark:text-amber-400">{summary.changed}</span> changed</span>
+   607→          <span><span className="font-semibold text-rose-700 dark:text-rose-400">{summary.onlyLeft}</span> only-A</span>
+   608→          <span><span className="font-semibold text-emerald-700 dark:text-emerald-400">{summary.onlyRight}</span> only-B</span>
+   609→        </div>
+   610→        <div className="grid grid-cols-3 gap-2 border-b pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   611→          <div>Label</div>
+   612→          <div className="border-l pl-2">Job A value</div>
+   613→          <div className="border-l pl-2">Job B value</div>
+   614→        </div>
+   615→        <div className="max-h-96 overflow-y-auto rounded-md border bg-card/30">
+   616→          {total === 0 ? (
+   617→            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+   618→              <Check className="h-4 w-4 text-emerald-500" />
+   619→              No metrics in either job&apos;s result.
+   620→            </div>
+   621→          ) : (
+   622→            rows.map((row, i) => {
+   623→              const meta = RESULT_ROW_META[row.status];
+   624→              return (
+   625→                <div
+   626→                  key={`${row.label}-${i}`}
+   627→                  className={cn(
+   628→                    'grid grid-cols-3 gap-2 border-l-2 border-b px-3 py-2.5',
+   629→                    meta.border,
+   630→                    meta.rowBg,
+   631→                  )}
+   632→                >
+   633→                  <div className="flex flex-col gap-1">
+   634→                    <code className="truncate font-mono text-[11px] font-medium text-foreground">
+   635→                      {row.label}
+   636→                    </code>
+   637→                    <Badge variant="outline" className="h-4 w-fit px-1 text-[9px] text-muted-foreground">
+   638→                      {meta.label}
+   639→                    </Badge>
+   640→                  </div>
+   641→                  <div className={cn('border-l pl-2', meta.leftCellBg)}>
+   642→                    {row.leftValue === null ? (
+   643→                      <span className="text-[11px] italic text-muted-foreground">—</span>
+   644→                    ) : (
+   645→                      <div className="flex flex-col gap-0.5">
+   646→                        <code className="font-mono text-[11px] text-foreground">
+   647→                          {row.leftValue}
+   648→                        </code>
+   649→                        {row.leftHint && (
+   650→                          <span className="text-[10px] text-muted-foreground">{row.leftHint}</span>
+   651→                        )}
+   652→                      </div>
+   653→                    )}
+   654→                  </div>
+   655→                  <div className={cn('border-l pl-2', meta.rightCellBg)}>
+   656→                    {row.rightValue === null ? (
+   657→                      <span className="text-[11px] italic text-muted-foreground">—</span>
+   658→                    ) : (
+   659→                      <div className="flex flex-col gap-0.5">
+   660→                        <code className="font-mono text-[11px] text-foreground">
+   661→                          {row.rightValue}
+   662→                        </code>
+   663→                        {row.rightHint && (
+   664→                          <span className="text-[10px] text-muted-foreground">{row.rightHint}</span>
+   665→                        )}
+   666→                      </div>
+   667→                    )}
+   668→                  </div>
+   669→                </div>
+   670→              );
+   671→            })
+   672→          )}
+   673→        </div>
+   674→      </CardContent>
+   675→    </Card>
+   676→  );
+   677→}
+   678→
+   679→/** Output files diff section — only renders if both jobs have a result. */
+   680→function OutputFilesDiffSection({
+   681→  rows,
+   682→  bothHaveResult,
+   683→}: {
+   684→  rows: OutputFileDiff[];
+   685→  bothHaveResult: boolean;
+   686→}) {
+   687→  if (!bothHaveResult) {
+   688→    return (
+   689→      <Card>
+   690→        <CardHeader>
+   691→          <CardTitle className="flex items-center gap-2 text-sm">
+   692→            <FileBox className="h-4 w-4 text-primary" />
+   693→            Output files diff
+   694→          </CardTitle>
+   695→          <CardDescription className="text-xs">
+   696→            Compare output file names, kinds, and sizes.
+   697→          </CardDescription>
+   698→        </CardHeader>
+   699→        <CardContent>
+   700→          <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+   701→            <X className="h-4 w-4" />
+   702→            Both jobs must be completed to diff output files.
+   703→          </div>
+   704→        </CardContent>
+   705→      </Card>
+   706→    );
+   707→  }
+   708→
+   709→  const total = rows.length;
+   710→  const equal = rows.filter((r) => r.status === 'equal').length;
+   711→  const changed = rows.filter((r) => r.status === 'changed').length;
+   712→  const onlyLeft = rows.filter((r) => r.status === 'only-left').length;
+   713→  const onlyRight = rows.filter((r) => r.status === 'only-right').length;
+   714→
+   715→  return (
+   716→    <Card>
+   717→      <CardHeader>
+   718→        <CardTitle className="flex items-center gap-2 text-sm">
+   719→          <FileBox className="h-4 w-4 text-primary" />
+   720→          Output files diff
+   721→          <Badge variant="secondary" className="text-[10px]">
+   722→            {total} {total === 1 ? 'file' : 'files'}
+   723→          </Badge>
+   724→        </CardTitle>
+   725→        <CardDescription className="text-xs">
+   726→          Compare output file names, kinds, and sizes. Files are matched by
+   727→          name (exact match).
+   728→        </CardDescription>
+   729→      </CardHeader>
+   730→      <CardContent className="space-y-3">
+   731→        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+   732→          <span className="font-semibold text-foreground">{total}</span>
+   733→          <span>{total === 1 ? 'file' : 'files'}</span>
+   734→          <span className="text-border">—</span>
+   735→          <span><span className="font-semibold text-foreground">{equal}</span> equal</span>
+   736→          <span><span className="font-semibold text-amber-700 dark:text-amber-400">{changed}</span> changed</span>
+   737→          <span><span className="font-semibold text-rose-700 dark:text-rose-400">{onlyLeft}</span> only-A</span>
+   738→          <span><span className="font-semibold text-emerald-700 dark:text-emerald-400">{onlyRight}</span> only-B</span>
+   739→        </div>
+   740→        <div className="grid grid-cols-5 gap-2 border-b pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   741→          <div className="col-span-2 sm:col-span-1">Name</div>
+   742→          <div className="border-l pl-2">A kind</div>
+   743→          <div className="border-l pl-2">A size</div>
+   744→          <div className="border-l pl-2">B kind</div>
+   745→          <div className="border-l pl-2">B size</div>
+   746→        </div>
+   747→        <div className="max-h-96 overflow-y-auto rounded-md border bg-card/30">
+   748→          {total === 0 ? (
+   749→            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+   750→              <Check className="h-4 w-4 text-emerald-500" />
+   751→              No output files in either job&apos;s result.
+   752→            </div>
+   753→          ) : (
+   754→            rows.map((row, i) => {
+   755→              const meta = RESULT_ROW_META[row.status];
+   756→              return (
+   757→                <div
+   758→                  key={`${row.name}-${i}`}
+   759→                  className={cn(
+   760→                    'grid grid-cols-5 gap-2 border-l-2 border-b px-3 py-2.5',
+   761→                    meta.border,
+   762→                    meta.rowBg,
+   763→                  )}
+   764→                >
+   765→                  <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">
+   766→                    <code className="truncate font-mono text-[11px] font-medium text-foreground">
+   767→                      {row.name}
+   768→                    </code>
+   769→                    <Badge variant="outline" className="h-4 w-fit px-1 text-[9px] text-muted-foreground">
+   770→                      {meta.label}
+   771→                    </Badge>
+   772→                  </div>
+   773→                  <div className={cn('border-l pl-2', meta.leftCellBg)}>
+   774→                    {row.leftKind ? (
+   775→                      <code className="font-mono text-[11px] text-foreground">{row.leftKind}</code>
+   776→                    ) : (
+   777→                      <span className="text-[11px] italic text-muted-foreground">—</span>
+   778→                    )}
+   779→                  </div>
+   780→                  <div className={cn('border-l pl-2', meta.leftCellBg)}>
+   781→                    {row.leftSize !== undefined ? (
+   782→                      <span className="font-mono text-[11px] text-foreground">
+   783→                        {formatBytes(row.leftSize)}
+   784→                      </span>
+   785→                    ) : (
+   786→                      <span className="text-[11px] italic text-muted-foreground">—</span>
+   787→                    )}
+   788→                  </div>
+   789→                  <div className={cn('border-l pl-2', meta.rightCellBg)}>
+   790→                    {row.rightKind ? (
+   791→                      <code className="font-mono text-[11px] text-foreground">{row.rightKind}</code>
+   792→                    ) : (
+   793→                      <span className="text-[11px] italic text-muted-foreground">—</span>
+   794→                    )}
+   795→                  </div>
+   796→                  <div className={cn('border-l pl-2', meta.rightCellBg)}>
+   797→                    {row.rightSize !== undefined ? (
+   798→                      <div className="flex items-center gap-1">
+   799→                        <span className="font-mono text-[11px] text-foreground">
+   800→                          {formatBytes(row.rightSize)}
+   801→                        </span>
+   802→                        {row.status === 'changed' && row.sizeDelta !== undefined && row.sizeDelta !== 0 && (
+   803→                          <TooltipProvider delayDuration={150}>
+   804→                            <Tooltip>
+   805→                              <TooltipTrigger asChild>
+   806→                                <span
+   807→                                  className={cn(
+   808→                                    'inline-flex items-center gap-0.5 rounded px-1 text-[9px] font-semibold',
+   809→                                    row.sizeDelta > 0
+   810→                                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+   811→                                      : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+   812→                                  )}
+   813→                                >
+   814→                                  <ArrowRight className="h-2.5 w-2.5" />
+   815→                                  {row.sizeDelta > 0 ? '+' : ''}
+   816→                                  {formatBytes(Math.abs(row.sizeDelta))}
+   817→                                </span>
+   818→                              </TooltipTrigger>
+   819→                              <TooltipContent side="top">
+   820→                                <span>
+   821→                                  Size delta (B − A): {row.sizeDelta > 0 ? '+' : ''}
+   822→                                  {row.sizeDelta} bytes
+   823→                                </span>
+   824→                              </TooltipContent>
+   825→                            </Tooltip>
+   826→                          </TooltipProvider>
+   827→                        )}
+   828→                      </div>
+   829→                    ) : (
+   830→                      <span className="text-[11px] italic text-muted-foreground">—</span>
+   831→                    )}
+   832→                  </div>
+   833→                </div>
+   834→              );
+   835→            })
+   836→          )}
+   837→        </div>
+   838→      </CardContent>
+   839→    </Card>
+   840→  );
+   841→}
+   842→
+   843→/** Sequences diff section — only renders if both jobs have a result AND at least one has sequences. */
+   844→function SequencesDiffSection({
+   845→  rows,
+   846→  bothHaveResult,
+   847→  anyHasSequences,
+   848→}: {
+   849→  rows: SequenceDiff[];
+   850→  bothHaveResult: boolean;
+   851→  anyHasSequences: boolean;
+   852→}) {
+   853→  // Hide entirely if neither job has sequences.
+   854→  if (!bothHaveResult || !anyHasSequences) return null;
+   855→
+   856→  const total = rows.length;
+   857→  const equal = rows.filter((r) => r.status === 'equal').length;
+   858→  const changed = rows.filter((r) => r.status === 'changed').length;
+   859→  const onlyLeft = rows.filter((r) => r.status === 'only-left').length;
+   860→  const onlyRight = rows.filter((r) => r.status === 'only-right').length;
+   861→
+   862→  return (
+   863→    <Card>
+   864→      <CardHeader>
+   865→        <CardTitle className="flex items-center gap-2 text-sm">
+   866→          <Dna className="h-4 w-4 text-primary" />
+   867→          Sequences diff
+   868→          <Badge variant="secondary" className="text-[10px]">
+   869→            {total} {total === 1 ? 'sequence' : 'sequences'}
+   870→          </Badge>
+   871→        </CardTitle>
+   872→        <CardDescription className="text-xs">
+   873→          Compare sample sequences from MPNN-family results. Sequences are
+   874→          matched by label (exact match). Hamming distance is computed when
+   875→          lengths are equal.
+   876→        </CardDescription>
+   877→      </CardHeader>
+   878→      <CardContent className="space-y-3">
+   879→        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+   880→          <span className="font-semibold text-foreground">{total}</span>
+   881→          <span>{total === 1 ? 'sequence' : 'sequences'}</span>
+   882→          <span className="text-border">—</span>
+   883→          <span><span className="font-semibold text-foreground">{equal}</span> equal</span>
+   884→          <span><span className="font-semibold text-amber-700 dark:text-amber-400">{changed}</span> changed</span>
+   885→          <span><span className="font-semibold text-rose-700 dark:text-rose-400">{onlyLeft}</span> only-A</span>
+   886→          <span><span className="font-semibold text-emerald-700 dark:text-emerald-400">{onlyRight}</span> only-B</span>
+   887→        </div>
+   888→        <div className="grid grid-cols-3 gap-2 border-b pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   889→          <div>Label</div>
+   890→          <div className="border-l pl-2">Job A sequence</div>
+   891→          <div className="border-l pl-2">Job B sequence</div>
+   892→        </div>
+   893→        <div className="max-h-96 overflow-y-auto rounded-md border bg-card/30">
+   894→          {total === 0 ? (
+   895→            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+   896→              <Check className="h-4 w-4 text-emerald-500" />
+   897→              No sequences in either job&apos;s result.
+   898→            </div>
+   899→          ) : (
+   900→            rows.map((row, i) => {
+   901→              const meta = RESULT_ROW_META[row.status];
+   902→              return (
+   903→                <div
+   904→                  key={`${row.label}-${i}`}
+   905→                  className={cn(
+   906→                    'grid grid-cols-3 gap-2 border-l-2 border-b px-3 py-2.5',
+   907→                    meta.border,
+   908→                    meta.rowBg,
+   909→                  )}
+   910→                >
+   911→                  <div className="flex flex-col gap-1.5">
+   912→                    <code className="break-all font-mono text-[11px] font-medium text-foreground">
+   913→                      {row.label}
+   914→                    </code>
+   915→                    <div className="flex flex-wrap items-center gap-1">
+   916→                      <Badge variant="outline" className="h-4 px-1 text-[9px] text-muted-foreground">
+   917→                        {meta.label}
+   918→                      </Badge>
+   919→                      {row.status === 'changed' && row.hammingDistance !== undefined && (
+   920→                        <Badge
+   921→                          variant="outline"
+   922→                          className="h-4 px-1 text-[9px] border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+   923→                        >
+   924→                          hamming {row.hammingDistance}
+   925→                        </Badge>
+   926→                      )}
+   927→                      {row.status === 'changed' && row.hammingDistance === undefined && (
+   928→                        <Badge
+   929→                          variant="outline"
+   930→                          className="h-4 px-1 text-[9px] border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-400"
+   931→                        >
+   932→                          length differs
+   933→                        </Badge>
+   934→                      )}
+   935→                    </div>
+   936→                  </div>
+   937→                  <div className={cn('border-l pl-2', meta.leftCellBg)}>
+   938→                    {row.leftSequence === null ? (
+   939→                      <span className="text-[11px] italic text-muted-foreground">—</span>
+   940→                    ) : (
+   941→                      <div className="flex flex-col gap-0.5">
+   942→                        <pre className="max-h-32 overflow-y-auto break-all whitespace-pre-wrap rounded bg-muted/30 p-1.5 font-mono text-[10px] leading-relaxed text-foreground">
+   943→                          {row.leftSequence}
+   944→                        </pre>
+   945→                        {row.leftDescription && (
+   946→                          <span className="text-[10px] text-muted-foreground">{row.leftDescription}</span>
+   947→                        )}
+   948→                      </div>
+   949→                    )}
+   950→                  </div>
+   951→                  <div className={cn('border-l pl-2', meta.rightCellBg)}>
+   952→                    {row.rightSequence === null ? (
+   953→                      <span className="text-[11px] italic text-muted-foreground">—</span>
+   954→                    ) : (
+   955→                      <div className="flex flex-col gap-0.5">
+   956→                        <pre className="max-h-32 overflow-y-auto break-all whitespace-pre-wrap rounded bg-muted/30 p-1.5 font-mono text-[10px] leading-relaxed text-foreground">
+   957→                          {row.rightSequence}
+   958→                        </pre>
+   959→                        {row.rightDescription && (
+   960→                          <span className="text-[10px] text-muted-foreground">{row.rightDescription}</span>
+   961→                        )}
+   962→                      </div>
+   963→                    )}
+   964→                  </div>
+   965→                </div>
+   966→              );
+   967→            })
+   968→          )}
+   969→        </div>
+   970→      </CardContent>
+   971→    </Card>
+   972→  );
+   973→}
+   974→
+   975→// ---------------------------------------------------------------------------
+   976→// Main view
+   977→// ---------------------------------------------------------------------------
+   978→
+   979→export function JobDiffView() {
+   980→  const { data: jobs, isLoading } = useJobs();
+   981→
+   982→  const [jobAId, setJobAId] = React.useState<string | null>(null);
+   983→  const [jobBId, setJobBId] = React.useState<string | null>(null);
+   984→
+   985→  // Default to the two most recently COMPLETED jobs (or just the two most
+   986→  // recent jobs if fewer than two are completed). Runs once when the jobs
+   987→  // list first becomes available.
+   988→  const defaultsApplied = React.useRef(false);
+   989→  React.useEffect(() => {
+   990→    if (defaultsApplied.current) return;
+   991→    if (!jobs || jobs.length === 0) return;
+   992→    defaultsApplied.current = true;
+   993→
+   994→    const completed = jobs.filter((j) => j.status === 'completed');
+   995→    const pool = completed.length >= 2 ? completed : jobs;
+   996→    if (pool.length >= 1) setJobAId(pool[0].id);
+   997→    if (pool.length >= 2) setJobBId(pool[1].id);
+   998→  }, [jobs]);
+   999→
+  1000→  const jobA = React.useMemo(
+  1001→    () => jobs?.find((j) => j.id === jobAId) ?? null,
+  1002→    [jobs, jobAId],
+  1003→  );
+  1004→  const jobB = React.useMemo(
+  1005→    () => jobs?.find((j) => j.id === jobBId) ?? null,
+  1006→    [jobs, jobBId],
+  1007→  );
+  1008→
+  1009→  const handleSwap = React.useCallback(() => {
+  1010→    setJobAId(jobBId);
+  1011→    setJobBId(jobAId);
+  1012→  }, [jobAId, jobBId]);
+  1013→
+  1014→  // Memoize the diff computations — pure helpers, only depend on the two
+  1015→  // selected jobs' inputPayload + cliArgs.
+  1016→  const payloadDiff = React.useMemo<DiffEntry[]>(() => {
+  1017→    if (!jobA || !jobB) return [];
+  1018→    return diffJsonPayloads(jobA.inputPayload, jobB.inputPayload);
+  1019→  }, [jobA, jobB]);
+  1020→
+  1021→  const summary = React.useMemo(
+  1022→    () => summarizeDiff(payloadDiff),
+  1023→    [payloadDiff],
+  1024→  );
+  1025→
+  1026→  const cliDiff = React.useMemo(() => {
+  1027→    if (!jobA || !jobB) return { left: [], right: [], common: [], leftOnly: [], rightOnly: [] };
+  1028→    return diffCliArgs(jobA.cliArgs, jobB.cliArgs);
+  1029→  }, [jobA, jobB]);
+  1030→
+  1031→  // Result-surface diffs — only meaningful when both jobs have a result.
+  1032→  const bothHaveResult = !!(jobA?.result && jobB?.result);
+  1033→  const anyHasSequences = !!(
+  1034→    (jobA?.result?.sequences && jobA.result.sequences.length > 0) ||
+  1035→    (jobB?.result?.sequences && jobB.result.sequences.length > 0)
+  1036→  );
+  1037→
+  1038→  const metricDiff = React.useMemo<MetricDiff[]>(() => {
+  1039→    if (!bothHaveResult) return [];
+  1040→    return diffMetrics(jobA!.result!.metrics, jobB!.result!.metrics);
+  1041→  }, [jobA, jobB, bothHaveResult]);
+  1042→
+  1043→  const metricSummary = React.useMemo<MetricSummary | null>(() => {
+  1044→    if (!bothHaveResult) return null;
+  1045→    return summarizeMetricDiff(metricDiff);
+  1046→  }, [metricDiff, bothHaveResult]);
+  1047→
+  1048→  const outputFileDiff = React.useMemo<OutputFileDiff[]>(() => {
+  1049→    if (!bothHaveResult) return [];
+  1050→    return diffOutputFiles(jobA!.result!.outputFiles, jobB!.result!.outputFiles);
+  1051→  }, [jobA, jobB, bothHaveResult]);
+  1052→
+  1053→  const sequenceDiff = React.useMemo<SequenceDiff[]>(() => {
+  1054→    if (!bothHaveResult) return [];
+  1055→    return diffSequences(jobA!.result?.sequences, jobB!.result?.sequences);
+  1056→  }, [jobA, jobB, bothHaveResult]);
+  1057→
+  1058→  // ----- Render -----
+  1059→  if (isLoading) {
+  1060→    return (
+  1061→      <div className="animate-fade-in-up space-y-4">
+  1062→        <div>
+  1063→          <h1 className="text-2xl font-semibold tracking-tight">Job Diff</h1>
+  1064→          <p className="text-sm text-muted-foreground">
+  1065→            Compare two jobs&apos; input payloads and CLI args field-by-field.
+  1066→          </p>
+  1067→        </div>
+  1068→        <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
+  1069→          <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+  1070→          Loading jobs…
+  1071→        </div>
+  1072→      </div>
+  1073→    );
+  1074→  }
+  1075→
+  1076→  const jobsForSelect = jobs ?? [];
+  1077→  const hasJobs = jobsForSelect.length > 0;
+  1078→  const bothSelected = !!jobA && !!jobB;
+  1079→
+  1080→  return (
+  1081→    <div className="animate-fade-in-up space-y-4">
+  1082→      {/* Header */}
+  1083→      <div className="flex flex-col gap-1">
+  1084→        <h1 className="text-2xl font-semibold tracking-tight">Job Diff</h1>
+  1085→        <p className="text-sm text-muted-foreground">
+  1086→          Compare two jobs&apos; input payloads and CLI args field-by-field.
+  1087→        </p>
+  1088→      </div>
+  1089→
+  1090→      {/* Job selectors + swap */}
+  1091→      <Card>
+  1092→        <CardContent className="space-y-3">
+  1093→          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+  1094→            <JobSelect
+  1095→              value={jobAId}
+  1096→              onChange={setJobAId}
+  1097→              jobs={jobsForSelect}
+  1098→              placeholder="Select Job A"
+  1099→              label="Job A"
+  1100→              accent="a"
+  1101→            />
+  1102→            <JobSelect
+  1103→              value={jobBId}
+  1104→              onChange={setJobBId}
+  1105→              jobs={jobsForSelect}
+  1106→              placeholder="Select Job B"
+  1107→              label="Job B"
+  1108→              accent="b"
+  1109→            />
+  1110→          </div>
+  1111→          <div className="flex items-center justify-between gap-2">
+  1112→            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+  1113→              {jobA && (
+  1114→                <span className="flex items-center gap-1">
+  1115→                  A:
+  1116→                  <ModelTypeBadge modelType={jobA.modelType} />
+  1117→                  <span className="truncate font-medium text-foreground">{jobA.title}</span>
+  1118→                </span>
+  1119→              )}
+  1120→              {jobA && jobB && <span className="text-border">·</span>}
+  1121→              {jobB && (
+  1122→                <span className="flex items-center gap-1">
+  1123→                  B:
+  1124→                  <ModelTypeBadge modelType={jobB.modelType} />
+  1125→                  <span className="truncate font-medium text-foreground">{jobB.title}</span>
+  1126→                </span>
+  1127→              )}
+  1128→            </div>
+  1129→            <Button
+  1130→              variant="outline"
+  1131→              size="sm"
+  1132→              onClick={handleSwap}
+  1133→              disabled={!bothSelected}
+  1134→              className="gap-1.5"
+  1135→            >
+  1136→              <ArrowLeftRight className="h-3.5 w-3.5" />
+  1137→              Swap A ↔ B
+  1138→            </Button>
+  1139→          </div>
+  1140→        </CardContent>
+  1141→      </Card>
+  1142→
+  1143→      {/* Empty state */}
+  1144→      {!hasJobs && (
+  1145→        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
+  1146→          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+  1147→            <GitCompare className="h-6 w-6 text-muted-foreground" />
+  1148→          </div>
+  1149→          <div>
+  1150→            <div className="text-sm font-medium">No jobs to diff yet</div>
+  1151→            <div className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+  1152→              Run a job from any of the model designers (RFD3, RF3, MPNN) to
+  1153→              populate the diff selector.
+  1154→            </div>
+  1155→          </div>
+  1156→        </div>
+  1157→      )}
+  1158→
+  1159→      {hasJobs && !bothSelected && (
+  1160→        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/40 px-6 py-12 text-center">
+  1161→          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+  1162→            <GitCompare className="h-6 w-6 text-muted-foreground" />
+  1163→          </div>
+  1164→          <div>
+  1165→            <div className="text-sm font-medium">Select two jobs above to see their diff</div>
+  1166→            <div className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+  1167→              Pick a Job A and Job B from the dropdowns. The diff will compute
+  1168→              automatically as soon as both are selected.
+  1169→            </div>
+  1170→          </div>
+  1171→        </div>
+  1172→      )}
+  1173→
+  1174→      {/* Diff results */}
+  1175→      {bothSelected && (
+  1176→        <div className="space-y-4">
+  1177→          <SummaryRow summary={summary} metricSummary={metricSummary} />
+  1178→          <PayloadDiffSection entries={payloadDiff} />
+  1179→          <CliArgsDiffSection cliDiff={cliDiff} />
+  1180→          <ResultMetricsDiffSection rows={metricDiff} bothHaveResult={bothHaveResult} />
+  1181→          <OutputFilesDiffSection rows={outputFileDiff} bothHaveResult={bothHaveResult} />
+  1182→          <SequencesDiffSection
+  1183→            rows={sequenceDiff}
+  1184→            bothHaveResult={bothHaveResult}
+  1185→            anyHasSequences={anyHasSequences}
+  1186→          />
+  1187→        </div>
+  1188→      )}
+  1189→    </div>
+  1190→  );
+  1191→}
+  1192→

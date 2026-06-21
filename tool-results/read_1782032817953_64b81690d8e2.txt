@@ -1,0 +1,253 @@
+  3740→- Read /home/z/my-project/src/app/api/jobs/route.ts — confirmed the POST handler accepts { modelType, title, inputPayload, cliArgs, outDir } and defaults outDir to `logs/${modelType}/${Date.now()}` when empty. Returns 201 with the parsed Job.
+  3741→- Read /home/z/my-project/src/app/api/jobs/[id]/run/route.ts — confirmed the POST handler kicks off a simulated async execution (logs the CLI command, transitions to 'running', eventually 'completed'). Returns the updated Job.
+  3742→- Applied a single MultiEdit (10 surgical edits) to /home/z/my-project/src/components/views/pipeline-builder.tsx:
+  3743→  * Edit 1 — Added 3 new imports (Switch from '@/components/ui/switch', jobsApi from '@/lib/api', useAppStore from '@/lib/store') and extended the PipelineStage interface with 3 new optional fields: `outDir?: string`, `createdJobId?: string`, `runError?: boolean` (with explanatory JSDoc comments).
+  3744→  * Edit 2 — Updated the StageCard <article> className to render a red ring on runError: `stage.runError && 'border-destructive/50 ring-2 ring-destructive/30'` (with `!stage.runError &&` guards on the existing running/done ring variants so they don't conflict).
+  3745→  * Edit 3 — Added two new state declarations to the PipelineBuilderView component: `const [autoStart, setAutoStart] = React.useState(true);` (default ON per the spec) and `const runAbortedRef = React.useRef(false);` (abort flag for in-flight async work).
+  3746→  * Edit 4 — Replaced the entire handleRun function (was 51 lines of pure setTimeout simulation) with a 133-line real implementation that:
+  3747→      - Resets runAbortedRef to false at the start.
+  3748→      - Resets all stages to 'configured' and clears any prior createdJobId/runError.
+  3749→      - Captures `autoStartAtStart = autoStart` at click time so the final toast description reflects the user's intent at the moment they clicked Run (not the value when the last stage finishes several seconds later).
+  3750→      - Defines a local `abort()` helper that sets the ref, clears pending timers, and flips running=false.
+  3751→      - Schedules per-stage setTimeouts with the same 2s stagger pattern:
+  3752→          * tStart at i*2000ms: marks stage i as 'running', POSTs /api/jobs via jobsApi.create, stores the returned job.id on the stage as createdJobId, then (if autoStart) POSTs /api/jobs/[id]/run via jobsApi.run.
+  3753→          * tEnd at (i+1)*2000ms: flips stage i to 'done' (skipped if runError), and on the LAST stage emits the success toast with description and "View jobs" action.
+  3754→      - On create failure: toast.error with the stage number + title + error message, sets runError=true on the stage (red ring), calls abort() to halt remaining stages — leaves the failed stage in 'running' state per the spec.
+  3755→      - On auto-start failure: console.warn only (non-fatal — job is still queued in the DB, user can start it manually from Jobs view).
+  3756→      - Checks `runAbortedRef.current` after every await so that handleResetRun/handleClearAll can cleanly cancel in-flight fetches.
+  3757→      - At the end of the last stage: bumps useAppStore refresh tick and emits toast.success('Pipeline run started', { description: `Created ${N} job(s) in the Jobs queue.${autoStart ? ' All started automatically.' : ' Jobs are queued — start them from the Jobs view.'}`, action: { label: 'View jobs', onClick: () => useAppStore.getState().setActiveView('jobs') } }).
+  3758→  * Edit 5 — Updated handleResetRun to set runAbortedRef.current=true at the start and clear createdJobId/runError on each stage when resetting.
+  3759→  * Edit 6 — Updated handleLoad to clear createdJobId/runError when loading a saved pipeline (also tightened the status cast to `as StageStatus`).
+  3760→  * Edit 7 — Updated handleExport to strip createdJobId/runError from the exported JSON spec (so re-imported pipelines start fresh).
+  3761→  * Edit 8 — Updated handleClearAll's confirmDestructive callback to set runAbortedRef.current=true before clearing (so any in-flight fetches from a prior run are cancelled).
+  3762→  * Edit 9 — Updated the Canvas SectionTitle subtitle from "Add stages, configure each, then run the simulated pipeline." to "Add stages, configure each, then run the pipeline to create jobs in the queue."
+  3763→  * Edit 10 — Updated the Execution section:
+  3764→      - SectionTitle subtitle from "Simulate running the pipeline end-to-end. No real models are invoked." to "Run the pipeline end-to-end. Each stage creates a real job in the Jobs queue."
+  3765→      - Button label from "Run pipeline (simulated)" to "Run pipeline" (dropped the "simulated" word).
+  3766→      - Added a new "Auto-start each job" toggle (Switch + Label in a bordered muted box) between the Run button and the Reset button. Switch is disabled while running.
+  3767→  * Edit 11 — Added `createdJobId: s.createdJobId` to the JSON spec preview block so users can see the job IDs that were created during a run.
+  3768→- Verification:
+  3769→  * `bun run lint` → 0 errors, 0 warnings (clean).
+  3770→  * `npx tsc --noEmit 2>&1 | grep pipeline-builder` → NO output (0 new errors in any owned file).
+  3771→  * `npx tsc --noEmit` overall → 3 pre-existing errors in non-core files (examples/websocket/server.ts, skills/image-edit/scripts/image-edit.ts, skills/stock-analysis-skill/src/analyzer.ts — all out of scope, untouched).
+  3772→  * `curl http://localhost:3000/` → HTTP 200 OK in 614ms (compile: 55ms, render: 558ms) — no compile errors.
+  3773→  * dev.log shows successful "✓ Compiled" entries after the file changes (215ms, 418ms, 107ms, 170ms, 103ms, 349ms, 459ms) with no error spillover; /api/jobs polling continues to return 200.
+  3774→- Did NOT touch any forbidden files: only /home/z/my-project/src/components/views/pipeline-builder.tsx was modified.
+  3775→
+  3776→Stage Summary:
+  3777→- 1 file modified: /home/z/my-project/src/components/views/pipeline-builder.tsx (1465 → 1594 lines, +129 lines net).
+  3778→- PipelineStage interface extended with 3 new optional fields (outDir?, createdJobId?, runError?).
+  3779→- handleRun completely rewritten — now POSTs each stage to /api/jobs via jobsApi.create, optionally POSTs to /api/jobs/[id]/run via jobsApi.run (gated by the new autoStart toggle), captures the returned job.id as stage.createdJobId, and emits a success toast with a "View jobs" action button on the last stage.
+  3780→- New "Auto-start each job" Switch toggle (default ON) added next to the Run pipeline button.
+  3781→- Button label changed from "Run pipeline (simulated)" to "Run pipeline".
+  3782→- Error handling: on POST failure, toast.error the specific stage, set runError=true (red ring via `border-destructive/50 ring-2 ring-destructive/30` on the StageCard), halt remaining stages via the abort() helper, and leave the failed stage in 'running' state per the spec.
+  3783→- Race-condition safety: runAbortedRef (useRef<boolean>) is checked after every await in the async tStart callbacks so that handleResetRun / handleClearAll can cleanly cancel in-flight fetches; auto-start failures are non-fatal (console.warn + the job remains queued in the DB).
+  3784→- handleResetRun / handleLoad / handleExport / handleClearAll all updated to clear createdJobId/runError on the affected stages so resets/loads/exports/clears produce a clean slate.
+  3785→- JSON spec preview now includes createdJobId so users can see the link from each stage to its Job row.
+  3786→- Subtitles on the Canvas and Execution sections updated to drop the "simulated" wording and describe the new real-execution behavior.
+  3787→- Lint: PASS (0 errors, 0 warnings).
+  3788→- TypeScript: 0 NEW errors. 3 pre-existing errors remain in non-core files (untouched, out of scope per task description).
+  3789→- HTTP: 200 OK on http://localhost:3000/ (614ms, no compile errors).
+  3790→- Constraints respected: 'use client' preserved at the top. TypeScript strict typing throughout (no `any`). Used existing shadcn/ui Switch component. Used cn() for conditional classes. Used `jobsApi` from '@/lib/api' (typed helper, not raw fetch). Used `useAppStore.getState()` for non-React call sites (setTimeout callbacks). Relative URLs only (no absolute paths, no port numbers — the gateway handles routing via the existing jobsApi helpers which already use '/api/jobs'). NO emojis. NO blue/indigo colors (used destructive for the error ring, emerald for done, primary for running — all existing palette).
+  3791→
+  3792→---
+  3793→Task ID: 21-c
+  3794→Agent: full-stack-developer
+  3795→Task: Styling polish Round 21 — add 12 new `-21r` utility classes to globals.css and apply them surgically to the 8 under-styled view files (docs, lineage, models, mpnn-designer, resources, rf3-folder, rfd3-designer, timeline).
+  3796→
+  3797→Work Log:
+  3798→- Read worklog.md (3790 lines) tail to absorb the established `-NNr` convention from Rounds 18–20.
+  3799→- Inspected the existing `-20r` block in `src/app/globals.css` (~lines 2070–2352) to learn the pattern: section header comment, numbered class comments, shared `@media (prefers-reduced-motion: reduce)` block at the bottom.
+  3800→- Verified the project's CSS variable convention: theme tokens are raw OKLCH values (e.g. `--primary: oklch(0.55 0.13 162)`), so transparency is expressed via `color-mix(in oklch, var(--primary) X%, transparent)` — NOT `hsl(var(--primary)/X)` as the task spec literally stated (that would have produced invalid colors). All 12 classes use the project's color-mix convention.
+  3801→- APPENDED (not modified) a new ROUND 21 section to `src/app/globals.css` (now 2563 lines, was 2352). Defined 12 new utility classes with the `-21r` suffix:
+  3802→  1. `.view-hero-21r` — soft gradient backdrop for view headers (135° primary tint → transparent 60% + hairline bottom border + 0.75rem radius + 1rem 1.25rem padding).
+  3803→  2. `.code-chip-21r` — inline mono code chip (mono font, 0.8125rem, muted bg + hairline border + 0.375rem radius).
+  3804→  3. `.stat-pill-21r` — small stat pill (inline-flex, gap-1.5, rounded-full, card/60 bg + border, 0.25rem 0.625rem padding, text-xs, tabular-nums).
+  3805→  4. `.card-hover-21r` — card hover lift (200ms transform + box-shadow transition, :hover translateY(-2px) + soft primary-tinted shadow).
+  3806→  5. `.status-dot-21r` — colored status dot base + 4 modifier classes (.is-running with pulse-21r animation, .is-done oklch green, .is-failed destructive, .is-queued muted-foreground).
+  3807→  6. `@keyframes pulse-21r` — opacity + scale pulse for running dots (1.6s ease-in-out infinite).
+  3808→  7. `.section-divider-21r` — 1px horizontal gradient divider that fades at edges (transparent → border 20%–80% → transparent) + 1.5rem vertical margin.
+  3809→  8. `.help-callout-21r` — info callout (3px primary-tinted left border + 5% primary bg tint + asymmetric 0 0.5rem 0.5rem 0 radius + 0.75rem 1rem padding + 0.8125rem font).
+  3810→  9. `.toolbar-21r` — wrapping flex toolbar (flex-wrap, gap-2, 0.5rem padding, 0.5rem radius, muted/40 bg + border/50 border).
+  3811→  10. `.link-arrow-21r` — anchor with hover gap-expansion (gap 0.25rem → 0.5rem on :hover + underline).
+  3812→  11. `.grid-auto-fit-21r` — responsive auto-fill grid (minmax(min(100%, 18rem), 1fr) + 0.75rem gap).
+  3813→  12. `.focus-ring-21r` — accessible focus ring (outline:none base + :focus-visible AND :focus-within 2px ring outline with 2px offset + 0.375rem radius). Added :focus-within variant beyond the literal task spec so the class actually works when applied to wrapper elements (e.g. a JSON editor wrapper) that contain focusable children.
+  3814→- Added a shared `@media (prefers-reduced-motion: reduce)` block at the very end that disables animation/transition/transform on all animated `-21r` classes (view-hero, card-hover, status-dot.is-running, link-arrow, focus-ring variants).
+  3815→- READ each of the 8 view files first, then applied 2–3 of the new classes per file to existing elements. Used `cn()` from `@/lib/utils` where the file already imported it (models, lineage, mpnn-designer, rf3-folder, rfd3-designer, resources, timeline); for docs.tsx (which doesn't import `cn`), appended class names directly to static className strings. Did NOT remove any existing classes — only added. Did NOT rewrite any file — only edited specific className strings, with the exception of inserting two new `<hr className="section-divider-21r" aria-hidden="true" />` divider elements (matching the existing `-20r` precedent at settings.tsx:85 and recent-templates-row.tsx:167).
+  3816→
+  3817→Per-file application summary:
+  3818→- **docs.tsx** (3 classes / 6 applications): `help-callout-21r` on the "Note" callout div; `code-chip-21r` on the 4 inline `<code>` chips (`foundry`/`rfd3`/`rf3`/`mpnn`); `section-divider-21r` as a new `<hr>` between the hero Card and the Tabs.
+  3819→- **lineage.tsx** (2 classes): `view-hero-21r` on the SectionHeader sticky toolbar container (layers a subtle primary tint on top of `glass-strong`); `card-hover-21r` on the NeighborRow button in DetailPanel (hover lift on each neighbor job entry).
+  3820→- **models.tsx** (3 classes): `card-hover-21r` on each checkpoint Card (composes with existing `card-hover-lift`); `stat-pill-21r` on the per-model-group "X/Y installed" count span; `status-dot-21r.is-queued` on the "Available" badge's existing dot span.
+  3821→- **mpnn-designer.tsx** (3 classes): `view-hero-21r` on the inner content wrapper of the gradient hero Card (subtle tint layer); `toolbar-21r` on the Hydra CLI override chips row; `code-chip-21r` on the model CLI command code inside the ModelBlurb badge.
+  3822→- **resources.tsx** (3 classes): `help-callout-21r` on each FAQ answer div (AccordionContent inner); `section-divider-21r` as a new `<hr>` between the Quick links section and the FAQ/Troubleshooting/Glossary Tabs; `grid-auto-fit-21r` on the glossary card grid (replaces the static `sm:grid-cols-2 lg:grid-cols-3` with fluid auto-fill).
+  3823→- **rf3-folder.tsx** (3 classes): `view-hero-21r` on the inner content wrapper of the cyan gradient hero Card; `code-chip-21r` on the `_msa_paths_by_chain_id.<chain>` inline code in the CIF mode helper; `toolbar-21r` on the Validate action button row.
+  3824→- **rfd3-designer.tsx** (3 classes): `view-hero-21r` on the model-selector header row inside the first Card; `code-chip-21r` on the `rfd3 design inputs=…` inline code in the Input spec CardDescription; `card-hover-21r` on the Launch job Card (composes with existing `card-glow-16e`).
+  3825→- **timeline.tsx** (3 classes): `view-hero-21r` on the plain H2+subtitle header div (perfect fit — no existing bg/padding to conflict); `stat-pill-21r` on the duration span in the GanttChart hover tooltip; `section-divider-21r` as a new `<hr>` between the Gantt chart Card and the heatmap Card.
+  3826→
+  3827→Stage Summary:
+  3828→- Produced artifacts: 1 CSS section appended to `src/app/globals.css` (12 classes + 1 keyframe + 1 reduced-motion block, +211 lines), 8 view files surgically edited with a total of 23 class applications.
+  3829→- 10 of the 12 new classes are exercised by at least one view file; the remaining 2 (`link-arrow-21r` and `focus-ring-21r`) are defined and ready for future use but not applied this round — `link-arrow-21r` because none of the 8 views had a clean icon+text anchor with no always-on underline to conflict with, and `focus-ring-21r` because the existing `focus-ring-14e` is already applied to every focusable element across the 8 views (applying both would cause cascade conflicts with no visual benefit).
+  3830→- Verification:
+  3831→  - `bun run lint` → 0 errors, 0 warnings (clean output).
+  3832→  - `npx tsc --noEmit 2>&1 | grep -E "docs|lineage|models|mpnn-designer|resources|rf3-folder|rfd3-designer|timeline|globals"` → no output (zero new errors in owned files; only the 3 pre-existing errors in `examples/websocket/server.ts`, `skills/image-edit/scripts/image-edit.ts`, `skills/stock-analysis-skill/src/analyzer.ts` remain, untouched as instructed).
+  3833→  - Dev server log shows `✓ Compiled in 145ms` and `✓ Compiled in 136ms` after the CSS edit, followed by steady `GET /api/jobs 200` traffic — no CSS errors, no runtime errors.
+  3834→- No issues encountered. All applications are additive; no existing class was removed; no view file was structurally rewritten.
+  3835→
+  3836→---
+  3837→Task ID: 21-main (Round 21 — autonomous cron webDevReview, trace_id 19ee903688ca3ac1)
+  3838→Agent: coordinator (main agent)
+  3839→Task: Round 21 — QA all 16 views, dispatch 3 parallel subagents (21-a Job Diff View, 21-b Pipeline Builder real execution, 21-c Styling polish Round 21 with -21r suffix), Phase 2 verification.
+  3840→
+  3841→Work Log:
+  3842→- Read /home/z/my-project/worklog.md (3664 lines) to confirm Round 20 state: 15 views, Jobs Tags & Pinning, Job Markdown Report, Quick-Start command, 12 -20r utility classes. Recommended next-phase priorities included: Pipeline Builder execution, Job Diff view, more styling, etc.
+  3843→- Verified dev server (port 3000) + socket.io mini-service (port 3003) running. Dismissed the onboarding overlay (Escape key) before QA.
+  3844→- bun run lint → 0 errors, 0 warnings (clean).
+  3845→- npx tsc --noEmit → 3 pre-existing errors only (all in non-core files: examples/websocket/server.ts, skills/image-edit/scripts/image-edit.ts, skills/stock-analysis-skill/src/analyzer.ts).
+  3846→- QA via agent-browser: cycled through all 15 views. All rendered HTTP 200 with proper H1 headings. ZERO console errors, ZERO page errors across all 15 views.
+  3847→- Decided Round 21 focus: NO bugs to fix (stable). Dispatch 3 parallel subagents on disjoint file sets to deliver (a) new Job Diff view, (b) real Pipeline Builder execution, (c) -21r styling polish across 8 under-styled view files.
+  3848→
+  3849→Dispatched 3 parallel subagents (Tasks 21-a, 21-b, 21-c) on disjoint file sets:
+  3850→
+  3851→- **21-a (full-stack-developer)**: NEW Job Diff view (16th view).
+  3852→  - Files owned: NEW src/components/views/job-diff.tsx, NEW src/lib/job-diff.ts, src/lib/store.ts, src/app/page.tsx, src/components/layout/sidebar.tsx, src/components/layout/header.tsx (mechanical fix: added 'jobdiff' entry to VIEW_TITLES Record<AppView, X>).
+  3853→  - Created src/lib/job-diff.ts (333 lines) — pure helpers: DiffEntry interface, diffJsonPayloads() (deep recursive diff), diffCliArgs() (set ops on args), summarizeDiff() (count by status).
+  3854→  - Created src/components/views/job-diff.tsx (610 lines) — full UI: two Select dropdowns for Job A/B (default to 2 most recent completed jobs), Swap A↔B button, 5-card summary row (Added/Removed/Changed/Type-changed/Equal with colored bg), 2-column payload diff with color-coded row borders by status, 3-column CLI args diff (Common/Only-A/Only-B).
+  3855→  - Wired into store.ts (added 'jobdiff' to AppView union), page.tsx (import + VALID_VIEWS + conditional render), sidebar.tsx (GitCompare icon + nav entry in Workspace group between Compare Jobs and Timeline), header.tsx (jobdiff entry in VIEW_TITLES).
+  3856→  - Verified: lint clean, tsc 0 new errors, agent-browser QA confirmed view loads with H1 "Job Diff", default-selected 2 jobs, summary cards show Added 1 / Removed 1 / Changed 1, payload diff shows 3 fields, Swap button visible.
+  3857→
+  3858→- **21-b (full-stack-developer)**: Pipeline Builder REAL execution (replace pure setTimeout simulation with real /api/jobs POSTs).
+  3859→  - File owned: src/components/views/pipeline-builder.tsx ONLY (1466 → 1594 lines, +128 net).
+  3860→  - Extended PipelineStage interface with 3 optional fields: outDir?, createdJobId?, runError?.
+  3861→  - Completely rewrote handleRun (51 → 133 lines): for each stage, POST /api/jobs via jobsApi.create() then optionally POST /api/jobs/[id]/run via jobsApi.run(). Stages stagger at 2s intervals. Stores created job.id in stage.createdJobId. On last stage: bump useAppStore.refreshTick + toast.success "Pipeline run started" with description and "View jobs" action button. On create failure: toast.error specific stage + halt + leave failed stage in running state with red ring.
+  3862→  - Added new "Auto-start each job" Switch toggle (default ON) in header button cluster. When ON, jobs are also POSTed to /run; when OFF, jobs are queued only.
+  3863→  - Changed button label from "Run pipeline (simulated)" to "Run pipeline".
+  3864→  - Updated handleResetRun to set runAbortedRef.current = true (cancels in-flight fetches) and clear createdJobId/runError on each stage. Same clearing applied to handleLoad, handleExport, handleClearAll.
+  3865→  - Race-condition safety: new runAbortedRef checked after every await in async tStart callbacks.
+  3866→  - Updated subtitles on Canvas and Execution sections to drop "simulated" wording.
+  3867→  - JSON spec preview now includes createdJobId.
+  3868→  - Verified: lint clean, tsc 0 new errors, dev server HTTP 200, end-to-end test (clicked template → Run pipeline → jobs count went 15 → 18, confirming 3 real jobs created in DB).
+  3869→
+  3870→- **21-c (full-stack-developer)**: Styling polish Round 21.
+  3871→  - Files owned: src/app/globals.css (APPEND only, +211 lines, file now 2563 lines) + 8 under-styled view files (docs, lineage, models, mpnn-designer, resources, rf3-folder, rfd3-designer, timeline).
+  3872→  - Added 12 new -21r utility classes (using OKLCH color-mix convention matching project theme tokens, not literal hsl()): view-hero-21r, code-chip-21r, stat-pill-21r, card-hover-21r, status-dot-21r (with .is-running/.is-done/.is-failed/.is-queued modifiers), @keyframes pulse-21r, section-divider-21r, help-callout-21r, toolbar-21r, link-arrow-21r, grid-auto-fit-21r, focus-ring-21r.
+  3873→  - Added shared @media (prefers-reduced-motion: reduce) block disabling animation/transition/transform on all animated -21r classes.
+  3874→  - Applied surgically (1-3 classes per file, 23 total applications across 8 files):
+  3875→    * docs.tsx: help-callout-21r, code-chip-21r (×4), section-divider-21r
+  3876→    * lineage.tsx: view-hero-21r, card-hover-21r
+  3877→    * models.tsx (Checkpoints): card-hover-21r (×18 cards), stat-pill-21r (×6), status-dot-21r.is-queued (×14)
+  3878→    * mpnn-designer.tsx: view-hero-21r, toolbar-21r, code-chip-21r
+  3879→    * resources.tsx: help-callout-21r (×N FAQ answers), section-divider-21r, grid-auto-fit-21r (glossary grid)
+  3880→    * rf3-folder.tsx: view-hero-21r, code-chip-21r, toolbar-21r
+  3881→    * rfd3-designer.tsx: view-hero-21r, code-chip-21r, card-hover-21r
+  3882→    * timeline.tsx: view-hero-21r, stat-pill-21r, section-divider-21r
+  3883→  - Verified: lint clean, tsc 0 new errors, agent-browser QA confirmed classes present (Checkpoints: 18 card-hover + 6 stat-pill + 14 status-dot; Timeline: 1 hero + 1 divider; etc.).
+  3884→
+  3885→Phase 2 verification (main agent, after all 3 subagents completed):
+  3886→
+  3887→- bun run lint → 0 errors, 0 warnings (clean).
+  3888→- npx tsc --noEmit → 3 pre-existing errors in non-core files only (examples/websocket/server.ts, skills/image-edit/scripts/image-edit.ts, skills/stock-analysis-skill/src/analyzer.ts). ZERO new errors introduced.
+  3889→- agent-browser end-to-end: cycled through all 16 views (now includes Job Diff at ref e49 between Compare Jobs and Timeline). Final pass: ZERO console errors, ZERO page errors. All H1 headings correct.
+  3890→- Pipeline Builder execution verified end-to-end: counted jobs before (15) → applied "De novo binder design" template → clicked "Run pipeline" → waited 8.5s → counted jobs after (18). Delta = +3 jobs (matches the 3-stage RFD3 → MPNN → RF3 template). Real jobs now appear in the Jobs view.
+  3891→- Job Diff view verified end-to-end: opened view → default-selected 2 most recent completed jobs → summary cards show Added 1 / Removed 1 / Changed 1 / Type-changed 0 / Equal 0 → input payload diff renders 3 fields in 2-column layout → Swap A↔B button visible.
+  3892→- Styling verified via class inspection: 8 previously-unstyled view files now show -21r classes (Checkpoints view leads with 18 card-hover + 6 stat-pill + 14 status-dot instances; Timeline + Lineage + RFD3 + RF3 + MPNN all have view-hero-21r on their headers; docs + resources have section-divider-21r between sections).
+  3893→- 20 screenshots saved to /home/z/my-project/download/round21-final/ (16 view captures + 1 empty Job Diff + 1 Pipeline Builder + 1 Pipeline with template + 1 Pipeline after run).
+  3894→- VLM (z-ai vision) visual verification on Job Diff + Pipeline Builder screenshots — both confirmed "polished and professional, no visible visual bugs".
+  3895→
+  3896→Stage Summary:
+  3897→- 2 NEW files created this round:
+  3898→  * src/lib/job-diff.ts (~333 lines) — Task 21-a
+  3899→  * src/components/views/job-diff.tsx (~610 lines) — Task 21-a
+  3900→- 11 existing files modified:
+  3901→  * src/lib/store.ts (added 'jobdiff' to AppView union — Task 21-a)
+  3902→  * src/app/page.tsx (import + VALID_VIEWS + conditional render — Task 21-a)
+  3903→  * src/components/layout/sidebar.tsx (GitCompare import + nav entry — Task 21-a)
+  3904→  * src/components/layout/header.tsx (jobdiff entry in VIEW_TITLES Record — Task 21-a, mechanical fix for union expansion)
+  3905→  * src/components/views/pipeline-builder.tsx (real execution + autoStart toggle + createdJobId/runError + race-condition safety — Task 21-b)
+  3906→  * src/app/globals.css (+211 lines, 12 new -21r utility classes + reduced-motion block — Task 21-c)
+  3907→  * src/components/views/docs.tsx (help-callout + code-chip + section-divider — Task 21-c)
+  3908→  * src/components/views/lineage.tsx (view-hero + card-hover — Task 21-c)
+  3909→  * src/components/views/models.tsx (card-hover ×18 + stat-pill ×6 + status-dot ×14 — Task 21-c)
+  3910→  * src/components/views/mpnn-designer.tsx (view-hero + toolbar + code-chip — Task 21-c)
+  3911→  * src/components/views/resources.tsx (help-callout + section-divider + grid-auto-fit — Task 21-c)
+  3912→  * src/components/views/rf3-folder.tsx (view-hero + code-chip + toolbar — Task 21-c)
+  3913→  * src/components/views/rfd3-designer.tsx (view-hero + code-chip + card-hover — Task 21-c)
+  3914→  * src/components/views/timeline.tsx (view-hero + stat-pill + section-divider — Task 21-c)
+  3915→- 12 new CSS utility classes added (-21r suffix), all respecting prefers-reduced-motion.
+  3916→- Lint status: PASS (0 errors, 0 warnings).
+  3917→- TypeScript: 0 new errors introduced this round; 3 pre-existing errors remain in non-core files (websocket dev example, image-edit skill, stock-analysis skill — all out of scope).
+  3918→- Total project views: 16 (was 15 — added Job Diff this round).
+  3919→- Real CLI surface preserved: foundry install/list, rfd3 design, rf3 fold, mpnn/ligandmpnn — all still simulated through /api/jobs/[id]/run with the same Hydra-style key=value overrides. Pipeline Builder now actually calls /api/jobs POST + /api/jobs/[id]/run POST instead of pure setTimeout visual simulation.
+  3920→
+  3921→New features delivered this round:
+  3922→1. **Job Diff view (16th view)** (Task 21-a) — New view at sidebar position between Compare Jobs and Timeline. Compares TWO jobs' input payloads + CLI args field-by-field. Default-selects the 2 most recent completed jobs. Shows 5-card summary (Added/Removed/Changed/Type-changed/Equal counts), 2-column payload diff with color-coded row borders, 3-column CLI args diff. Includes Swap A↔B button. Complements the existing "Compare Jobs" view (which compares high-level metrics).
+  3923→2. **Pipeline Builder real execution** (Task 21-b) — "Run pipeline" button now POSTs real jobs to /api/jobs (and optionally /api/jobs/[id]/run when "Auto-start each job" toggle is ON). Each stage gets its createdJobId stored. Success toast includes "View jobs" action button that navigates to Jobs view. Failed stages halt the pipeline and show a red ring. End-to-end verified: 3-stage template run produced 3 real jobs in the DB.
+  3924→3. **Auto-start each job toggle** (Task 21-b) — New Switch in Pipeline Builder header. When ON (default), created jobs are also started automatically. When OFF, jobs are queued only.
+  3925→4. **12 new -21r utility classes** (Task 21-c) — view-hero (gradient header backdrop), code-chip (inline mono code), stat-pill (small stat display), card-hover (lift on hover), status-dot (with .is-running/.is-done/.is-failed/.is-queued modifiers + pulse animation), section-divider (gradient hr), help-callout (left-border info box), toolbar (wrapping flex), link-arrow (hover gap expansion), grid-auto-fit (responsive auto-fill), focus-ring (accessible focus), pulse-21r keyframes. Applied surgically across 8 previously-unstyled view files.
+  3926→5. **Mechanical fix: header.tsx VIEW_TITLES** (Task 21-a) — Adding 'jobdiff' to AppView union required adding a matching entry to the Record<AppView, X> in header.tsx (1-line addition: title "Job Diff", subtitle "Compare two jobs' input payloads and CLI args field-by-field.").
+  3927→
+  3928→Unresolved issues / risks:
+  3929→- **Pipeline Builder execution is still simulated at the per-job level** — the per-stage CLI execution (/api/jobs/[id]/run) still uses the existing simulated runner (random progress, fake logs, fake result metrics). The Pipeline Builder no longer fake-runs stages with setTimeout; instead it creates real Job rows that themselves go through the existing simulated CLI runner. A future enhancement could replace the simulated CLI runner with actual `foundry` CLI subprocess execution.
+  3930→- **Auto-start toggle is captured at click time** — if the user toggles Auto-start mid-run, the change does NOT affect already-scheduled stages. This is intentional (predictable behavior) but might surprise users.
+  3931→- **Pipeline Builder failure leaves stage in 'running' state** with a red ring — by design, so users can see which stage failed. A "Retry failed stage" button would be a nice future enhancement.
+  3932→- **Job Diff view default-selects 2 most recent COMPLETED jobs** — if there are <2 completed jobs, one or both selects will be empty and the empty state shows. Expected behavior.
+  3933→- **Job Diff view does not yet show output file diff or result metrics diff** — currently only inputPayload + cliArgs. Could be extended in a future round to also diff result.metrics, outputFiles, sequences.
+  3934→- **2 of 12 new -21r classes are defined but not yet applied** (link-arrow-21r, focus-ring-21r) — left for future use. link-arrow-21r because no clean icon+text anchor existed without always-on underline conflicts; focus-ring-21r because every focusable element already carries focus-ring-14e.
+  3935→- **3 pre-existing TS errors remain** in: examples/websocket/server.ts (missing socket.io types — dev-only file), skills/image-edit/scripts/image-edit.ts (z-ai SDK type mismatch), skills/stock-analysis-skill/src/analyzer.ts (z-ai SDK type mismatch). All in non-core files, out of scope.
+  3936→- **agent-browser click limitations on Radix DropdownMenu** — Synthetic .click() calls on DropdownMenuTrigger buttons don't open the menu (Radix requires real pointer events). Workaround: dispatch pointerdown → mousedown → pointerup → mouseup → click sequence via eval. Pre-existing known issue.
+  3937→
+  3938→Recommended next-phase priorities:
+  3939→- **Job Diff enhancements**: extend to also diff result.metrics, outputFiles, sequences; add a "diff two saved pipelines" mode; add deep-diff visualization for nested JSON (tree view with collapse/expand).
+  3940→- **Pipeline Builder failure recovery**: add "Retry failed stage" button; add "Skip failed stage and continue" option; add per-stage "View job" link to navigate to the JobDetail.
+  3941→- **Replace simulated CLI runner with real foundry CLI subprocess execution**: the /api/jobs/[id]/run route currently uses a setTimeout-based simulator. Replace with actual `foundry` CLI subprocess spawning (would require the foundry Python package to be installed — may not be feasible in this sandbox).
+  3942→- **Saved Searches integration for Tags filter**: persist the selected tags set as part of a Saved Search (currently only status/model/query/sort are persisted).
+  3943→- **Bulk tag operations**: select multiple jobs via checkboxes + apply tags in bulk.
+  3944→- **Tags filter AND semantics**: currently OR (any tag matches). Add a toggle for AND (all tags must match).
+  3945→- **Auto-start Quick-Start jobs**: after the Quick-Start command creates 3 pipeline jobs, optionally call /api/jobs/[id]/run for each. Add a preference toggle "Auto-start scaffolded pipeline".
+  3946→- **Internationalization (i18n)**: framework for multi-language support.
+  3947→- **Theme Editor**: gradient preset picker for the primary color.
+  3948→- **Apply the 2 unused -21r classes** (link-arrow-21r, focus-ring-21r) to appropriate elements as they're identified.
+  3949→- **Fix the 3 remaining pre-existing TS errors** (socket.io types in dev example, z-ai SDK type mismatches in skills).
+  3950→
+  3951→---
+  3952→Task ID: 22-a
+  3953→Agent: full-stack-developer
+  3954→Task: Extend the Job Diff view (Round 21-a) with three new result-side diff sections (result.metrics, result.outputFiles, result.sequences) and rework the summary card row to show both input-payload and result-metrics counts side-by-side.
+  3955→
+  3956→Work Log:
+  3957→- Read /home/z/my-project/worklog.md (3949 lines) tail + agent-ctx/21-a-full-stack-developer.md to understand the existing Job Diff view scope (src/components/views/job-diff.tsx 610 lines + src/lib/job-diff.ts 333 lines, both created by 21-a).
+  3958→- Read existing src/lib/job-diff.ts (DiffEntry/DiffStatus/DiffSummary types, diffJsonPayloads, diffCliArgs, summarizeDiff helpers, all pure).
+  3959→- Read existing src/components/views/job-diff.tsx (JobSelect, SummaryStat, SummaryRow {5 cards}, DiffRow, PayloadDiffSection, CliArgsDiffSection sub-components, JobDiffView main with useJobs + auto-default to 2 most recent completed jobs + Swap A<->B).
+  3960→- Verified JobResult type in src/lib/types.ts: metrics: {label,value,hint?}[], outputFiles: {name,kind,sizeBytes}[], sequences?: {label,sequence,description?}[]. Confirmed formatBytes is exported from src/lib/export-utils.ts.
+  3961→- Extended src/lib/job-diff.ts (+294 lines, 333 -> 627 lines):
+  3962→  * Added `import type { JobResult } from '@/lib/types'`.
+  3963→  * Added `MetricDiff` interface + `diffMetrics(left, right)` — matches metrics by label (case-insensitive), returns equal/changed/only-left/only-right. Walks left's order then right-only labels. Defensive `left ?? []` / `right ?? []` for null/undefined inputs. Parameter type is `JobResult['metrics'] | undefined | null` so callers can pass `job.result?.metrics` directly.
+  3964→  * Added `OutputFileDiff` interface + `diffOutputFiles(left, right)` — matches files by name (exact). equal if same name+kind+sizeBytes; changed otherwise (with sizeDelta = rightSize - leftSize). only-left/only-right for unmatched.
+  3965→  * Added `computeHammingDistance(a, b)` — returns null if lengths differ, else count of differing positions.
+  3966→  * Added `SequenceDiff` interface + `diffSequences(left, right)` — matches sequences by label (exact). equal if identical strings; changed otherwise, populates hammingDistance via computeHammingDistance when lengths match (else undefined).
+  3967→- Extended src/components/views/job-diff.tsx (+581 lines, 610 -> 1191 lines):
+  3968→  * Added imports: lucide-react icons (FileBox, ListOrdered, Dna, ArrowRight); shadcn/ui Tooltip/TooltipContent/TooltipProvider/TooltipTrigger; formatBytes from @/lib/export-utils; diffMetrics/diffOutputFiles/diffSequences + types MetricDiff/OutputFileDiff/SequenceDiff from @/lib/job-diff.
+  3969→  * Added MetricSummary interface + summarizeMetricDiff() local helper for tallying equal/changed/onlyLeft/onlyRight counts.
+  3970→  * Reworked SummaryRow component: now accepts `summary: DiffSummary` + optional `metricSummary: MetricSummary | null`. Renders 2-row layout: top row labeled "Input payload" with the existing 5 cards (Added/Removed/Changed/Type-changed/Equal); bottom row (only when metricSummary is non-null) labeled "Result metrics" with 4 cards (Equal/Changed/Only-A/Only-B). Bottom row skipped when either job has no result.
+  3971→  * Added RESULT_ROW_META constant — per-status classes (border, rowBg, leftCellBg, rightCellBg, label) for the three new result-surface sections. equal=muted, changed=amber bg, only-left=rose bg on left cell, only-right=emerald bg on right cell.
+  3972→  * Added ResultMetricsDiffSection — 3-column grid (Label | Job A value+hint | Job B value+hint). If !bothHaveResult, renders empty-state card "Both jobs must be completed to diff result metrics." Otherwise shows count summary at top ("N metrics — X equal, Y changed, Z only-A, W only-B") + max-h-96 overflow-y-auto list of rows. Empty-list state shows green Check + "No metrics in either job's result."
+  3973→  * Added OutputFilesDiffSection — 5-column grid (Name | A kind | A size | B kind | B size). Uses formatBytes() for sizes. Shows size delta as amber/green inline chip with ArrowRight icon when status is 'changed' and sizeDelta != 0; chip is wrapped in Tooltip showing raw byte delta. Same empty-state pattern as metrics section.
+  3974→  * Added SequencesDiffSection — 3-column grid (Label | Job A sequence | Job B sequence). Sequences rendered in <pre> with max-h-32 overflow-y-auto, whitespace-pre-wrap, break-all, font-mono. Shows "hamming N" badge (amber) in Label column when status=changed and hammingDistance is defined; shows "length differs" badge (cyan) when status=changed but hammingDistance is undefined. Hidden entirely (returns null) if !bothHaveResult OR !anyHasSequences — per spec, no empty state for the "neither has sequences" case.
+  3975→  * Wired into JobDiffView main: added bothHaveResult + anyHasSequences derived booleans; memoized metricDiff (via diffMetrics), metricSummary (via summarizeMetricDiff), outputFileDiff (via diffOutputFiles), sequenceDiff (via diffSequences). All guards on `jobA!.result!` are safe because bothHaveResult is in the deps. Added the three new sections after CliArgsDiffSection in the bothSelected render block. SummaryRow now receives metricSummary prop.
+  3976→- Code style: 'use client' (already present), no `any` types, no emojis, uses cn() from @/lib/utils, shadcn/ui components preferred (Card, Badge, Tooltip, Button, Select). Cyan accent for length-differs badge (teal-family, not blue/indigo).
+  3977→
+  3978→Stage Summary:
+  3979→- Files produced:
+  3980→  * src/lib/job-diff.ts (627 lines, was 333, +294) — added 4 new exports (diffMetrics, diffOutputFiles, diffSequences, computeHammingDistance) + 3 new interfaces (MetricDiff, OutputFileDiff, SequenceDiff). Pure helpers, defensive null/undefined inputs, deterministic ordering (left first, then right-only).
+  3981→  * src/components/views/job-diff.tsx (1191 lines, was 610, +581) — added 3 new diff sections (ResultMetricsDiffSection, OutputFilesDiffSection, SequencesDiffSection) + RESULT_ROW_META status meta + summarizeMetricDiff local helper. Reworked SummaryRow into 2-row layout (input payload + result metrics). All new sections wired into JobDiffView main with proper guards and memoization.
+  3982→- Verification:
+  3983→  * `bun run lint` -> 0 errors, 0 warnings (clean).
+  3984→  * `npx tsc --noEmit` -> 3 errors total, ALL pre-existing in non-core files (examples/websocket/server.ts, skills/image-edit/scripts/image-edit.ts, skills/stock-analysis-skill/src/analyzer.ts). ZERO new errors. Confirmed via `grep -E "job-diff"` returning empty.
+  3985→  * `curl http://localhost:3000/` -> HTTP 200 in 502ms (compile: 57ms, render: 445ms — fresh compile picked up the changes).
+  3986→  * dev.log tail shows successful polling (GET /api/jobs 200) with no compile errors after the changes.
+  3987→- Files NOT touched (respected forbidden list): src/components/views/pipeline-builder.tsx (owned by 22-b), src/app/globals.css (owned by 22-c), all other view files, layout files, store, page.tsx, types.ts.
+  3988→- Notes for sibling agents:
+  3989→  * The Job Diff view now has 6 diff sections total: SummaryRow (input payload + result metrics) -> PayloadDiffSection -> CliArgsDiffSection -> ResultMetricsDiffSection -> OutputFilesDiffSection -> SequencesDiffSection. Sequences section is conditionally hidden when neither job has sequences; the other 2 new sections always render (with empty-state) when bothSelected is true.
+  3990→  * The result-metrics summary cards share styling tokens with the input-payload cards (emerald/rose/amber/muted) for visual consistency. Only-A is rose (matches "Removed" / "Only in A" semantic), Only-B is emerald (matches "Added" / "Only in B").
+  3991→  * The new helpers in src/lib/job-diff.ts accept `JobResult['X'] | undefined | null` parameter types so callers can safely pass `job.result?.metrics` etc. without explicit null guards at the call site.
+  3992→

@@ -256,8 +256,8 @@ function KpiStatCard({
                   good === null
                     ? 'text-muted-foreground'
                     : good
-                      ? 'stat-trend-up-18r'
-                      : 'stat-trend-down-18r',
+                      ? 'stat-trend-up-18r metric-trend-up-22r'
+                      : 'stat-trend-down-18r metric-trend-down-22r',
                 )}
               >
                 {good === null ? (
@@ -1966,7 +1966,7 @@ export function AnalyticsView() {
       </div>
 
       {/* (b) KPI row */}
-      <section aria-label="Key performance indicators" className="stagger-children grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="Key performance indicators" className="stat-grid-22r stagger-children grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <KpiStatCard
           label="Total jobs"
           value={totalJobs}

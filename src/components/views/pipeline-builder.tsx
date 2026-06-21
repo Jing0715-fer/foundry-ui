@@ -3,16 +3,21 @@
 import * as React from 'react';
 import { toast } from 'sonner';
 import {
+  AlertCircle,
+  AlertTriangle,
   Check,
   ClipboardCopy,
   Edit3,
+  ExternalLink,
   FileJson,
   Loader2,
   Play,
   Plus,
   RotateCcw,
+  RotateCw,
   Save,
   Settings2,
+  SkipForward,
   Sparkles,
   Trash2,
   Upload,
@@ -57,6 +62,7 @@ import { useConfirmDestructive } from '@/hooks/use-confirm-destructive';
 import { Switch } from '@/components/ui/switch';
 import { jobsApi } from '@/lib/api';
 import { useAppStore } from '@/lib/store';
+import { setPendingJobDetail } from '@/lib/pending-job-detail';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -78,6 +84,8 @@ export interface PipelineStage {
   createdJobId?: string;
   /** Set when the run failed at this stage — used to render a red ring. */
   runError?: boolean;
+  /** Set when the user chose to skip this stage after a failure — renders an amber ring. */
+  skipped?: boolean;
 }
 
 export interface PipelineSpec {
@@ -474,6 +482,9 @@ interface StageCardProps {
   onTitleChange: (id: string, title: string) => void;
   onEdit: (id: string) => void;
   onRemove: (id: string) => void;
+  onViewJob: (jobId: string) => void;
+  onRetry: (stageIndex: number) => void;
+  onSkip: (stageIndex: number) => void;
 }
 
 function StageCard({
@@ -484,18 +495,23 @@ function StageCard({
   onTitleChange,
   onEdit,
   onRemove,
+  onViewJob,
+  onRetry,
+  onSkip,
 }: StageCardProps) {
   const color = chartColorForIndex(index);
   const stripe = STRIPE_CLASSES[color];
   const dot = STAGE_DOT_CLASSES[color];
+  const createdJobId = stage.createdJobId;
 
   return (
     <article
       className={cn(
         'card-glow-16e relative flex w-[260px] flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow',
-        stage.runError && 'border-destructive/50 ring-2 ring-destructive/30',
-        !stage.runError && stage.status === 'running' && 'shadow-md ring-2 ring-primary/40',
-        !stage.runError && stage.status === 'done' && 'border-emerald-500/40',
+        stage.runError && 'border-destructive/50 ring-2 ring-destructive/30 shake-22r',
+        !stage.runError && stage.skipped && 'border-amber-500/50 ring-2 ring-amber-500/30',
+        !stage.runError && !stage.skipped && stage.status === 'running' && 'shadow-md ring-2 ring-primary/40',
+        !stage.runError && !stage.skipped && stage.status === 'done' && 'border-emerald-500/40',
       )}
     >
       {/* Left edge gradient stripe */}
@@ -516,15 +532,33 @@ function StageCard({
             >
               {index + 1}
             </span>
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               Stage {index + 1}
+              {stage.skipped && (
+                <SkipForward className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-label="Skipped" />
+              )}
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
-              <StageStatusDot status={stage.status} />
-              {STATUS_LABEL[stage.status]}
-            </span>
+            {stage.runError ? (
+              <Badge variant="destructive" className="h-5 gap-1 px-1.5 text-[10px]">
+                <AlertCircle className="h-2.5 w-2.5" />
+                Failed
+              </Badge>
+            ) : stage.skipped ? (
+              <Badge
+                variant="outline"
+                className="h-5 gap-1 border-amber-500/40 bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-400"
+              >
+                <SkipForward className="h-2.5 w-2.5" />
+                Skipped
+              </Badge>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
+                <StageStatusDot status={stage.status} />
+                {STATUS_LABEL[stage.status]}
+              </span>
+            )}
           </div>
         </div>
 
@@ -587,27 +621,67 @@ function StageCard({
       </div>
 
       {/* Footer actions */}
-      <div className="mt-2 flex items-center gap-1 border-t bg-muted/20 px-3 py-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 flex-1 text-[11px]"
-          onClick={() => onEdit(stage.id)}
-          disabled={disabled}
-        >
-          <Edit3 className="h-3 w-3" />
-          Edit
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
-          onClick={() => onRemove(stage.id)}
-          disabled={disabled}
-          aria-label="Remove stage"
-        >
-          <Trash2 className="h-3 w-3" />
-        </Button>
+      <div className="mt-2 flex flex-col gap-1 border-t bg-muted/20 px-3 py-2">
+        {stage.runError && (
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              className="recovery-btn-22r h-7 flex-1 text-[11px]"
+              onClick={() => onRetry(index)}
+              disabled={disabled}
+              title="Retry this failed stage and resume the pipeline"
+            >
+              <RotateCw className="h-3 w-3" />
+              Retry
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="recovery-btn-22r h-7 flex-1 text-[11px]"
+              onClick={() => onSkip(index)}
+              disabled={disabled}
+              title="Mark this stage as skipped and continue with the rest of the pipeline"
+            >
+              <SkipForward className="h-3 w-3" />
+              Skip &amp; continue
+            </Button>
+          </div>
+        )}
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 flex-1 text-[11px]"
+            onClick={() => onEdit(stage.id)}
+            disabled={disabled}
+          >
+            <Edit3 className="h-3 w-3" />
+            Edit
+          </Button>
+          {createdJobId && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="view-job-link-22r h-7 flex-1 text-[11px]"
+              onClick={() => onViewJob(createdJobId)}
+              title="Open this stage's job in the Jobs view"
+            >
+              <ExternalLink className="h-3 w-3" />
+              View job
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => onRemove(stage.id)}
+            disabled={disabled}
+            aria-label="Remove stage"
+          >
+            <Trash2 className="h-3 w-3" />
+          </Button>
+        </div>
       </div>
     </article>
   );
@@ -822,6 +896,9 @@ function ImportDialog({ open, onClose, onImport }: ImportDialogProps) {
                     cliArgs: s.cliArgs ?? defaultCliArgs(s.modelType ?? 'rfd3'),
                     summary: s.summary ?? defaultSummary(s.modelType ?? 'rfd3'),
                     status: 'configured',
+                    createdJobId: undefined,
+                    runError: false,
+                    skipped: false,
                   })),
                   createdAt: parsed.createdAt ?? nowIso(),
                   updatedAt: nowIso(),
@@ -886,6 +963,21 @@ export function PipelineBuilderView() {
       timersRef.current.forEach((t) => clearTimeout(t));
       timersRef.current = [];
     };
+  }, []);
+
+  // Listen for the `foundry:open-job-detail` custom event so that any
+  // dispatcher (the StageCard "View job" button or any future caller) keeps
+  // the pending-job-detail helper in sync. The Jobs view (in a future round)
+  // can call `consumePendingJobDetail()` on mount to auto-open that job.
+  React.useEffect(() => {
+    function handler(e: Event) {
+      const detail = (e as CustomEvent<{ jobId?: string }>).detail;
+      if (detail && typeof detail.jobId === 'string') {
+        setPendingJobDetail(detail.jobId);
+      }
+    }
+    window.addEventListener('foundry:open-job-detail', handler);
+    return () => window.removeEventListener('foundry:open-job-detail', handler);
   }, []);
 
   // --- Mutations ---
@@ -1003,7 +1095,7 @@ export function PipelineBuilderView() {
       toast.error(`Could not load "${name}"`);
       return;
     }
-    // Reset statuses on load (also drop any stale createdJobId / runError).
+    // Reset statuses on load (also drop any stale createdJobId / runError / skipped).
     setPipeline({
       ...spec,
       stages: spec.stages.map((s) => ({
@@ -1011,6 +1103,7 @@ export function PipelineBuilderView() {
         status: 'configured' as StageStatus,
         createdJobId: undefined,
         runError: false,
+        skipped: false,
       })),
       updatedAt: nowIso(),
     });
@@ -1032,6 +1125,7 @@ export function PipelineBuilderView() {
         status: 'configured' as StageStatus,
         createdJobId: undefined,
         runError: false,
+        skipped: false,
       })),
       updatedAt: nowIso(),
     };
@@ -1073,7 +1167,7 @@ export function PipelineBuilderView() {
     setRunning(true);
     setCurrentRunStage(0);
 
-    // Reset all stages to 'configured' and clear any prior createdJobId/runError.
+    // Reset all stages to 'configured' and clear any prior createdJobId/runError/skipped.
     setPipeline((p) => ({
       ...p,
       stages: p.stages.map((s) => ({
@@ -1081,6 +1175,7 @@ export function PipelineBuilderView() {
         status: 'configured' as StageStatus,
         createdJobId: undefined,
         runError: false,
+        skipped: false,
       })),
     }));
 
@@ -1204,10 +1299,217 @@ export function PipelineBuilderView() {
         status: 'configured' as StageStatus,
         createdJobId: undefined,
         runError: false,
+        skipped: false,
       })),
     }));
     toast.success('Run reset');
   }, []);
+
+  // Navigate to the Jobs view and pre-set the pending-job-detail helper so a
+  // future Jobs view mount can auto-open this job's detail panel.
+  const handleViewJob = React.useCallback((jobId: string) => {
+    setPendingJobDetail(jobId);
+    useAppStore.getState().setActiveView('jobs');
+    // Also dispatch a window event so any future listener (e.g., the Jobs
+    // view, when wired up) can react. Our own useEffect above listens for
+    // this event to keep the pending-job-detail helper in sync.
+    window.dispatchEvent(
+      new CustomEvent('foundry:open-job-detail', { detail: { jobId } }),
+    );
+  }, []);
+
+  // Shared staggered-scheduling helper used by retryStage and skipStage.
+  // Schedules each stage in `indices` (in order) at a 2s stagger, POSTing to
+  // /api/jobs (and optionally /api/jobs/[id]/run when autoStart is on). On
+  // the last stage's tEnd, fires `successToast` and clears running state.
+  // On any stage failure, marks that stage with runError and aborts the rest.
+  const scheduleStages = React.useCallback(
+    (indices: number[], successToast: { title: string; description: string }) => {
+      if (indices.length === 0) return;
+      const stepDelay = 2000;
+      const autoStartAtStart = autoStart;
+      const stages = pipeline.stages;
+
+      const abort = () => {
+        runAbortedRef.current = true;
+        timersRef.current.forEach((t) => clearTimeout(t));
+        timersRef.current = [];
+        setRunning(false);
+      };
+
+      indices.forEach((i, slot) => {
+        const stage = stages[i];
+        if (!stage) return;
+        const isLast = slot === indices.length - 1;
+        const offset = slot * stepDelay;
+
+        const tStart = setTimeout(async () => {
+          if (runAbortedRef.current) return;
+          setPipeline((p) => ({
+            ...p,
+            stages: p.stages.map((s, idx) =>
+              idx === i ? { ...s, status: 'running' as StageStatus } : s,
+            ),
+          }));
+          setCurrentRunStage(i);
+          try {
+            const created = await jobsApi.create({
+              modelType: stage.modelType,
+              title: stage.title,
+              inputPayload: stage.inputPayload,
+              cliArgs: stage.cliArgs,
+              outDir: stage.outDir ?? '',
+            });
+            if (runAbortedRef.current) return;
+            setPipeline((p) => ({
+              ...p,
+              stages: p.stages.map((s, idx) =>
+                idx === i ? { ...s, createdJobId: created.id } : s,
+              ),
+            }));
+            if (autoStartAtStart) {
+              try {
+                await jobsApi.run(created.id);
+              } catch (err) {
+                console.warn(
+                  `Pipeline stage ${i + 1} auto-start failed (job ${created.id})`,
+                  err,
+                );
+              }
+            }
+          } catch (err) {
+            if (runAbortedRef.current) return;
+            const msg = err instanceof Error ? err.message : String(err);
+            toast.error(`Stage ${i + 1} failed to start`, {
+              description: `${stage.title}: ${msg}`,
+            });
+            setPipeline((p) => ({
+              ...p,
+              stages: p.stages.map((s, idx) =>
+                idx === i ? { ...s, runError: true } : s,
+              ),
+            }));
+            abort();
+          }
+        }, offset);
+        timersRef.current.push(tStart);
+
+        const tEnd = setTimeout(() => {
+          if (runAbortedRef.current) return;
+          setPipeline((p) => ({
+            ...p,
+            stages: p.stages.map((s, idx) =>
+              idx === i && !s.runError
+                ? { ...s, status: 'done' as StageStatus }
+                : s,
+            ),
+          }));
+          if (isLast) {
+            setCurrentRunStage(-1);
+            setRunning(false);
+            useAppStore.getState().bumpRefresh();
+            toast.success(successToast.title, {
+              description: successToast.description,
+            });
+          }
+        }, offset + stepDelay);
+        timersRef.current.push(tEnd);
+      });
+    },
+    [pipeline, autoStart],
+  );
+
+  // Retry a failed stage: clears runError, re-POSTs to /api/jobs, and resumes
+  // the pipeline from this stage (re-scheduling any subsequent 'configured' stages).
+  const retryStage = React.useCallback(
+    (stageIndex: number) => {
+      if (running) return;
+      const failedStage = pipeline.stages[stageIndex];
+      if (!failedStage) return;
+
+      runAbortedRef.current = false;
+      setRunning(true);
+      setCurrentRunStage(stageIndex);
+
+      // Reset the failed stage's error + createdJobId + skipped, set to 'configured'.
+      setPipeline((p) => ({
+        ...p,
+        stages: p.stages.map((s, idx) =>
+          idx === stageIndex
+            ? {
+                ...s,
+                status: 'configured' as StageStatus,
+                runError: false,
+                createdJobId: undefined,
+                skipped: false,
+              }
+            : s,
+        ),
+      }));
+
+      // Schedule the retried stage + any subsequent 'configured' stages.
+      const toSchedule: number[] = [stageIndex];
+      for (let i = stageIndex + 1; i < pipeline.stages.length; i++) {
+        if (pipeline.stages[i].status === 'configured') toSchedule.push(i);
+      }
+
+      scheduleStages(toSchedule, {
+        title: 'Stage retried',
+        description: 'Resumed pipeline execution.',
+      });
+    },
+    [pipeline, running, scheduleStages],
+  );
+
+  // Skip a failed stage: marks it as done+skipped (visually amber) and resumes
+  // the pipeline from the NEXT stage (re-scheduling subsequent 'configured' stages).
+  const skipStage = React.useCallback(
+    (stageIndex: number) => {
+      if (running) return;
+      const stage = pipeline.stages[stageIndex];
+      if (!stage) return;
+
+      runAbortedRef.current = false;
+
+      // Mark the failed stage as done+skipped (visually amber).
+      setPipeline((p) => ({
+        ...p,
+        stages: p.stages.map((s, idx) =>
+          idx === stageIndex
+            ? {
+                ...s,
+                status: 'done' as StageStatus,
+                skipped: true,
+                runError: false,
+              }
+            : s,
+        ),
+      }));
+
+      // Determine which subsequent stages to schedule: any still 'configured'.
+      const toSchedule: number[] = [];
+      for (let i = stageIndex + 1; i < pipeline.stages.length; i++) {
+        if (pipeline.stages[i].status === 'configured') toSchedule.push(i);
+      }
+
+      if (toSchedule.length === 0) {
+        // Nothing more to run — fire the toast immediately.
+        useAppStore.getState().bumpRefresh();
+        toast.success('Stage skipped', {
+          description: 'Continuing with remaining stages.',
+        });
+        return;
+      }
+
+      setRunning(true);
+      setCurrentRunStage(toSchedule[0]);
+      scheduleStages(toSchedule, {
+        title: 'Stage skipped',
+        description: 'Continuing with remaining stages.',
+      });
+    },
+    [pipeline, running, scheduleStages],
+  );
 
   // --- Derived state ---
   const savedNames = hydrated ? listSaved() : [];
@@ -1220,6 +1522,8 @@ export function PipelineBuilderView() {
     currentRunStage >= 0 ? pipeline.stages[currentRunStage]?.title ?? '' : '';
   const allDone =
     pipeline.stages.length > 0 && pipeline.stages.every((s) => s.status === 'done');
+  const hasFailed = pipeline.stages.some((s) => s.runError === true);
+  const hasSkipped = pipeline.stages.some((s) => s.skipped === true);
 
   return (
     <div className="animate-fade-in-up space-y-6">
@@ -1244,12 +1548,22 @@ export function PipelineBuilderView() {
             <Sparkles className="h-3 w-3 text-primary" />
             {pipeline.stages.length} stage{pipeline.stages.length === 1 ? '' : 's'}
           </Badge>
-          {allDone && (
+          {hasFailed ? (
+            <Badge variant="destructive" className="gap-1">
+              <AlertCircle className="h-3 w-3" />
+              Failed
+            </Badge>
+          ) : hasSkipped ? (
+            <Badge variant="outline" className="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-3 w-3" />
+              Completed with skips
+            </Badge>
+          ) : allDone ? (
             <Badge variant="outline" className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
               <Check className="h-3 w-3" />
               Run complete
             </Badge>
-          )}
+          ) : null}
         </div>
       </header>
 
@@ -1393,7 +1707,7 @@ export function PipelineBuilderView() {
             </div>
             <span className="font-mono text-[11px] text-muted-foreground">{overallProgress}%</span>
           </div>
-          <Progress value={overallProgress} className="h-2" />
+          <Progress value={overallProgress} className="progress-track-22r h-2" />
         </section>
       )}
 
@@ -1439,6 +1753,9 @@ export function PipelineBuilderView() {
                     onTitleChange={handleTitleChange}
                     onEdit={(id) => setEditStageId(id)}
                     onRemove={handleRemove}
+                    onViewJob={handleViewJob}
+                    onRetry={retryStage}
+                    onSkip={skipStage}
                   />
                   {i < pipeline.stages.length - 1 && (
                     <div className="flex items-center justify-center py-1 lg:px-1 lg:py-0">
@@ -1569,6 +1886,8 @@ export function PipelineBuilderView() {
                 inputPayload: s.inputPayload,
                 cliArgs: s.cliArgs,
                 createdJobId: s.createdJobId,
+                runError: s.runError,
+                skipped: s.skipped,
               })),
             },
             null,
