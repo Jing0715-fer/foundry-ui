@@ -1512,9 +1512,10 @@ export function LineageView() {
                   const b = positions.get(e.to);
                   if (!a || !b) return null;
                   const meta = EDGE_KIND_META[e.kind];
+                  const edgeKey = `${e.from}->${e.to}:${e.kind}`;
                   const isSelectedEndpoint =
                     selectedId && (e.from === selectedId || e.to === selectedId);
-                  const isHovered = hoveredEdgeKey === `${e.from}->${e.to}`;
+                  const isHovered = hoveredEdgeKey === edgeKey;
                   const dimmed =
                     (selectedId && !isSelectedEndpoint) ||
                     (hoveredId && !(e.from === hoveredId || e.to === hoveredId));
@@ -1524,7 +1525,7 @@ export function LineageView() {
                   const d = bezierPath(a, b);
                   return (
                     <path
-                      key={`${e.from}->${e.to}`}
+                      key={edgeKey}
                       d={d}
                       fill="none"
                       stroke={stroke}
@@ -1535,7 +1536,7 @@ export function LineageView() {
                         (isSelectedEndpoint || isHovered) && !prefersReducedMotion && 'animate-flow',
                       )}
                       style={{ cursor: 'pointer', transition: 'stroke-opacity 120ms, stroke-width 120ms' }}
-                      onMouseEnter={() => setHoveredEdgeKey(`${e.from}->${e.to}`)}
+                      onMouseEnter={() => setHoveredEdgeKey(edgeKey)}
                       onMouseLeave={() => setHoveredEdgeKey(null)}
                     />
                   );
@@ -2093,7 +2094,7 @@ function EdgeTooltip({
   edges: LineageEdge[];
   jobs: Job[];
 }) {
-  const edge = edges.find((e) => `${e.from}->${e.to}` === edgeKey);
+  const edge = edges.find((e) => `${e.from}->${e.to}:${e.kind}` === edgeKey);
   if (!edge) return null;
   const from = jobs.find((j) => j.id === edge.from);
   const to = jobs.find((j) => j.id === edge.to);

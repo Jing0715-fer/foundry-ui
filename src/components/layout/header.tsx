@@ -20,9 +20,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { useJobs } from '@/components/shared/hooks';
-import { StatusBadge } from '@/components/shared/ui';
+import { ActivityFeedPanel } from '@/components/activity-feed-panel';
+import {
+  useActivityFeedStore,
+  useUnreadCount,
+} from '@/hooks/use-activity-feed';
 import { cn } from '@/lib/utils';
 
 const VIEW_TITLES: Record<AppView, { title: string; subtitle: string }> = {
@@ -92,7 +95,7 @@ export function Header() {
           <Button
             variant="ghost"
             size="sm"
-            className="btn-press-16e focus-ring-15d gap-1.5"
+            className="btn-press-16e elevated-button-18r focus-ring-15d gap-1.5"
             onClick={() => toggleHelp()}
             aria-label="Open Help & Search panel"
             title="Open Help & Search (Shift+?)"
@@ -103,7 +106,7 @@ export function Header() {
           <Button
             variant="ghost"
             size="sm"
-            className="btn-press-16e focus-ring-15d gap-1.5"
+            className="btn-press-16e elevated-button-18r focus-ring-15d gap-1.5"
             onClick={() => startTour()}
             aria-label="Take the onboarding tour"
             title="Take the onboarding tour"
@@ -137,48 +140,33 @@ export function Header() {
 function NotificationsButton() {
   const jobsQ = useJobs();
   const jobs = jobsQ.data ?? [];
-  const setActiveView = useAppStore((s) => s.setActiveView);
-  const setPendingJobId = useAppStore((s) => s.setPendingJobId);
 
-  // Build a notification feed from recent jobs (last 8 by createdAt desc)
-  const feed = React.useMemo(() => {
-    return [...jobs]
-      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
-      .slice(0, 8)
-      .map((j) => {
-        const verb =
-          j.status === 'running'
-            ? 'is running'
-            : j.status === 'completed'
-              ? 'completed'
-              : j.status === 'failed'
-                ? 'failed'
-                : j.status === 'cancelled'
-                  ? 'was cancelled'
-                  : 'was queued';
-        return {
-          id: j.id,
-          title: j.title,
-          modelType: j.modelType,
-          status: j.status,
-          progress: j.progress,
-          verb,
-          createdAt: j.createdAt,
-          completedAt: j.completedAt,
-        };
-      });
-  }, [jobs]);
+  // Activity feed wiring — the Popover open state is mirrored into the
+  // global `notifOpen` flag so the watcher / hook can decide whether to
+  // increment the unread counter. When the popover opens we mark all
+  // currently-buffered events as read.
+  const notifOpen = useAppStore((s) => s.notifOpen);
+  const setNotifOpen = useAppStore((s) => s.setNotifOpen);
+  const unreadCount = useUnreadCount();
+  const markAllRead = useActivityFeedStore((s) => s.markAllRead);
 
+  React.useEffect(() => {
+    if (notifOpen) markAllRead();
+  }, [notifOpen, markAllRead]);
+
+  // The active-jobs count badge is computed from the live jobs query so the
+  // bell icon continues to surface "N jobs running right now" at a glance,
+  // independent of the activity-feed unread counter below.
   const activeCount = jobs.filter((j) => j.status === 'running' || j.status === 'queued').length;
 
   return (
-    <Popover>
+    <Popover open={notifOpen} onOpenChange={setNotifOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
           aria-label="Notifications"
-          className="btn-press-16e icon-button-15d focus-ring-15d relative"
+          className="btn-press-16e elevated-button-18r icon-button-15d focus-ring-15d relative"
         >
           <Bell className="h-4 w-4" />
           {activeCount > 0 && (
@@ -186,73 +174,17 @@ function NotificationsButton() {
               {activeCount}
             </span>
           )}
+          {unreadCount > 0 && (
+            <span
+              className="absolute bottom-1 left-1 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-background"
+              aria-label={`${unreadCount} unread activity event${unreadCount === 1 ? '' : 's'}`}
+            />
+          )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
-        <div className="flex items-center justify-between border-b px-3 py-2.5">
-          <div className="flex items-center gap-2">
-            <Bell className="h-3.5 w-3.5 text-primary" />
-            <span className="text-sm font-semibold">Notifications</span>
-          </div>
-          <Badge variant="outline" className="text-[10px]">
-            {feed.length} recent
-          </Badge>
-        </div>
-        <ScrollArea className="max-h-80">
-          <div className="divide-y">
-            {feed.length === 0 ? (
-              <div className="px-3 py-8 text-center text-xs text-muted-foreground">
-                No activity yet — start a job to see updates here.
-              </div>
-            ) : (
-              feed.map((n) => (
-                <button
-                  key={n.id}
-                  onClick={() => {
-                    setPendingJobId(n.id);
-                    setActiveView('jobs');
-                  }}
-                  className="focus-ring-15d flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50"
-                >
-                  <div className="mt-0.5">
-                    <StatusBadge status={n.status} progress={n.progress} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium">{n.title}</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      <span className="font-mono">{n.modelType}</span> {n.verb}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground/80">
-                      {timeAgo(n.completedAt ?? n.createdAt)}
-                    </div>
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-        </ScrollArea>
-        <div className="border-t p-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full text-xs"
-            onClick={() => setActiveView('jobs')}
-          >
-            View all jobs
-          </Button>
-        </div>
+      <PopoverContent align="end" className="w-96 p-0">
+        <ActivityFeedPanel />
       </PopoverContent>
     </Popover>
   );
-}
-
-function timeAgo(iso?: string | null): string {
-  if (!iso) return 'just now';
-  const d = new Date(iso).getTime();
-  if (Number.isNaN(d)) return 'just now';
-  const sec = Math.floor((Date.now() - d) / 1000);
-  if (sec < 60) return `${sec}s ago`;
-  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
-  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
-  return new Date(iso).toLocaleDateString();
 }

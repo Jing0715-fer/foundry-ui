@@ -240,7 +240,7 @@ function KpiStatCard({
 }: KpiStatCardProps) {
   const good = isPositiveGood(deltaPct ?? null, invertDelta);
   return (
-    <Card className="card-hover-lift overflow-hidden">
+    <Card className="card-hover-lift elevated-button-18r overflow-hidden">
       <CardContent className="p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -256,8 +256,8 @@ function KpiStatCard({
                   good === null
                     ? 'text-muted-foreground'
                     : good
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-destructive',
+                      ? 'stat-trend-up-18r'
+                      : 'stat-trend-down-18r',
                 )}
               >
                 {good === null ? (

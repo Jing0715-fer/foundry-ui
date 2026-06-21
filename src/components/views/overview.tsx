@@ -56,6 +56,7 @@ import {
   CategoryBadge,
   EmptyState,
 } from '@/components/shared/ui';
+import { SmartRecommendations } from '@/components/smart-recommendations';
 import { cn } from '@/lib/utils';
 
 const MODEL_ICON_NAMES: Record<string, string> = {
@@ -170,7 +171,7 @@ export function OverviewView() {
       {/* Hero */}
       <Card
         data-tour="overview-hero"
-        className="gradient-border-17r ambient-glow-17r ambient-blob-15d noise-overlay-16e relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
+        className="hero-spotlight-18r gradient-border-17r ambient-glow-17r ambient-blob-15d noise-overlay-16e relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
       >
         {/* Animated mesh-gradient overlay (subtle drifting blobs) */}
         <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-50" aria-hidden />
@@ -183,7 +184,7 @@ export function OverviewView() {
                 <Sparkles className="mr-1 h-3 w-3" /> Foundry UI
               </Badge>
               <h2
-                className="gradient-text-16e text-2xl font-semibold tracking-tight sm:text-3xl"
+                className="text-shimmer-18r gradient-text-16e text-2xl font-semibold tracking-tight sm:text-3xl"
                 style={{
                   backgroundImage:
                     'linear-gradient(135deg, oklch(0.99 0 0), oklch(0.92 0.04 195))',
@@ -433,6 +434,11 @@ export function OverviewView() {
 
       {/* Soft gradient divider between major sections */}
       <hr className="divider-gradient-15d" />
+
+      {/* Smart Recommendations widget (Task 18-a) — context-aware next-action
+          cards derived from the user's job history. Renders above the Recent
+          jobs section as a horizontally-scrollable row. */}
+      <SmartRecommendations jobs={jobs ?? []} />
 
       {/* Recent jobs */}
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">

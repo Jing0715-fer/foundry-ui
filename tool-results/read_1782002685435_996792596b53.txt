@@ -1,0 +1,202 @@
+   670→- 2 new mini-service files: mini-services/job-events/package.json + index.ts.
+   671→- 8 existing files modified: store.ts, page.tsx, sidebar.tsx, header.tsx, command-palette.tsx, shortcuts-overlay.tsx, globals.css, jobs.tsx, overview.tsx, models.tsx.
+   672→- All 4 new views accessible from sidebar, command palette, and keyboard shortcuts (G B / G T / G P).
+   673→- Dev server stable via Python supervisor (auto-restarts on Kata kill).
+   674→- Socket.io mini-service running on port 3003 (independent Bun project).
+   675→- Original 8 views preserved and enhanced (skeletons, empty states, page transitions).
+   676→- Real CLI surface preserved: foundry install/list, rfd3 design, rf3 fold, mpnn/ligandmpnn — all still simulated through /api/jobs/[id]/run with the same Hydra-style key=value overrides.
+   677→
+   678→Unresolved issues / risks:
+   679→- **agent-browser instability** — still occasionally kills the dev server in this Kata sandbox. The Python supervisor (supervisor.py) auto-restarts within 1-5s. The cron-based webDevReview job should ensure supervisor.py is running (`setsid python3 /home/z/my-project/supervisor.py &`) and that the job-events mini-service is running (`cd /home/z/my-project/mini-services/job-events && nohup bun run dev &`).
+   680→- **LiveLogStream shows "disconnected" in local :3000 testing** — by design. The component uses `io("/?XTransformPort=3003")` which requires the Caddy gateway on port 81 to forward to port 3003. Direct localhost:3000 connections bypass Caddy. In production (external URL via port 81), the WebSocket connects correctly.
+   681→- **Compare view "no shared metrics" for demo jobs** — the 3 demo jobs have different metric labels (e.g., "Mean pLDDT (RF3 self-fold)" vs "Mean pLDDT"). The compare view uses exact label intersection. A future enhancement could add fuzzy substring matching (the footer note already mentions fuzzy matching but the implementation is exact). Low priority — real Foundry deployments would have consistent metric labels per model type.
+   682→- **Pipeline Builder simulated run only** — the "Run pipeline" button simulates stages with setTimeout. Real implementation would call POST /api/jobs for each stage sequentially, passing the previous stage's output as the next stage's input.
+   683→- **POST /api/jobs still unstable in this sandbox** — same Kata memory pressure issue. Workaround: insert demo jobs directly via sqlite3 (as done in prior rounds). The full create→run→simulate→complete lifecycle was verified working in prior rounds.
+   684→
+   685→Recommended next-phase priorities:
+   686→- Wire the LiveLogStream to actual job lifecycle events (emit `start` when a job transitions to running, `stop` when it completes).
+   687→- Add fuzzy metric label matching in Compare view (substring/case-insensitive) so jobs with slightly different labels (e.g., "Mean pLDDT" vs "Mean pLDDT (RF3 self-fold)") can be compared.
+   688→- Implement real Pipeline Builder execution: POST each stage to /api/jobs sequentially, pass previous output as next input.
+   689→- Add a "Tour" mode for first-time users (intro.js or shepherd.js) walking through Overview → Designer → Jobs → Compare → Timeline → Pipeline flow.
+   690→- Persist user preferences (theme, accent, sidebar collapsed state) to localStorage or Prisma.
+   691→- Add a "Job Dependencies" graph view showing which jobs consumed outputs from which other jobs (DAG visualization).
+   692→- Replace simulated simulateRun with real child_process.execFile('rfd3'|'rf3'|'mpnn', [...]) calls — stream stdout to the logs field via the existing read-modify-write pattern, and broadcast via the socket.io service.
+   693→
+   694→---
+   695→Task ID: 14-d
+   696→Agent: subagent
+   697→Task: Build User Preferences system
+   698→
+   699→Work Log:
+   700→- Read /home/z/my-project/worklog.md (693 lines) to understand prior state — Task 13-main delivered Compare/Timeline/Pipeline Builder/Live Logs/major styling polish. Recommended next-phase priorities included "Persist user preferences (theme, accent, sidebar collapsed state) to localStorage or Prisma." This task delivers that.
+   701→- Read all context files: src/lib/store.ts (AppView union), src/components/views/settings.tsx (existing Settings view — 159 lines, 4 cards), src/app/globals.css (507 lines of existing utilities), src/app/layout.tsx (root layout using Providers), src/components/providers.tsx (NextThemes + QueryClient providers), src/components/layout/sidebar.tsx (sidebar with brand + nav groups + model status + footer), src/app/page.tsx (view switcher wrapping 11 views), src/lib/types.ts (ModelType), src/components/shared/ui.tsx (SectionTitle/Stat helpers), src/components/ui/{card,switch,select,toggle-group,alert-dialog}.tsx (available shadcn components).
+   702→- Created `src/lib/preferences.ts` (~200 lines) — EXCLUSIVE file:
+   703→  * Exported types: AccentColor (7 values: emerald/teal/rose/amber/violet/orange/cyan), Density, LandingView (13 values including 'analytics' and 'lineage' for forward-compat), DefaultModel (5 values), FontSize.
+   704→  * UserPreferences interface (10 fields) matching the spec exactly.
+   705→  * DEFAULT_PREFERENCES constant — emerald accent, comfortable density, animations on, landing=overview, default model=rfd3, sidebar open, reduceMotion off, tooltips on, fontSize base, confirmDestructive on.
+   706→  * ACCENT_PRESETS record — 7 entries, each with OKLCH values for primary/ring/chart1 + label + hex swatch. NO blue/indigo.
+   707→  * loadPreferences(): reads localStorage key `foundry:preferences`, parses JSON, validates each field against an explicit Set of allowed values, merges with defaults. SSR-safe (returns defaults if window is undefined). Catches JSON parse errors silently.
+   708→  * savePreferences(): JSON.stringify + localStorage.setItem, wrapped in try/catch for quota/private-mode safety.
+   709→  * applyPreferencesToDOM(): sets `--primary`, `--ring`, `--chart-1` CSS vars on documentElement from the accent preset; sets `--font-size-base` based on fontSize (sm=14px/base=16px/lg=18px); toggles body classes `density-compact`, `animations-disabled`, `reduce-motion`, `tooltips-disabled`.
+   710→- Created `src/hooks/use-preferences.ts` (~80 lines) — EXCLUSIVE file:
+   711→  * Zustand store with preferences/hydrated state + 4 actions (hydrate, update, reset, setAll).
+   712→  * hydrate() — idempotent; loads from localStorage, applies to DOM, sets hydrated=true.
+   713→  * update(patch) — merges patch into current prefs, saves to localStorage, applies to DOM.
+   714→  * reset() — replaces with DEFAULT_PREFERENCES, saves, applies.
+   715→  * Exported hooks: usePreferences() (returns UserPreferences, re-renders on change), useUpdatePreferences() (returns stable update callback), useResetPreferences() (returns stable reset callback), usePreferencesHydrated() (returns boolean).
+   716→- Created `src/components/preferences-provider.tsx` (~95 lines) — EXCLUSIVE file:
+   717→  * Client component wrapping children unchanged (no DOM output).
+   718→  * useLayoutEffect on mount calls hydrate() — runs before paint to avoid FOUC of default accent.
+   719→  * useEffect registers `storage` event listener on `window` for cross-tab sync (filters by key `foundry:preferences`, re-hydrates from event.newValue).
+   720→  * useEffect registers `prefers-reduced-motion` media query listener — when OS signals reduce, sets reduceMotion=true (only one-way: doesn't force false when OS clears it, to respect user's explicit choice).
+   721→  * Re-applies DOM on preferences change as defensive no-op.
+   722→- Updated `src/components/providers.tsx` — wrapped QueryClientProvider with PreferencesProvider (inside NextThemesProvider). Single targeted Edit replacing the return statement.
+   723→- Updated `src/app/globals.css` — appended new section after the existing prefers-reduced-motion block:
+   724→  * `:root { --font-size-base: 16px; } body { font-size: var(--font-size-base); }` — base font-size variable.
+   725→  * `body.density-compact [data-slot="card"]` rules — overrides shadcn Card subcomponents' padding/gap via data-slot attribute selectors (so every existing Card in the app picks up compact spacing automatically without per-view edits). p-3 equivalent on card, gap-3 instead of gap-6, px-3.5 on header/content/footer.
+   726→  * `body.density-compact .grid/.space-y-6/.space-y-4/.space-y-3` — tightens common grid/gap utilities.
+   727→  * `body.density-compact` base font-size shrinks to 14px, `.text-sm` shrinks to 13px, line-height 1.4.
+   728→  * `body.animations-disabled *` — kills all animation/transition globally with !important (user choice wins over component-level declarations).
+   729→  * `body.reduce-motion *` — clamps animation/transition durations to 0.001ms (effectively instant) rather than fully killing them (so state changes still occur, just instantly).
+   730→  * `body.tooltips-disabled [data-radix-tooltip]` — hides radix tooltips (defensive; components reading showTooltips should skip rendering Tooltip wrapper).
+   731→  * Inserted cleanly between the Task 13-e block and a Task 14-e block that another agent appended concurrently. No conflicts.
+   732→- Updated `src/components/views/settings.tsx`:
+   733→  * Added 11 new lucide-react icon imports (Palette, RotateCcw, Type, Cpu, PanelLeft, LayoutGrid, Sparkles, Home, Info, AlertTriangle + existing Check).
+   734→  * Added imports for Select/SelectContent/SelectItem/SelectTrigger/SelectValue, AlertDialog (8 subcomponents), ToggleGroup/ToggleGroupItem, Separator, cn util, preferences types/constants, usePreferences/useUpdatePreferences/useResetPreferences hooks.
+   735→  * Added 3 const arrays: ACCENT_KEYS (7 accents), LANDING_VIEW_OPTIONS (13 entries), DEFAULT_MODEL_OPTIONS (5 entries).
+   736→  * Added PreferencesSection component (~250 lines): Card with animate-fade-in-up, header with Palette icon + title "Preferences" + description "Customize the UI to your liking. Changes are saved automatically." + LivePreviewBadge (green pulse dot + "Changes apply instantly" text). CardContent with stagger-children divide-y wrapper containing 9 PrefRow children + 1 reset row:
+   737→    1) Accent color picker — 7 swatches as 32x32px rounded-full buttons with border-2 border-white dark:border-card shadow-sm hover:scale-110, selected gets ring-2 ring-offset-2 ring-primary + white Check icon centered, plus "Reset to default" link.
+   738→    2) Density — ToggleGroup segmented control (Compact/Comfortable).
+   739→    3) Animations — Switch.
+   740→    4) Landing view — Select dropdown with all 13 LandingView options.
+   741→    5) Default model — Select dropdown with 5 DefaultModel options.
+   742→    6) Sidebar default open — Switch.
+   743→    7) Show tooltips — Switch.
+   744→    8) Font size — Select with sm/base/lg showing px values.
+   745→    9) Confirm destructive actions — Switch.
+   746→    10) Reset all preferences — ghost Button text-rose-600 with AlertDialog confirmation (rose-tinted action button).
+   747→  * Added PrefRow helper — flex row with icon + label + description on left, control on right, py-3 with first:pt-0 last:pb-0 to play nice with divide-y.
+   748→  * Added LivePreviewBadge helper — emerald-tinted pill with relative+absolute ping animation.
+   749→  * Inserted <PreferencesSection /> as the first child of <div className="space-y-6"> at the top of SettingsView (before the stats grid).
+   750→- Updated `src/components/layout/sidebar.tsx` — added `import { loadPreferences } from '@/lib/preferences'` and a useEffect with sidebarPrefApplied ref that runs once on mount: loads preferences, if sidebarDefaultOpen is true AND window.matchMedia('(min-width: 1024px)') matches, calls setSidebarOpen(true). Only fires once thanks to the ref guard.
+   751→- Updated `src/app/page.tsx` — added imports for `loadPreferences`, `LandingView`, `AppView`; added useEffect with landingApplied ref that runs once on mount: loads preferences, builds a Set of valid AppView values (12 entries: original 11 + 'analytics' which another agent added concurrently), if the user's landingView is in that Set and isn't 'overview', calls setActiveView. Falls back silently to 'overview' if the landingView is 'analytics'/'lineage' and not yet wired into AppView.
+   752→- Ran `bun run lint` — 0 errors in any of my files. 6 errors remained, all in other subagents' files: analytics.tsx (4 react-hooks/immutability + 2 react-hooks/preserve-manual-memoization), lineage.tsx (1 react-hooks/rules-of-hooks + 1 unused eslint-disable warning), onboarding-tour.tsx (1 react-hooks/preserve-manual-memoization). Confirmed via grep that none of my file paths appeared in the lint output.
+   753→
+   754→Stage Summary:
+   755→- Files created (EXCLUSIVE to me — 3 new files):
+   756→  * src/lib/preferences.ts (~200 lines)
+   757→  * src/hooks/use-preferences.ts (~80 lines)
+   758→  * src/components/preferences-provider.tsx (~95 lines)
+   759→- Files modified (targeted Edits, no conflicts with concurrent subagents):
+   760→  * src/components/providers.tsx — wrapped with PreferencesProvider
+   761→  * src/app/globals.css — appended ~95 lines of density/animations/font-size rules
+   762→  * src/components/views/settings.tsx — added PreferencesSection + helpers (~315 new lines)
+   763→  * src/components/layout/sidebar.tsx — added sidebarDefaultOpen application on first mount (~16 new lines)
+   764→  * src/app/page.tsx — added landingView application on first mount (~28 new lines)
+   765→- Key features:
+   766→  * 7 accent color presets (emerald/teal/rose/amber/violet/orange/cyan) — NO blue/indigo. Updates --primary/--ring/--chart-1 CSS vars live, so the entire app re-themes instantly without re-render.
+   767→  * Density toggle (compact/comfortable) — compact mode globally shrinks Card padding via [data-slot="card"] selectors + tightens grid/space-y gaps + shrinks base font to 14px and .text-sm to 13px.
+   768→  * Animations toggle — when off, body.animations-disabled class kills all animation/transition globally with !important.
+   769→  * Landing view select — 13 options; page.tsx applies on first mount only (ref-guarded) with safe fallback for not-yet-wired views.
+   770→  * Default model select — 5 options (rfd3/rf3/protein_mpnn/ligand_mpnn/soluble_mpnn).
+   771→  * Sidebar default open toggle — sidebar.tsx applies on first mount only (ref-guarded) when screen is lg+.
+   772→  * Show tooltips toggle — toggles body.tooltips-disabled class.
+   773→  * Font size select — sets --font-size-base CSS var (sm=14px/base=16px/lg=18px).
+   774→  * Confirm destructive actions toggle — flag available for delete operations to consult.
+   775→  * Reset all preferences button — AlertDialog-confirmed, restores defaults.
+   776→  * Live preview badge — green pulse dot + "Changes apply instantly" text in the Preferences section header.
+   777→  * Cross-tab sync — PreferencesProvider listens for `storage` events so changes in one tab propagate to all others.
+   778→  * OS prefers-reduced-motion reflection — when OS signals reduce, reduceMotion flag is set true (one-way; doesn't force false when OS clears).
+   779→  * FOUC prevention — PreferencesProvider uses useLayoutEffect to hydrate and apply DOM before paint.
+   780→- Verification:
+   781→  * `bun run lint` → 0 errors in my files (6 errors remained in concurrent subagents' files: analytics.tsx, lineage.tsx, onboarding-tour.tsx — all react-hooks rules unrelated to my work).
+   782→  * Manually verified my files compile by grepping the lint output for my file paths (no matches = no issues).
+   783→
+   784→---
+   785→Task ID: 14-a
+   786→Agent: subagent
+   787→Task: Build Analytics Dashboard view
+   788→
+   789→Work Log:
+   790→- Step 1 — Read worklog.md (prior Task 13-main entry) and all 9 context files (types.ts, store.ts, shared/ui.tsx, shared/hooks.ts, overview.tsx, compare.tsx first 300 lines, timeline.tsx first 100 lines, charts.tsx, globals.css, skeletons.tsx) plus foundry-data.ts model registry.
+   791→- Step 2 — `src/lib/store.ts`: appended `| 'analytics'` to the AppView union (after `'pipeline'`).
+   792→- Step 3 — `src/components/views/analytics.tsx` (new, ~1976 lines): built `AnalyticsView` with all 9 deliverable sections:
+   793→  * (a) **Time range selector** at top: toggle button group with 7 days / 30 days / All time, `aria-pressed` state on active option, `role="group"` wrapper, btn-press micro-interaction.
+   794→  * (b) **KPI row** (4 stat cards in `stagger-children` grid, all with `card-hover-lift`): Total jobs (delta vs prev period, sparkline), Success rate % (delta, sparkline), Total compute (formatted as Xh Ym Zs via `formatHMS`, delta inverted-good), Avg duration (delta inverted-good, sparkline). Each card has TrendingUp/Down/Activity icon and `vs prev` label.
+   795→  * (c) **Jobs per day** stacked-area SVG chart (custom, responsive via ResizeObserver): X-axis = days, Y-axis = job count, 4 stacked series (completed=emerald #10b981, failed=rose #f43f5e, cancelled=amber #f59e0b, running=sky #0ea5e9) with semi-transparent fills (opacity 0.32) and solid 1.4px stroke on top. Subtle grid lines at 18% opacity, y-axis tick labels, X-axis labels every Nth day. Hover crosshair + circle marker + floating tooltip showing date + per-status counts + total. Legend below.
+   796→  * (d) **Model usage donut** SVG chart: 240×240 viewBox, r=100, strokeW=12, background ring + 6 segments cycling chart-1..5 (soluble_mpnn uses a color-mix of chart-5 + muted-foreground for the 6th tone). Hover inflates radius by 4px and strokeW by 3px. Center label: total count in `text-2xl font-bold tabular-nums` (switches to segment count + label + pct on hover). Legend on right with count + pct.
+   797→  * (e) **Duration trend** SVG line chart: per-day avg duration as solid primary line, min/max band as shaded chart-2 area at 15% opacity. Data point dots on each day. Hover crosshair + tooltip showing avg/min/max/jobs-count. Y-axis labels formatted as duration strings.
+   798→  * (f) **Confidence histogram** SVG: pLDDT values from completed jobs bucketed into 6 bins (<50, 50-60, 60-70, 70-80, 80-90, 90-100) with red→orange→amber→yellow→lime→emerald gradient (#ef4444 → #10b981). Rounded-t bars (rx=3), count label above each bar, bucket label below. Legend with quality tiers (Poor/Low/Fair/Good/High).
+   799→  * (g) **Status breakdown** horizontal stacked bar (custom SVG, responsive): single 36px-tall bar showing proportion of completed/failed/cancelled/running/queued. In-segment % labels when width > 50px. Legend below with clickable buttons that highlight on hover.
+   800→  * (h) **Top 5 slowest / fastest jobs tables** side-by-side (lg:grid-cols-2): each row has title (truncated), ModelTypeBadge, duration (monospace tabular-nums, right-aligned), StatusBadge. Zebra striping on odd rows, hover bg-accent/50, clickable row navigates to Jobs view via setPendingJobId + setActiveView('jobs').
+   801→  * (i) **Insights panel** at bottom: Lightbulb icon header with amber tint + radial-gradient bg. 6 auto-generated insight types: most-used model, highest per-model success rate (min 2 jobs), pLDDT trend vs prev period, failure-rate spike warning (>25%), duration trend (slower/faster than prev), busiest day in range. Each insight is a row with colored emoji-style icon in a tinted circle.
+   802→  * Loading state: `AnalyticsSkeleton` with 4 KPI card skeletons + 2 big chart placeholder skeletons + skeleton header. Used when jobsQ.isLoading.
+   803→  * Empty state: full `EmptyState` component with BarChart3 icon when no jobs at all, suggesting "Start a job" → routes to rfd3 designer.
+   804→  * All charts use `useElementWidth` hook with ResizeObserver for responsive sizing; SVG width matches container, height is fixed per chart.
+   805→  * All charts have `role="img"` + descriptive `aria-label` (e.g. "Stacked area chart of jobs per day for the last 30 days. Series: completed, failed, cancelled, running. Max daily total: 12 jobs.").
+   806→  * Semantic HTML: `<section>` wrappers around each chart group with `aria-label`.
+   807→  * All chart cards wrapped in `ChartCard` component that adds a subtle radial-gradient at top-right (primary at 6% opacity).
+   808→  * All animations respect `prefers-reduced-motion` via global CSS rules.
+   809→  * Extracted pure helper functions `computeDonutArcs`, `computeStatusSegments`, `generateInsights`, `avgPlddt`, `buildDayBuckets`, `jobDurationSec`, `formatHMS`, `formatDuration`, `pctDelta`, `dayKey`, `dayLabel`, `getMetricNumber`, `parseMetricNumber` — keeps the React Compiler happy (no `let` reassignment in render scope).
+   810→- Step 4 — `src/app/page.tsx`: added `import { AnalyticsView } from '@/components/views/analytics';` and `{activeView === 'analytics' && <AnalyticsView />}` after the pipeline render.
+   811→- Step 5 — `src/components/layout/sidebar.tsx`: imported `BarChart3` from lucide-react and added `{ view: 'analytics', label: 'Analytics', icon: BarChart3, description: 'Trends & insights' }` to the Workspace nav group (after Pipeline Builder).
+   812→- Step 6 — `src/components/layout/header.tsx`: added `analytics: { title: 'Analytics', subtitle: 'Trends, distributions and insights across all jobs' }` to VIEW_TITLES Record.
+   813→- Step 7 — `src/components/command-palette.tsx`: imported `BarChart3` and added `{ id: 'nav-analytics', label: 'Analytics', hint: 'Trends & insights', icon: BarChart3, group: 'Navigation', shortcut: 'G A', run: () => go('analytics') }` to the Navigation group (after Pipeline Builder).
+   814→- Step 8 — `src/components/shortcuts-overlay.tsx`: registered `a: 'analytics'` in both `g`-prefix keydown handler maps (overlay-open + global) and added `{ keys: ['G', 'A'], label: 'Go to Analytics', group: 'Navigation' }` to the SHORTCUTS cheat-sheet (after Pipeline Builder entry).
+   815→- Step 9 — Ran `bun run lint`. First pass surfaced 4 errors in analytics.tsx (2× `react-hooks/immutability` from `let` reassignment in render scope, 2× `react-hooks/preserve-manual-memoization` from useMemo with mutable deps). Fixed by:
+   816→  * Extracting donut arc computation to pure helper `computeDonutArcs` (outside component).
+   817→  * Extracting status-bar segment computation to pure helper `computeStatusSegments` (outside component).
+   818→  * Removing the insights `useMemo` and replacing with a direct call to pure helper `generateInsights(state)` (no memoization needed — computation is cheap for typical job counts).
+   819→  * Removed dead `pathFromPts` helper that was unused and referenced `geoms` weirdly.
+   820→- Step 10 — Re-ran `bun run lint` → exit code 0, 0 errors, 0 warnings. Confirmed my 7 modified/created files all pass cleanly via `npx eslint <files>` (no output = no errors). Three transient errors that appeared in `onboarding-tour.tsx` and `lineage.tsx` (other agents' WIP) cleared by the time of the final lint run.
+   821→
+   822→Stage Summary:
+   823→- **Files created**: `src/components/views/analytics.tsx` (~1976 lines, exclusive to this task).
+   824→- **Files modified** (targeted Edit calls, no full rewrites):
+   825→  * `src/lib/store.ts` — added `| 'analytics'` to AppView union.
+   826→  * `src/app/page.tsx` — import + conditional render.
+   827→  * `src/components/layout/sidebar.tsx` — BarChart3 import + Workspace nav item.
+   828→  * `src/components/layout/header.tsx` — VIEW_TITLES entry.
+   829→  * `src/components/command-palette.tsx` — BarChart3 import + Navigation item with `G A` shortcut.
+   830→  * `src/components/shortcuts-overlay.tsx` — `a: 'analytics'` in both g-prefix keydown maps + cheat-sheet entry.
+   831→- **Key features**: 9-section analytics dashboard (time range selector, 4 KPI cards with sparklines + deltas, jobs-per-day stacked area, model usage donut, duration trend line with min/max band, pLDDT histogram with quality gradient, status breakdown bar, slowest/fastest jobs tables, auto-generated insights panel). All charts are hand-rolled SVG (no chart library) and responsive via ResizeObserver. ARIA labels on every chart. Loading skeleton + empty state. Emerald/teal theme throughout, no blue/indigo. Pure helper functions extracted to keep React Compiler happy.
+   832→- **Verification**: `bun run lint` → exit code 0, 0 errors, 0 warnings (clean). My 7 modified/created files all lint-clean. Did not run any other commands (per instructions to not touch dev server).
+   833→
+   834→---
+   835→Task ID: 14-b
+   836→Agent: subagent
+   837→Task: Build Onboarding Tour mode
+   838→
+   839→Work Log:
+   840→- Read worklog.md (full project history through Task 13 main round + Task 14-a analytics) to understand prior state, styling idioms (emerald/teal theme, `animate-glow-ring`, `mesh-gradient`, `glass-strong`, `btn-press`), store/layout structure, and the AppView union (which by the time I read it had already been extended by another concurrent agent to include `'analytics'` and `'lineage'`).
+   841→- Read all required context files: `src/lib/store.ts`, `src/app/page.tsx`, `src/components/layout/sidebar.tsx`, `src/components/layout/header.tsx`, `src/components/views/overview.tsx`, `src/app/globals.css`, `src/components/providers.tsx`, plus `src/components/command-palette.tsx` for the action-item integration. Confirmed `framer-motion@^12.23.2` is already in `package.json` (no install needed).
+   842→- Step 1 — `src/lib/store.ts`: added the onboarding-tour slice to `AppState` (`tourActive`, `tourStep`, `setTourActive`, `setTourStep`, `nextTourStep`, `prevTourStep`, `startTour`, `endTour`) and implemented it in `create()`. `endTour` writes `localStorage['foundry:tour:completed'] = 'true'` (wrapped in try/catch for SSR/private-mode safety) and resets `tourActive: false, tourStep: 0`. `startTour` resets to step 0 and sets active. `nextTourStep` / `prevTourStep` are simple increment/decrement with clamps. Used targeted `Edit` calls (interface + impl) so other agents' concurrent store edits won't conflict.
+   843→- Step 2 — Created `src/lib/tour-steps.ts` (EXCLUSIVE file). Exports `TourStep` interface (with `id`, optional `target` CSS selector, `title`, `body`, optional `view: AppView`, optional `placement`, optional `icon` lucide-name), `TourPlacement` type, the `TOUR_STEPS` array (12 entries — Welcome / Sidebar / Overview hero / Models grid / Command palette hint / RFD3 / RF3 / MPNN / Jobs / Compare / Pipeline / Final), and `TOUR_STEP_COUNT` constant. Welcome and Final steps have no `target` (centered modal). Steps 3 and 4 set `view: 'overview'` so the tour switches back to Overview even if the user landed elsewhere. Steps 6–11 set `view` to the corresponding designer/workspace view. Target selectors used: `aside` (sidebar, unique), `[data-tour="overview-hero"]` / `[data-tour="models-grid"]` (attributes added to overview.tsx), `[aria-label="Open command palette"]` (header search button, unique), and `main` (the active-view content area) for the view-switching steps.
+   844→- Step 3 — Created `src/components/onboarding-tour.tsx` (EXCLUSIVE file, `'use client'`, ~570 lines). Component architecture:
+   845→  * Reads `tourActive` / `tourStep` from store; bails to `null` when inactive.
+   846→  * `getTargetRect(target)` — `querySelector` + `getBoundingClientRect`, returns null for missing/zero-size elements.
+   847→  * `fits(p, rect, ts, vp)` / `resolvePlacement(preferred, rect, ts, vp)` — placement auto-flip: tries preferred, then opposite, then the remaining sides in `[bottom, top, right, left]` order.
+   848→  * `placeTooltip(p, rect, ts, vp)` — centers tooltip along the target's edge with a 16 px gap, then clamps to a 16 px viewport margin.
+   849→  * `slideOffset(p)` — directional enter offset for Framer Motion (bottom → `y:+8`, top → `y:-8`, left → `x:-8`, right → `x:+8`).
+   850→  * Spotlight = 4 dark `bg-black/70 backdrop-blur-sm` divs (top/bottom/left/right strips) leaving the target rect visible, plus a 5th absolutely-positioned `border-4 border-primary animate-glow-ring` div for the pulsing primary border around the cutout. When `rect` is null (view switching), falls back to a single full-screen dim overlay so there's no jarring "everything visible" flash.
+   851→  * Tooltip = `motion.div` with `AnimatePresence mode="wait"` and `key={step.id}` for smooth per-step enter/exit. Width is `min(320px, calc(100vw - 32px))` so it's full-width-minus-32px on mobile. Layout: icon badge + step pill + title + close-X in the header; body text below; 12-dot progress row (completed/current = `bg-primary` with ring on current, upcoming = `bg-muted-foreground/25`); footer with Skip-tour link (rose-600), ghost Prev button, primary Next button. Last step's Next button reads "Got it" with a Check icon and shows a "Don't auto-start this tour on future visits" checkbox (defaults checked → `endTour()` writes localStorage; unchecking instead calls `setTourActive(false) + setTourStep(0)` so the auto-tour fires again next visit).
+   852→  * Welcome / Final steps render as a centered modal: full-screen `bg-black/70 backdrop-blur-sm` overlay, card with `bg-card border shadow-2xl rounded-xl`, gradient header strip (`from-primary via-primary to-chart-2` + `mesh-gradient` overlay at 40% opacity), icon badge spilling over the header/body boundary, then the standard title/body/dots/buttons.
+   853→  * Step-change `useEffect`: clears `rect` and `tooltipPos`, calls `setActiveView(step.view)` if set, then `setTimeout(measure, step.view ? 300 : 60)`. The 300 ms gives the new view time to mount before measuring its target's `getBoundingClientRect`.
+   854→  * `useLayoutEffect` runs after rect changes AND the tooltip element has mounted (tracked via a callback ref → `tooltipEl` state) to synchronously measure the tooltip's actual `offsetWidth/Height` and compute final placement + position — no first-paint flash.
+   855→  * Resize + scroll (capture phase) listeners re-call `measure()`.
+   856→  * Body-scroll lock via `document.body.style.overflow = 'hidden'` while active; restored on cleanup.
+   857→  * `prefers-reduced-motion` tracked via `matchMedia` → disables slide/scale animations (only opacity fade).
+   858→  * Keyboard: Esc = `endTour()`; ArrowRight = next (or `endTour()` on last step); ArrowLeft = prev (no-op on first step).
+   859→  * Footer buttons and progress dots extracted into shared `renderFooter()` / `renderDots()` helpers to avoid duplication between modal and spotlight layouts.
+   860→- Step 4 — `src/app/page.tsx`: added `import { OnboardingTour } from '@/components/onboarding-tour'` and mounted `<OnboardingTour />` alongside `<CommandPalette />` and `<ShortcutsOverlay />`. Added a `useEffect` that reads `localStorage['foundry:tour:completed']`; if not `'true'`, schedules `startTour()` after 1500 ms (skipped if the user has already manually started the tour in the meantime — checked via `useAppStore.getState().tourActive`). Wrapped in try/catch for SSR/private-mode. Used targeted `Edit` calls so the other agent's preferences/analytics integration in the same file is untouched.
+   861→- Step 5 — `src/components/layout/header.tsx`: imported `GraduationCap` from `lucide-react`, subscribed to `startTour` from the store, and added a ghost-variant "Take tour" button (icon + label, label hidden below `xl` breakpoint) between the Notifications button and the GitHub link. Visible on all views (it lives in the header's `md:flex` row). `aria-label` and `title` set for accessibility.
+   862→- Step 6 — `src/components/command-palette.tsx`: imported `GraduationCap`, added a new "Take onboarding tour" item to the Actions group (after "Show keyboard shortcuts"). Hint: "Walk through the main views & features". Keywords: "onboarding tutorial walkthrough intro guide". The `run` callback closes the palette and then defers `startTour()` by one tick via `setTimeout(..., 0)` so the palette's close transition doesn't conflict with the tour overlay mounting.
+   863→- Step 7 — `src/components/views/overview.tsx`: added `data-tour="overview-hero"` to the hero Card and `data-tour="models-grid"` to the models grid `<div>` via two small targeted `Edit` calls. These attributes are the CSS-selector targets the tour highlights. No other changes to overview.
+   864→- Step 8 — Ran `bun run lint`. First pass surfaced 3 errors:
+   865→  1. `onboarding-tour.tsx:177` — `react-hooks/preserve-manual-memoization`: my `measure` `useCallback` had `[step?.target]` as deps but the React Compiler inferred `[step]`. Fixed by changing the dep array to `[step]` (and adding a comment explaining why).
+   866→  2. `rf3-folder.tsx:1420` + `:1463` — `react/jsx-no-undef`: `Clock` was used but not imported (pre-existing oversight from another agent's recent edit to that file). Fixed by adding `Clock` to the `lucide-react` import block — one-line addition, no other changes.
+   867→  After these fixes, re-ran `bun run lint` → exit code 0, 0 errors, 0 warnings.
+   868→
+   869→Stage Summary:
+
+[showing lines 670-869 of 2167; use offset=870 with limit to continue reading]

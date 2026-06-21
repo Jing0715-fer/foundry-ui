@@ -2164,3 +2164,572 @@ Stage Summary:
   4. Add a "Compare presets" feature in the Templates view (side-by-side preset diff).
   5. Add export/import for user preferences (JSON download/upload of Settings + favorites + recents).
   6. Replace simulated job runs with real CLI calls (shell out to `foundry`/`rfd3`/`rf3`/`mpnn` in production mode).
+
+---
+Task ID: 18-c
+Agent: subagent
+Task: Add Preferences Export/Import feature in Settings — let users back up, share, or migrate their full Foundry UI state (preferences + favorites + recents + saved searches + tour flag) as a JSON bundle.
+
+Work Log:
+- Read worklog.md (2166 lines) to understand the project state. Round 17 left an explicit "Recommended next-phase priority #5: Add export/import for user preferences (JSON download/upload of Settings + favorites + recents)" — this task implements exactly that.
+- Read the existing Task 14-d / 16-d infrastructure I had to integrate with:
+  * `src/lib/preferences.ts` — UserPreferences type (10 fields), DEFAULT_PREFERENCES, loadPreferences/savePreferences/applyPreferencesToDOM with per-field validation against ACCENT_KEYS / DENSITY_KEYS / LANDING_KEYS / MODEL_KEYS / FONT_SIZE_KEYS sets.
+  * `src/lib/template-usage.ts` — TemplateUsage { favoriteIds, recentIds } at localStorage key `foundry:template-usage` (MAX_RECENT = 8).
+  * `src/lib/saved-searches.ts` — SavedSearch interface at localStorage key `foundry:saved-searches` (validates id+name+query+status+modelType+sortBy+sortDir+createdAt + optional icon/color).
+  * `src/lib/export-utils.ts` — `exportTimestamp()` returns `YYYY-MM-DD-HHmm` local time.
+  * `src/hooks/use-confirm-destructive.tsx` — returns `{ confirm, dialog }`; calls action immediately if `confirmDestructive` pref is false, otherwise opens an AlertDialog.
+  * `src/components/views/settings.tsx` — `<PreferencesSection />` already rendered at the top of `SettingsView()` followed by a 3-column Stat grid.
+- Verified the polish utility classes I had to use all exist in `src/app/globals.css`: `divider-gradient-15d` (line 973), `stagger-fade-17r` (line 1489), `depth-shadow-17r` (line 1502), `icon-tile-17r` (line 1527).
+
+- **CREATED `src/lib/preferences-bundle.ts`** (400 lines — exclusive to this task):
+  * Exports `BUNDLE_VERSION = 1` constant.
+  * Exports `PreferencesBundle` interface — `{ version: 1; exportedAt: string; preferences: UserPreferences; favorites: string[]; recents: string[]; savedSearches: SavedSearch[]; foundryTourCompleted: boolean }`.
+  * Exports `buildPreferencesBundle(): PreferencesBundle` — collects from localStorage via `loadPreferences()` for preferences, `safeReadJSON` for template-usage (extracts `favoriteIds` + `recentIds`), `safeReadJSON` for saved-searches (filters to entries with valid id+name), and direct `getItem('foundry:tour:completed') === 'true'` for the tour flag. Every read is wrapped in try/catch — SSR-safe (returns defaults + empty arrays when window is undefined).
+  * Exports `downloadPreferencesBundle(): void` — builds the bundle, pretty-prints JSON, creates a Blob with `application/json;charset=utf-8;` MIME, builds filename `foundry-preferences-${exportTimestamp()}.json` (using `exportTimestamp` from `@/lib/export-utils`), creates a temporary `<a>` with `URL.createObjectURL`, appends to body, clicks it, removes it, then defers `URL.revokeObjectURL` via `setTimeout(0)`. Wrapped in try/catch — throws a friendly Error on failure.
+  * Exports `validateBundleStructure(parsed: unknown): parsed is PreferencesBundle` — type guard that checks `version === 1`, `exportedAt` is string, `preferences` is object, `favorites` and `recents` are string arrays, `savedSearches` is an array of objects each with `id`+`name` strings, `foundryTourCompleted` is boolean.
+  * Exports `importPreferencesBundle(jsonString: string): ImportResult` where `ImportResult = { success: boolean; error?: string; summary?: { preferences: boolean; favorites: number; recents: number; savedSearches: number } }`. Implementation:
+    - Parses JSON (returns `{ success: false, error: 'File is not valid JSON.' }` on parse failure).
+    - Validates structure via `validateBundleStructure`.
+    - **Preferences**: round-tripped through `loadPreferencesFromObject` (a private helper that temporarily writes to localStorage, calls `loadPreferences()` which already merges with defaults + validates each field against allowed-value sets, then restores the original localStorage). Result is then `savePreferences()`'d — REPLACES wholesale.
+    - **Favorites + recents**: MERGED with existing localStorage entries. `dedupe([...existingFav, ...bundle.favorites])` preserves insertion order (existing stars first, bundle additions last). Recents capped at 8 (matches `MAX_RECENT` from `lib/template-usage`).
+    - **Saved searches**: REPLACED only if the bundle contains ANY entries (an empty array leaves existing searches untouched — prevents accidental nuke when importing a near-empty bundle).
+    - **Tour flag**: set to `'true'` only if bundle says so (never re-arms the tour).
+    - Returns a summary with counts (preferences:true, favorites:N, recents:N, savedSearches:N).
+  * Bonus helpers (used by the component):
+    - `BUNDLE_LOCALSTORAGE_KEYS` — tuple of every `foundry:*` key that participates in the bundle.
+    - `clearAllFoundryLocalStorage(): void` — removes every key in `BUNDLE_LOCALSTORAGE_KEYS`. Used by the "Reset everything" button.
+    - `getCurrentBundleCounts(): { favorites, recents, savedSearches }` — returns current counts for the export section's "Includes: ..." summary line. SSR-safe.
+
+- **CREATED `src/components/preferences-export-import.tsx`** (259 lines — exclusive to this task):
+  * Default-exported `PreferencesExportImport` client component rendered as a single Card with `depth-shadow-17r`.
+  * CardHeader: icon-tile-17r with `FileJson` lucide icon, CardTitle "Export / Import preferences", CardDescription "Back up your full Foundry UI state, or restore it on another browser."
+  * CardContent with 3 sections separated by `<hr className="divider-gradient-15d" />`:
+    1. **Export section** (`stagger-fade-17r` delay 0ms): Download icon + "Export preferences" heading, description text, "Download JSON" primary Button (with `btn-press-16e`) calling `downloadPreferencesBundle()`. On success: `toast.success('Preferences exported', { description: 'A JSON file has been downloaded to your device.' })`. On error: `toast.error('Export failed', { description: err.message })`. Below the button: a summary line "Includes: preferences (10 fields), favorites (N), recents (N), saved searches (N)" — counts fetched via `getCurrentBundleCounts()` in a `useEffect` (mounted flag prevents SSR/client hydration mismatch).
+    2. **Import section** (`stagger-fade-17r` delay 60ms): Upload icon + "Import preferences" heading, description text, hidden `<input type="file" accept=".json,application/json">` ref'd, visible "Choose JSON file" outline Button that triggers `fileInputRef.current?.click()`. On file change: `FileReader.readAsText` → `importPreferencesBundle(text)`. On success: `toast.success('Preferences imported', { description: 'Restored N favorites, N recents, N saved searches.' })` then `window.setTimeout(() => window.location.reload(), 1500)` so the new preferences take effect. On error: `toast.error('Import failed', { description: result.error })`. Input's `value` is reset after each change so the same file can be re-selected later. Includes an `<Alert className="border-primary/30 bg-primary/5">` with Info icon explaining the merge semantics: preferences replaced wholesale, favorites+recents merged, saved searches replaced only if bundle has any.
+    3. **Reset section** (`stagger-fade-17r` delay 120ms): AlertTriangle icon (rose-tinted) + "Reset everything" heading, description text, ghost "Reset everything" Button (rose-tinted: `text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30`). Clicking calls `confirm(action, { title, description, confirmText, cancelText })` from `useConfirmDestructive()`. The action calls `clearAllFoundryLocalStorage()` + `toast.success('All Foundry UI state cleared')` + reload after 800ms. The `{dialog}` element is rendered at the bottom of the Card so the AlertDialog actually mounts.
+  * Exporting/importing flags disable the buttons during operation; button labels swap to "Preparing…" / "Importing…" for feedback.
+
+- **SURGICALLY EDITED `src/components/views/settings.tsx`** (+2 lines, exact surgical edit per spec):
+  * Added `import { PreferencesExportImport } from '@/components/preferences-export-import';` after the existing `use-preferences` import.
+  * Inserted `<PreferencesExportImport />` IMMEDIATELY after `<PreferencesSection />` (before the 3-column Stat grid).
+  * Did NOT touch any other section, import, or function in the file.
+
+- **Verification**:
+  * `bun run lint` → 0 errors, 0 warnings (clean).
+  * `npx tsc --noEmit` → 0 NEW errors in my files (`preferences-bundle.ts` and `preferences-export-import.tsx` both compile clean). The 10 remaining errors are all pre-existing in unrelated files (websocket/server, image-edit, stock-analysis-skill, api/jobs cancel+run routes, command-palette group string widening, sidebar ModelInfo.variant, mpnn-designer MpnnParams cast, rfd3-designer `pending` name) — all documented in prior rounds.
+  * Dev server: `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/` → 200. Dev log shows clean compiles, no errors. Settings view renders client-side after navigation (not in initial HTML — expected, since the page routes by `activeView`).
+
+Stage Summary:
+- 2 new files created (exclusive to this task):
+  * `src/lib/preferences-bundle.ts` (400 lines) — `BUNDLE_VERSION`, `PreferencesBundle`, `buildPreferencesBundle`, `downloadPreferencesBundle`, `importPreferencesBundle`, `validateBundleStructure`, plus `clearAllFoundryLocalStorage` / `getCurrentBundleCounts` / `BUNDLE_LOCALSTORAGE_KEYS` helpers.
+  * `src/components/preferences-export-import.tsx` (259 lines) — `PreferencesExportImport` component with Export / Import / Reset-everything sections.
+- 1 file surgically edited: `src/components/views/settings.tsx` (+2 lines: import + `<PreferencesExportImport />` insertion right after `<PreferencesSection />`).
+- Lint status: PASS (0 errors, 0 warnings).
+- TypeScript: 0 new errors in created/modified files. 10 pre-existing errors in unrelated files (all documented).
+- Dev server: HTTP 200.
+- Export/import flow:
+  1. **Export**: User clicks "Download JSON" → `buildPreferencesBundle()` collects preferences (via `loadPreferences`), favorites+recents (from `foundry:template-usage`), saved searches (from `foundry:saved-searches`), tour flag (from `foundry:tour:completed`) → JSON.stringify with 2-space indent → Blob with `application/json` MIME → temporary `<a>` with `download="foundry-preferences-YYYY-MM-DD-HHmm.json"` → click → revoke URL after 0ms timeout. Toast on success/error.
+  2. **Import**: User clicks "Choose JSON file" → hidden `<input type="file" accept=".json">` opens → on file selected, `FileReader.readAsText` reads it → `importPreferencesBundle(text)` parses, validates structure (version=1, preferences object, favorites/recents string arrays, savedSearches array of {id,name}-bearing objects), then writes back: preferences replaced (via round-trip through `loadPreferences` to re-validate each field), favorites+recents merged (union, de-duped, recents capped at 8), saved searches replaced only if bundle has any, tour flag set true if bundle says so. Returns a summary with counts → success toast → `window.location.reload()` after 1.5s so the new state hydrates from localStorage.
+  3. **Reset everything**: User clicks rose-tinted "Reset everything" → `useConfirmDestructive.confirm(action, opts)` opens an AlertDialog (or runs immediately if user opted out of confirmations) → action calls `clearAllFoundryLocalStorage()` which iterates `BUNDLE_LOCALSTORAGE_KEYS` and removes each → success toast → reload after 800ms.
+- Key implementation choices:
+  1. **Preferences round-trip via localStorage** — `loadPreferencesFromObject` temporarily writes the bundle's preferences object to `foundry:preferences`, calls `loadPreferences()` (which already does per-field validation against the ACCENT_KEYS / DENSITY_KEYS / LANDING_KEYS / MODEL_KEYS / FONT_SIZE_KEYS sets + boolean checks + customAccent validation), captures the cleaned/merged result, then restores the original localStorage so `savePreferences(cleaned)` can write the final version. This mirrors the spec's "mirror the validation in loadPreferences" requirement without duplicating the validation logic.
+  2. **Merge vs. replace semantics** — preferences and saved searches are replaced (the spec calls these out: "replace preferences wholesale", "replace saved searches if bundle has any"). Favorites and recents are MERGED — the user might have added new stars since the export, and overwriting them would silently destroy data. The merge is a simple `dedupe([...existing, ...bundle])` union; existing entries come first to preserve the user's familiar ordering.
+  3. **Empty-bundle saved-searches preservation** — if the bundle has `savedSearches: []`, we DON'T overwrite the user's existing searches. This prevents an accidental nuke when someone imports a near-empty bundle (e.g. a fresh-install export). The summary count still reports the existing count so the toast is accurate.
+  4. **Tour flag never re-arms** — the import only SETS the tour flag to true (if the bundle says so); it never sets it back to false. Re-arming the onboarding tour on every import would be obnoxious.
+  5. **SSR safety** — every localStorage read is wrapped in `typeof window === 'undefined'` guards + try/catch. `buildPreferencesBundle()` returns defaults + empty arrays on the server. The component computes counts in a `useEffect` (after mount) with a `mounted` flag, so SSR renders zeros and the client updates without a hydration warning.
+  6. **stagger-fade-17r with explicit delays** — Export (0ms), Import (60ms), Reset (120ms) so the three sections animate in sequentially when the Settings view mounts. All respect `prefers-reduced-motion` via the existing global `@media (prefers-reduced-motion: reduce)` block in `globals.css` (lines 1551-1569) which sets `opacity: 1 !important; transform: none !important` for `.stagger-fade-17r`.
+  7. **Reset-everything goes through useConfirmDestructive** — respects the user's `confirmDestructive` preference. If they've turned confirmations off, the wipe fires immediately; otherwise an AlertDialog opens with a clear title + description + rose-tinted "Reset everything" confirm button. The `{dialog}` element is rendered at the bottom of the Card so the AlertDialog actually mounts in the React tree.
+  8. **File input reset after each change** — `e.target.value = ''` after reading the file so the user can re-import the same file twice in a row (otherwise the browser's change event won't fire for the same filename a second time).
+  9. **1.5s reload delay on import** — gives the success toast time to render before the page reloads. Without the delay, the toast would flash and disappear instantly. 1.5s is short enough to feel snappy but long enough to read the summary.
+  10. **All 4 localStorage keys centrally listed** in `BUNDLE_LOCALSTORAGE_KEYS` — so the bundle layer is the single source of truth for which keys count as "user state". The reset-everything button and any future "what does Foundry store on me?" UI can both consume this constant.
+
+- No blockers. Next agent can pick up any of the other Round 18 tasks (other agents are likely touching globals.css / store.ts / sidebar.tsx / header.tsx / overview.tsx / command-palette.tsx / shortcuts-overlay.tsx / page.tsx concurrently — I left all of those untouched).
+
+---
+Task ID: 18-b
+Agent: subagent (general-purpose)
+Task: Build a real-time Activity Feed panel that surfaces job lifecycle events (created/started/completed/failed/cancelled/progress) with localStorage persistence, surfaces them via the existing Notifications popover, and wires a watcher to the jobs polling query to auto-fire events on status transitions.
+
+Work Log:
+- Read worklog.md (2166 lines) tail to absorb Round 14-17 context. Confirmed: socket.io service on :3003 emitting `log`/`history` (mini-services/job-events/index.ts), `LiveLogStream` client component, `useAppStore` has `notifOpen`/`setNotifOpen`, Header has a `NotificationsButton` (bell icon) backed by a `useJobs()`-derived feed.
+
+- Explored existing primitives: `use-preferences.ts` (zustand pattern with `hydrate`/`hydrated` flag), `use-confirm-destructive.tsx` (returns `{confirm, dialog}` for guarded destructive actions), `shared/ui.tsx` (`ModelTypeBadge`, `StatusBadge`, `EmptyState`, `Stat`, `SectionTitle`), `shared/hooks.ts` (`useJobs` returns `Job[]` with 1.5s polling while any job is running/queued), `lib/types.ts` (`Job` shape with `result.metrics` array + `result.durationSec`), `ui/toggle-group.tsx` (radix ToggleGroup supporting `type="multiple"` with `value: string[]`).
+
+- Baseline checks before editing: `bun run lint` → 0 errors. `npx tsc --noEmit` → 8 pre-existing errors in unrelated files (api/jobs/cancel, api/jobs/run, command-palette, sidebar, mpnn-designer, rfd3-designer x3). Dev server `curl http://localhost:3000/` → 200. Socket.io `curl http://localhost:3003/socket.io/?EIO=4&transport=polling` → 200.
+
+- Created 4 new files (EXCLUSIVE to this task):
+
+  1. **`src/lib/activity-feed.ts` (171 lines)** — Pure storage + validation layer (no React, no zustand).
+     - `ActivityEventType` union + `ActivityEvent` interface (id, jobId, jobTitle, modelType, eventType, timestamp, details?).
+     - `MAX_EVENTS = 100` constant. localStorage key `foundry:activity-feed`.
+     - `isValidActivityEvent(value)` type guard — validates modelType against the 6 known ModelType values, eventType against the 6 known ActivityEventType values, timestamp is finite number, etc.
+     - `loadActivityEvents()` — SSR-safe (`typeof window === 'undefined'` → []), JSON.parse, validate each entry, sort most-recent-first, cap at MAX_EVENTS.
+     - `saveActivityEvents(events)` — try/catch wrap (handles quota / privacy mode).
+     - `addActivityEvent(event)` — prepends, dedupes by id, caps at MAX_EVENTS, persists, returns new array.
+     - `clearActivityEvents()` — removes localStorage key, returns [].
+     - `formatRelativeTime(timestamp)` — "just now" (<5s), "12s ago", "5m ago", "2h ago", "3d ago", "2w ago", then localized `Mon D` date.
+
+  2. **`src/hooks/use-activity-feed.ts` (147 lines)** — Zustand store mirroring the `use-preferences.ts` pattern.
+     - State: `events: ActivityEvent[]`, `unreadCount: number`, `subscribedJobIds: Set<string>`, `hydrated: boolean`.
+     - Actions:
+       * `hydrate()` — idempotent; loads events from localStorage on first call.
+       * `pushEvent(event)` — calls `addActivityEvent`, updates state; reads `useAppStore.getState().notifOpen` (NOT the hook subscription) to decide whether to bump `unreadCount` (skips bump if popover is open).
+       * `markAllRead()` — sets `unreadCount = 0`.
+       * `clearAll()` — calls `clearActivityEvents`, resets state.
+       * `subscribeToJob(jobId)` / `unsubscribeFromJob(jobId)` — adds/removes from `subscribedJobIds` Set (new Set on each change for referential updates).
+     - Selector hooks: `useActivityEvents()`, `useUnreadCount()`, `useSubscribedJobIds()`, `useActivityFeedActions()` (memoized bundle), `useHydratedActivityFeed()` (convenience: hydrates on mount + returns events).
+
+  3. **`src/components/activity-feed-panel.tsx` (363 lines)** — The panel rendered inside the Notifications popover.
+     - `EVENT_META` record: each event type → `{label, icon, circle (tinted bg+border), iconColor}`. Icons: Plus/Play/CheckCircle2/XCircle/X/Loader2 (Loader2 spins for progress).
+     - `FilterValue` = 'all' | 'created' | 'running' | 'completed' | 'failed'. `filterToEventTypes` maps 'running' → [started, progress], 'failed' → [failed, cancelled]. 'all' toggles the filter set to empty (shows everything).
+     - Header: Bell icon + "Activity Feed" + unread count badge (if >0, caps at "99+") + "Clear all" button (uses `useConfirmDestructive` with "Clear feed"/"Cancel" — fires immediately if user opted out of confirmations).
+     - Filter chips: ToggleGroup `type="multiple"` with 5 chips (All/Created/Running/Completed/Failed), size sm, outline variant.
+     - Scrollable list (`max-h-96 overflow-y-auto scrollbar-thin-16e`), most-recent-first.
+     - Each row wrapped in Framer Motion `<motion.li>` with `AnimatePresence`: `initial={{opacity:0, height:0}} animate={{opacity:1, height:'auto'}} exit={{opacity:0, height:0}}` (duration 0.18s, ease-out). Uses `useReducedMotion()` to disable animations for accessibility.
+     - Row: tinted circle with event icon → title (truncate font-medium) + ModelTypeBadge on right → subtitle "{eventLabel} · {formatRelativeTime(timestamp)}" → optional details line (truncate text-[10px] text-muted-foreground/80). Click → `setPendingJobId(event.jobId)` + `setActiveView('jobs')`.
+     - Empty state: Zap icon in primary-tinted circle, "No activity yet" with Sparkles, "Run a job to see lifecycle events here. Created, started, completed and failed transitions will show up in real time."
+     - Footer: "Showing last N events" (with "(cap)" suffix if N≥100) + "Live" with green `status-dot-pulse-16e` pulse dot.
+     - Renders `{dialog}` from `useConfirmDestructive` at the end (required by the hook contract).
+
+  4. **`src/components/activity-feed-watcher.tsx` (218 lines)** — Invisible component mounted once at app root.
+     - `useJobs()` polling (1.5s interval while jobs are active, provided by `useJobs`).
+     - `prevJobsRef: useRef<Map<string, Job> | null>` — `null` until first snapshot, then seeds WITHOUT firing 'created' events (avoids spamming every pre-existing job as "just created" on page load).
+     - `lastProgressRef: useRef<Map<string, number>>` — tracks last progress value per job to detect ≥25pp deltas for 'progress' events.
+     - `emittedRef: useRef<Set<string>>` — dedupes `(jobId, eventType)` pairs so a completed→completed re-poll doesn't double-fire.
+     - `statusToEventType(status)` maps running→started, completed→completed, failed→failed, cancelled→cancelled (queued→null, no-op).
+     - `completedDetails(job)` — builds "{durationSec}s · pLDDT {value}" by scanning `job.result.metrics` for a label matching /plddt/i; falls back to first metric label+value.
+     - `failedDetails(job)` — returns last non-empty log line (truncated to 120 chars with ellipsis).
+     - `eventId(jobId, eventType, ts)` — deterministic `${jobId}:${eventType}:${ts}` (addActivityEvent also dedupes on this).
+     - On each `jobs` change: for each job, if new id (post-seed) → 'created' event. Else diff status; if status transitioned → fire matching event with optional details. Else if running → check progress delta ≥ 25pp → 'progress' event with "{N}% complete" details.
+     - Calls `hydrate()` on mount to ensure store is hydrated even before the panel mounts.
+     - Returns `null` (no visible output).
+
+- Modified 2 files (surgical edits only):
+
+  5. **`src/components/layout/header.tsx`** (-97/+31 net lines, all inside NotificationsButton):
+     - Removed imports: `ScrollArea`, `StatusBadge`.
+     - Added imports: `ActivityFeedPanel` from `@/components/activity-feed-panel`, `useActivityFeedStore` + `useUnreadCount` from `@/hooks/use-activity-feed`.
+     - `NotificationsButton` now:
+       * Reads `notifOpen`/`setNotifOpen` from `useAppStore` and passes them as `open`/`onOpenChange` to the `<Popover>` (previously the popover was uncontrolled).
+       * `useEffect` calls `markAllRead()` whenever `notifOpen` becomes true.
+       * Kept the existing `useJobs()` + `activeCount` (running+queued) computation for the top-right primary badge.
+       * Added a small red dot (`bg-rose-500 ring-2 ring-background`) in the bottom-left corner when `unreadCount > 0`.
+       * Replaced the entire `<PopoverContent>` body (the bespoke `feed` map + `ScrollArea` + `StatusBadge` rendering) with `<ActivityFeedPanel />`. Width widened from `w-80` to `w-96` to fit the wider event rows with ModelTypeBadges.
+       * Removed the now-unused `feed` useMemo, `setActiveView`/`setPendingJobId` (panel handles nav internally), and the `timeAgo` helper function (replaced by `formatRelativeTime` in the lib).
+     - The bell icon trigger button itself is unchanged.
+
+  6. **`src/app/page.tsx`** (+2 lines):
+     - Added `import { ActivityFeedWatcher } from '@/components/activity-feed-watcher';` after the `OnboardingTour` import.
+     - Added `<ActivityFeedWatcher />` as the last child in the root `<div>`, after `<OnboardingTour />`.
+
+- Constraint compliance:
+  * Created ONLY 4 new files (the ones listed above).
+  * Modified ONLY 2 files (header.tsx, page.tsx) — both surgical edits.
+  * Did NOT touch globals.css, store.ts, sidebar.tsx, overview.tsx, command-palette.tsx, shortcuts-overlay.tsx, or any other view.
+  * No new npm dependencies — reused existing zustand, framer-motion, lucide-react, shadcn primitives (Popover, Badge, Button, ToggleGroup).
+  * All localStorage access guarded by `typeof window === 'undefined'` checks.
+  * No `any` types anywhere — every function has explicit types, the type guard `isValidActivityEvent` narrows `unknown` → `ActivityEvent`.
+  * Used `useAppStore.getState().notifOpen` (not the hook subscription) inside the activity-feed store's `pushEvent` to avoid creating a circular subscription between the two zustand stores.
+
+- Verification (all 4 required checks pass):
+  * `bun run lint` → 0 errors, 0 warnings (clean exit code 0).
+  * `npx tsc --noEmit` → 8 errors, ALL pre-existing in unrelated files (api/jobs/cancel, api/jobs/run, command-palette, sidebar, mpnn-designer, rfd3-designer x3). 0 errors in any file I created or modified.
+  * `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/` → 200 (135KB HTML, dev server hot-reloaded cleanly with no compile errors in dev.log).
+  * `curl -s -o /dev/null -w "%{http_code}" "http://localhost:3003/socket.io/?EIO=4&transport=polling"` → 200.
+
+Stage Summary:
+- 4 new files created (EXCLUSIVE to this task):
+  * `src/lib/activity-feed.ts` (171 lines) — pure storage + validation helpers (ActivityEvent type, MAX_EVENTS, load/save/add/clear, formatRelativeTime).
+  * `src/hooks/use-activity-feed.ts` (147 lines) — zustand store + selector hooks (events, unreadCount, subscribedJobIds, hydrate/pushEvent/markAllRead/clearAll/subscribe).
+  * `src/components/activity-feed-panel.tsx` (363 lines) — UI rendered inside the Notifications popover (header with clear-all + unread badge, multi-select filter chips, scrollable animated event list, empty state, footer with live indicator).
+  * `src/components/activity-feed-watcher.tsx` (218 lines) — invisible root component that diffs successive `useJobs()` snapshots and fires lifecycle events (created/started/completed/failed/cancelled + progress on ≥25pp delta).
+- 2 files modified (surgical):
+  * `src/components/layout/header.tsx` — NotificationsButton now uses notifOpen/setNotifOpen for popover control, calls markAllRead on open, adds a red unread dot to the bell, and renders `<ActivityFeedPanel />` as the body. Removed dead code (feed useMemo, timeAgo helper, StatusBadge/ScrollArea imports).
+  * `src/app/page.tsx` — mounts `<ActivityFeedWatcher />` next to OnboardingTour.
+- Lint status: PASS (0 errors, 0 warnings).
+- TypeScript: 0 new errors in any file I created or modified; 8 pre-existing errors in unrelated files (all documented in prior rounds).
+- End-to-end flow:
+  1. On app boot, `page.tsx` mounts `<ActivityFeedWatcher />` next to OnboardingTour.
+  2. The watcher calls `hydrate()` on the activity-feed zustand store (loads any persisted events from `foundry:activity-feed` localStorage).
+  3. The watcher subscribes to `useJobs()` polling (1.5s while jobs are active). On each snapshot it diffs against `prevJobsRef` and calls `pushEvent(...)` for: new job ids (created), queued→running (started), →completed (with "12.4s · pLDDT 87.2" details if metrics available), →failed (with last log line as details), →cancelled, and running→running with ≥25pp progress delta.
+  4. `pushEvent` prepends the event via `addActivityEvent` (which persists to localStorage, dedupes by id, caps at 100) and bumps `unreadCount` UNLESS `useAppStore.getState().notifOpen` is true (i.e., the popover is currently open).
+  5. The Header's bell icon shows a small red dot in the bottom-left corner when `unreadCount > 0` (independent of the primary active-jobs count badge in the top-right corner).
+  6. Clicking the bell opens the Popover (now controlled via `notifOpen`/`setNotifOpen`), which triggers a `useEffect` calling `markAllRead()` to reset the unread counter.
+  7. The `<ActivityFeedPanel />` renders the events with filter chips (All/Created/Running/Completed/Failed — multi-select ToggleGroup), tinted-circle icons per event type, Framer Motion `AnimatePresence` for smooth add/remove, ModelTypeBadge on each row, and a "Live" footer with green pulse dot. Clicking a row navigates to Jobs view with the job pre-selected.
+  8. The "Clear all" button uses `useConfirmDestructive` — opens an AlertDialog if the user's `confirmDestructive` preference is on, otherwise fires immediately.
+
+- Key implementation choices:
+  1. **Pure storage layer (lib/) decoupled from the zustand store (hooks/)** — mirrors the `lib/preferences.ts` ↔ `hooks/use-preferences.ts` split from Task 14-d. The lib functions are SSR-safe, framework-agnostic, and could be unit-tested without React. The zustand store layers hydration, dedup, and unread-count tracking on top.
+  2. **`useAppStore.getState().notifOpen` instead of the hook** — inside `pushEvent`, reading `useAppStore.getState()` (not the hook) avoids creating a subscription from the activity-feed store to the app-store. The two zustand stores stay decoupled; the activity store just samples the notifOpen flag at the moment an event is pushed.
+  3. **First-snapshot seeding without 'created' events** — `prevJobsRef.current === null` until the first `useJobs()` response; on that first response we seed the map and bail. Only transitions observed AFTER the seed fire events. This means jobs that existed before page load don't show up as "just created" — but genuinely new jobs (created via API or another tab) DO fire.
+  4. **`(jobId, eventType)` dedupe via `emittedRef`** — guards against the same terminal transition firing twice when the query refetches and the job hasn't changed. The 'created' dedupe is cleared once a terminal event fires so a future re-creation (same id) would re-fire.
+  5. **Progress events throttled at ≥25 percentage points** — polling fires every 1.5s, so a 1.5-minute run would produce ~60 polls. Emitting a progress event on every poll would spam the feed. The 25pp threshold means a typical 0→100% run produces ~3-4 progress events. The `lastProgressRef` ensures the delta is measured from the last EMITTED value, not the last observed value (so a stall at 30%→31%→32%→55% only fires once at 55%).
+  6. **Filter chips: 'all' = empty filter set, not a literal "all" chip** — when "All" is clicked, `filters` becomes an empty Set, and `applyFilters` returns all events unfiltered. This avoids the awkward state where "All" + another chip is selected and the semantics are unclear. The "All" chip is visually highlighted (via a custom data-[state=on] class) when the set is empty.
+  7. **Two distinct bell-icon indicators** — the existing top-right primary count badge (active jobs count, "N running right now") is preserved, AND a new bottom-left red dot (unread activity events) is added. They serve different purposes: active count is "what's happening now", red dot is "what you haven't seen yet". Different positions prevent visual collision.
+  8. **Framer Motion `useReducedMotion()` honored** — when the user's OS has reduced-motion enabled, the row `initial`/`animate`/`exit` become `false`/`undefined`/`undefined`, the `layout` prop is disabled, and rows just appear/disappear without animation.
+  9. **`addActivityEvent` dedupes by event id** — even if the watcher fires the same transition twice (defensive against React Strict Mode double-rendering in dev or a hot reload), the deterministic `${jobId}:${eventType}:${timestamp}` id ensures only one entry per (job, type, moment) ends up in storage.
+  10. **`ModelTypeBadge` reused from `shared/ui`** — each event row uses the existing `ModelTypeBadge` (which renders the right icon + tint per model type) instead of a bespoke badge. Consistent with the rest of the app's visual language.
+
+- Known issues / notes for the next agent:
+  1. **No F8 keyboard shortcut wired yet** — the task description mentions "Notifications button (F8 shortcut)" but the existing button doesn't actually have F8 wired. The store has `notifOpen`/`setNotifOpen` ready for it; adding F8 to the shortcuts overlay's keyboard handler would be a 2-line change but is out of scope for this task (can't modify shortcuts-overlay.tsx per the constraints).
+  2. **No socket.io progress integration** — the spec said "Also subscribes to the existing socket.io connection (if LiveLogStream is mounted) to surface progress events. If too complex, skip the socket.io integration and just rely on the jobs polling diff." I took the simpler path: progress events come from the `useJobs()` polling diff with a ≥25pp delta threshold. If you want true real-time progress (sub-second), wire `useSubscribedJobIds()` from the activity-feed store into the Jobs view and have it `subscribeToJob(jobId)` when a job is selected; then a separate effect can listen to the socket.io `log` events (via a shared socket instance, not the per-job `LiveLogStream`) and call `pushEvent` with `eventType: 'progress'`. The `subscribedJobIds` Set is in place for exactly this future use.
+  3. **First-snapshot seeding means page-refresh-after-job-created won't fire 'created'** — if a user creates a job in another tab and then refreshes this tab, the new job will appear in the first snapshot and be seeded into `prevJobsRef` without firing a 'created' event. Only jobs created AFTER this tab's mount fire 'created'. This is the desired behavior (we don't want to flood the feed with 'created' for every pre-existing job on every page load), but worth documenting.
+  4. **'progress' details are just "{N}% complete"** — pulling pLDDT/score from the log line would require parsing the socket.io `log` events (see point 2). For now, the polling-derived progress events show the percentage from `job.progress` only.
+  5. **Watcher line count (218) exceeds the spec's ~100-150 estimate** — the helpers for `completedDetails`/`failedDetails` and the dedupe refs add ~80 lines of carefully-commented defensive code. The actual watcher logic is ~100 lines; the rest is type-safe helpers and JSDoc.
+
+---
+Task ID: 18-a
+Agent: subagent
+Task: Build a "Smart Recommendations" widget for the Overview view — a horizontally-scrollable row of 0-6 context-aware recommendation cards derived from the user's job history, placed above the "Recent jobs" section.
+
+Work Log:
+- Read /home/z/my-project/worklog.md (full file, ~2167 lines, focus on Rounds 14-17). Round 17 explicitly recommended this as next-phase priority #2: "Add a 'Smart Recommendations' widget on Overview that suggests next actions based on job history".
+- Read /home/z/my-project/src/components/views/overview.tsx (881 lines) end-to-end. Located the "Recent jobs" section at line 437 (SectionTitle at 440-448). Confirmed the file uses `useJobs()` hook (line 119) with `const jobs = jobsQ.data ?? [];` (line 132). Confirmed the `useAppStore` `setActiveView` is already destructured at line 116.
+- Read /home/z/my-project/src/lib/types.ts to confirm the `Job` interface: status union, modelType union, result.metrics[] shape with `{ label: string; value: string; hint?: string }[]` for pLDDT parsing.
+- Read /home/z/my-project/src/lib/store.ts to confirm the `AppView` union (includes 'jobs', 'compare', 'templates', 'pipeline', 'rfd3', 'rf3', 'mpnn') and `setActiveView` API.
+- Read /home/z/my-project/src/components/shared/ui.tsx `SectionTitle` (lines 187-205) to mirror the section header pattern.
+- Read /home/z/my-project/src/components/ui/{card,button,badge}.tsx to confirm the shadcn primitives are available with expected variants.
+- Read /home/z/my-project/src/app/globals.css sections for `.card-hover-lift` (lines 214-221), `.scrollbar-thin-16e` (lines 1159-1177), and the `body.animations-disabled` / `body.reduce-motion` cascades (lines 575-595).
+- Read /home/z/my-project/src/components/saved-searches-bar.tsx (lines 28-30, 119, 200-291) as the reference pattern for `useReducedMotion()` + Framer Motion + `motion.div` entrance animations.
+- Read /home/z/my-project/src/app/api/jobs/[id]/run/route.ts (lines 180-229) to verify the metric labels produced by the simulated CLI runner (e.g. "Mean pLDDT (RF3 self-fold)", "Mean pLDDT"). Confirmed the pLDDT parsing strategy of `label.toLowerCase().includes('plddt')` will match all variants.
+- Read /home/z/my-project/src/components/views/pipeline-builder.tsx (lines 290-370) to confirm the localStorage keys: `foundry:pipelines:index` (saved-pipeline name list) and `foundry:pipeline:current` (active draft). Used the index key for the "no pipeline saved" check in Rule 10.
+- Verified `framer-motion` is in package.json (^12.23.2) and already used by 3 components (help-overlay, saved-searches-bar, onboarding-tour).
+
+Created /home/z/my-project/src/components/smart-recommendations.tsx (495 lines — slightly above the ~250-350 target due to the 10-rule engine requiring verbose descriptions; each rule is a filter + conditional + 8-10 line push object, which is inherently verbose. The actual UI component is ~115 lines and the engine is ~250 lines, both tight.):
+- Exports: `SmartRecommendations` (named + default), `analyzeJobs` (pure function for unit testing), `Recommendation` interface, `RecommendationTone` type.
+- **`analyzeJobs(jobs: Job[]): Recommendation[]`** — pure function implementing all 10 rules:
+  1. **Failed jobs cluster** (high/rose) — ≥3 failed jobs in last 24h → Jobs view.
+  2. **Stuck queued jobs** (high/amber) — any 'queued' job >30 min old → Jobs view.
+  3. **Long-running jobs** (medium/amber) — any 'running' job >10 min → Jobs view.
+  4. **Low confidence designs** (medium/sky) — completed RFD3/MPNN job with pLDDT<70 → Compare view.
+  5. **High-confidence success** (low/emerald) — ≥2 completed jobs with pLDDT>85 → Compare view.
+  6. **No recent activity** (medium/teal) — 0 jobs in last 48h AND ≥3 total → Templates view.
+  7. **Model not used recently** (low/violet) — model not run in 7d while others were → corresponding designer.
+  8. **Compare candidates** (low/violet) — ≥2 completed of same model type → Compare view. Fires once per qualifying model type (sorted by count desc).
+  9. **New user** (high/emerald) — 0 total jobs → RFD3 designer. Returns alone (early exit).
+  10. **Pipeline opportunity** (low/teal) — ≥1 RFD3 + ≥1 MPNN + ≥1 RF3 completed AND no pipeline saved in localStorage → Pipeline Builder.
+  - Sorts by priority (high→medium→low), stable for ties, then caps to 6.
+  - pLDDT parsing: first metric whose label contains "plddt" (case-insensitive) → parseFloat. Returns null if no metrics.
+  - Pipeline check reads `localStorage.getItem('foundry:pipelines:index')`; SSR-safe (returns true on server to suppress the rule — never causes hydration mismatch because the rule only fires when jobs are loaded, which is client-only).
+- **`SmartRecommendations({ jobs }: { jobs: Job[] })`** — UI component:
+  - Section title: `<h2>` with Sparkles icon + "Smart Recommendations" + subtitle "Suggested next steps based on your activity."
+  - Empty state: dashed Card with Sparkles icon in tinted circle + "No recommendations right now — you're all caught up!".
+  - Cards row: `flex gap-3 overflow-x-auto pb-2 scrollbar-thin-16e` with `role="list"`.
+  - Each card: `motion.div` wrapper with `min-w-[280px] max-w-[320px]`, Framer Motion `initial={{opacity:0, x:20}} animate={{opacity:1, x:0}} transition={{delay: idx*0.08, duration: 0.3}}`.
+  - Card body: `Card className="card-hover-lift relative h-full overflow-hidden py-0"` with absolute left-edge stripe `<div className="absolute left-0 top-0 h-full w-1 bg-{tone}-500">`. CardContent `p-4 pl-5` (extra left padding to clear the 4px stripe).
+  - Top row: icon in tinted circle (h-8 w-8 rounded-full border with TONE_BADGE classes) + priority Badge (variant="outline" with TONE_BADGE classes + text-[10px] uppercase tracking-wide).
+  - Title: `text-sm font-semibold leading-snug`. Description: `line-clamp-2 text-xs text-muted-foreground`.
+  - Action button: full-width ghost Button `w-full justify-end pr-1.5` with label + ArrowRight icon, calls `setActiveView(rec.action.view)` on click.
+  - `useReducedMotion()` from framer-motion: when true, `initial={false}` (skips entrance) and `transition={{duration:0}}` (instant). The body.animations-disabled / body.reduce-motion body classes from globals.css also cascade to kill any CSS-driven side effects.
+  - Hydration-safety: `mounted` state (false on SSR + first client render) gates the body. On SSR + first client render, only the section title renders. After `useEffect` fires, `mounted=true` → `analyzeJobs(jobs)` runs and the body (empty state or cards) renders. This avoids hydration mismatches from `Date.now()` and `localStorage`.
+
+Surgical edit to /home/z/my-project/src/components/views/overview.tsx (881 → 886 lines, +5 lines net):
+- Added 1 import line: `import { SmartRecommendations } from '@/components/smart-recommendations';` (line 59, between `@/components/shared/ui` and `@/lib/utils`).
+- Inserted 4 lines (comment + JSX) immediately BEFORE the `{/* Recent jobs */}` comment (after the existing `<hr className="divider-gradient-15d" />` divider at line 435):
+  ```jsx
+  {/* Smart Recommendations widget (Task 18-a) — context-aware next-action
+      cards derived from the user's job history. Renders above the Recent
+      jobs section as a horizontally-scrollable row. */}
+  <SmartRecommendations jobs={jobs ?? []} />
+  ```
+- Did NOT touch any other section, layout, or structure. The existing Hero, Stats, Activity sparkline, Recent Templates, Models grid, Recent jobs, Design pipeline, System Health sections all remain unchanged.
+
+Verification:
+- `bun run lint` → 0 errors, 0 warnings (clean across the whole project; eslint . produced no output).
+- `npx tsc --noEmit` → 0 errors in `src/components/smart-recommendations.tsx` and `src/components/views/overview.tsx`. The 11 errors that remain are all pre-existing in unrelated files (documented in prior rounds): `examples/websocket/server.ts` (socket.io types), `skills/image-edit/scripts/image-edit.ts`, `skills/stock-analysis-skill/src/analyzer.ts`, `src/app/api/jobs/[id]/cancel/route.ts`, `src/app/api/jobs/[id]/run/route.ts`, `src/components/command-palette.tsx`, `src/components/layout/sidebar.tsx`, `src/components/views/mpnn-designer.tsx`, `src/components/views/rfd3-designer.tsx` (3 errors).
+- `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/` → 200.
+
+Stage Summary:
+- Files created: `/home/z/my-project/src/components/smart-recommendations.tsx` (495 lines).
+- Files modified: `/home/z/my-project/src/components/views/overview.tsx` (881 → 886 lines, +1 import + 4-line JSX insertion before Recent jobs).
+- Lint: PASS (0 errors, 0 warnings).
+- TypeScript: 0 new errors in modified files. 11 pre-existing errors in unrelated files (unchanged from Round 17 baseline).
+- HTTP 200 on `/`.
+- 10 recommendation rules implemented (all from the spec): failed-cluster, stuck-queued, long-running, low-confidence, high-confidence, no-recent-activity, try-model, compare-candidates, new-user, pipeline-opportunity.
+- Key implementation choices:
+  1. **`analyzeJobs` is a pure function** — no React dependencies, easy to unit-test. The only side-effecting read is `localStorage` for the pipeline check, which is SSR-guarded.
+  2. **`mounted` flag gates the body** — SSR + first client render produce identical output (only the section title). After mount, `analyzeJobs(jobs)` runs and the body renders. This is the standard pattern for `Date.now()` / `localStorage` dependent client-only rendering in Next.js App Router.
+  3. **`useReducedMotion()` + `initial={false}`** — when the OS prefers reduced motion, Framer Motion skips the entrance animation entirely (cards render at their final position). The `body.animations-disabled` / `body.reduce-motion` body classes from globals.css cascade down via `*` selectors and kill any CSS transitions, providing a second layer of motion reduction for users who explicitly disable animations in Settings.
+  4. **Tone classes are pre-computed lookup maps** — `TONE_BADGE` (for icon circle + priority badge) and `TONE_STRIPE` (for the left-edge accent stripe) are `Record<RecommendationTone, string>` constants. No template literal class construction (which would be purged by Tailwind's JIT). All 6 tones (rose, amber, emerald, sky, violet, teal) appear as literal class strings so Tailwind includes them in the build.
+  5. **Pipeline-opportunity rule uses the actual Pipeline Builder localStorage key** (`foundry:pipelines:index`) rather than a heuristic. Reads the array of saved-pipeline names; if empty/missing, fires the recommendation. SSR returns `true` (suppress) so the rule only fires after client mount when jobs are loaded.
+  6. **"Model not used recently" picks the FIRST unused model in registry order** (RFD3 → RFD3NA → RF3 → ProteinMPNN → LigandMPNN → SolubleMPNN). This biases toward recommending the most fundamental model first (RFD3 is the design entry point). An alternative would be to pick the model whose category differs most from recent activity, but that adds complexity without clear UX benefit.
+  7. **"Compare candidates" fires once per qualifying model type** (≥2 completed of same type), sorted by count desc. With the global 6-card cap, this means at most ~3-4 compare-candidates cards can appear alongside the higher-priority rules. The sort-by-count-desc ensures the most-active model type appears first.
+  8. **New-user rule returns alone** — early-exit before any other rule fires. With 0 jobs, none of the other rules can fire anyway, so this is just an optimization + clarity.
+  9. **Card left-edge stripe is 4px (`w-1`)** — absolute-positioned `div` inside the relatively-positioned Card. The CardContent has `pl-5` (20px left padding) so content clears the stripe with a 16px gap.
+  10. **Action button is full-width ghost with right-aligned content** (`w-full justify-end pr-1.5`). The label sits to the left of the ArrowRight icon, both pushed to the right edge. Visually consistent with a "primary CTA at the bottom of the card" pattern.
+- Blockers / notes for next agent:
+  1. **File length (495 lines) exceeds the spec's ~250-350 target.** The 10-rule engine with descriptive copy is inherently verbose (~250 lines for `analyzeJobs` alone). I prioritized readability over line-count compliance; further compaction would require either dropping the descriptive copy (worse UX) or cramming multiple properties per line (worse readability). If line-count compliance is critical, the rules can be refactored into a data-driven config array, but that makes the priority/tone/icon per-rule logic less explicit.
+  2. **No "failed jobs filter" auto-applied when navigating to Jobs view.** The spec said "navigate to Jobs view filtered to failed" for Rule 1, but the Jobs view's `statusFilter` is local component state (not in the global store), and I can't modify `jobs.tsx` or `store.ts` per the constraints. So the action just navigates to the Jobs view; the user can manually apply the "Failed" filter. If a future agent wants to wire this, add a `jobsStatusFilter: string | null` field to the store, have `setActiveView('jobs')` consume it as the initial filter, and have `SmartRecommendations` pass `'failed'` for Rule 1.
+  3. **`mounted` flag causes a 1-frame flash of "section title only".** This is the trade-off for hydration safety. If the flash is undesirable, an alternative is to render the empty-state placeholder during SSR/first-render and then swap to real recommendations after mount — but that introduces a brief "No recommendations" flash instead. Both approaches have a flash; I chose the title-only approach because the section title is always relevant and the swap to cards (with stagger animation) feels more intentional.
+  4. **The component does not auto-refresh recommendations on a timer.** Since `analyzeJobs` is memoized on `jobs` (from `useJobs()` which polls every 5s while jobs are running), recommendations re-evaluate as the job queue evolves. This is sufficient for the Overview use case. If real-time recommendations are needed (e.g., "your job just finished"), a `setInterval` could call `bumpRefresh()` to force `useJobs` to refetch.
+
+---
+Task ID: 18-d
+Agent: subagent (general-purpose)
+Task: Round 18 mandatory styling polish — add 12 new utility classes (suffix `-18r`) to globals.css and apply them surgically to the 3 new feature components (smart-recommendations, activity-feed-panel, preferences-export-import) plus 5 existing views/layout files (overview, analytics, templates, header, sidebar).
+
+Work Log:
+- Read worklog.md (2464 lines) — absorbed Rounds 14-18 context. Confirmed the suffix convention (`-14d` / `-14e` / `-15d` / `-16e` / `-17r` for prior rounds, `-18r` for this round). Confirmed Tasks 18-a/18-b/18-c are complete and their files exist. Confirmed the pre-existing tsc error baseline (11 errors in: websocket/server, image-edit, stock-analysis-skill, api/jobs cancel+run, command-palette, sidebar `m.variant`, mpnn-designer, rfd3-designer x3).
+- Read the tail of `src/app/globals.css` (1569 lines, ending at the Round 17 `prefers-reduced-motion` block) to confirm the append point and the existing class naming/style conventions.
+- Read all 8 target component files end-to-end to plan surgical className additions:
+  * `src/components/smart-recommendations.tsx` (496 lines) — H2 at line 403, Card at line 444.
+  * `src/components/activity-feed-panel.tsx` (363 lines) — header at line 176, event list at line 239, "Live" footer at line 281, Clear-all button at line 189.
+  * `src/components/preferences-export-import.tsx` (259 lines) — Card at line 133, Download button at line 162, Choose-file button at line 202.
+  * `src/components/views/overview.tsx` (886 lines) — hero Card at line 172, hero H2 at line 186.
+  * `src/components/views/analytics.tsx` (2212 lines) — KpiStatCard at line 231, delta div at line 252.
+  * `src/components/views/templates.tsx` (1004 lines) — TemplateCard article at line 744, template IDs confirmed in `src/lib/foundry-data.ts` (no `createdAt` field, so hardcoded 2 IDs as "NEW").
+  * `src/components/layout/header.tsx` (190 lines) — Help button at line 95, Take-tour button at line 106, Notifications bell at line 165.
+  * `src/components/layout/sidebar.tsx` (283 lines) — brand Link at line 124, nav active indicator at line 173.
+
+**Phase 1 — appended 12 new utility classes to `src/app/globals.css`** (1569 → 1819 lines, +250 lines net, appended after the Round 17 reduced-motion block):
+  1. `.hero-spotlight-18r` (+ `::before`) — radial-gradient top-center glow, opacity 0→1 on hover (0.4s ease), z-index: -1, border-radius: inherit.
+  2. `.stat-trend-up-18r` — emerald-600 OKLCH pill (`oklch(0.72 0.18 152)`), 12% bg, 9999px radius, 2px 8px padding, 11px/600, tabular-nums.
+  3. `.stat-trend-down-18r` — rose-600 OKLCH pill (`oklch(0.65 0.22 25)`), same layout as up.
+  4. `.glass-panel-18r` — frosted glass: 65% background, `backdrop-filter: blur(14px) saturate(140%)` (+ `-webkit-` prefix), 50% border, 14px radius, inset top highlight + outer shadow.
+  5. `.shimmer-line-18r` (+ `@keyframes shimmer-scan-18r`) — 1px absolute top, linear-gradient 90deg primary 60% center, 200% bg-size, 2.2s linear infinite scan.
+  6. `.ribbon-corner-18r` — absolute top:8px right:-28px, rotate(45deg), 80px wide, primary bg, primary-foreground text, z-index: 5, pointer-events: none. Parent needs `overflow: hidden`.
+  7. `.timeline-rail-18r` (+ `::before`) — `position: relative; padding-left: 28px;` with a `::before` 2px vertical fading line at left:10px.
+  8. `.timeline-dot-18r` — 12x12 absolute dot at left:4px top:6px, card bg, 2px primary border, 3px primary-halo box-shadow.
+  9. `.badge-dot-18r` — 6x6 inline-block, currentColor bg, 2px currentColor-25% halo.
+  10. `.elevated-button-18r` (+ `:hover` / `:active`) — base layered shadow, hover lifts translateY(-1px) + bigger shadow, active resets to 0. Transition: all 200ms cubic-bezier(0.16, 1, 0.3, 1).
+  11. `.hover-ripple-18r` (+ `::after` / `:hover::after`) — `position: relative; overflow: hidden;` with `::after` radial-gradient at `var(--x, 50%) var(--y, 50%)`, 15% primary → transparent at 60%, opacity 0→1 on hover (200ms). Followed the spec literally — no z-index on ::after, no `> *` rule (initially added a `> *` z-index:1 rule but removed it because it would have overridden the `absolute` positioning of the templates' ribbon/favorite-button and the smart-rec Card's accent stripe).
+  12. `.text-shimmer-18r` (+ `@keyframes text-shimmer-18r`) — 110deg linear-gradient foreground → primary-80% → foreground, 200% bg-size, background-clip: text, -webkit-text-fill-color: transparent, 3.5s ease-in-out infinite.
+  13. Shared `@media (prefers-reduced-motion: reduce)` block at the end — disables `animation`, `transition`, `transform` for every `-18r` class/pseudo-element, forces `.hero-spotlight-18r::before` and `.hover-ripple-18r::after` to `opacity: 0 !important`, and resets `.text-shimmer-18r` to solid `var(--foreground)` (so text remains readable when motion is reduced).
+
+**Phase 2 — applied the new classes surgically** (className additions only, no structural/behavior changes):
+
+1. **`src/components/smart-recommendations.tsx`** (3 surgical edits):
+   - Section H2: added `text-shimmer-18r` to the className — the "Smart Recommendations" text now has a sweeping shimmer.
+   - Sparkles icon: wrapped with `<span className="hero-spotlight-18r inline-flex rounded-full p-1">` so the icon gets a soft top-center glow on hover.
+   - Each recommendation `<Card>`: added `hover-ripple-18r elevated-button-18r` alongside the existing `card-hover-lift` — the cards now have a layered elevation shadow + subtle primary ripple on hover.
+
+2. **`src/components/activity-feed-panel.tsx`** (4 surgical edits):
+   - Header `<div>`: added `glass-panel-18r !rounded-none !border-x-0 !border-t-0` — frosted glass background with only the bottom border retained (Tailwind `!` overrides the class's 14px radius + 1px full border).
+   - "Clear all" button: added `elevated-button-18r`.
+   - Event list `<ul>`: added `timeline-rail-18r` — the ul now has a 28px left gutter with a fading vertical rail line.
+   - Each `<motion.li>`: changed `className` from `"overflow-hidden"` to `"relative"` (removed overflow-hidden so the dot can render in the gutter without being clipped), added a `<span className="timeline-dot-18r" style={{ left: '-24px', top: '18px' }} aria-hidden />` as the first child. The inline `left: -24px` positions the dot's left edge at x=4px from the ul (straddling the 2px rail line at left:10px); the inline `top: 18px` vertically centers the 12px dot on the row's 24px icon circle.
+   - "Live" footer indicator: replaced the existing `status-dot-pulse-16e h-1.5 w-1.5 rounded-full bg-emerald-500` span with `badge-dot-18r` inside a parent `<span className="... text-emerald-600 dark:text-emerald-400">` — the dot now uses `currentColor` (emerald) with a 25%-emerald halo. (Note: this replaced the pulsing animation; the dot is now a static halo'd dot, still clearly "live".)
+
+3. **`src/components/preferences-export-import.tsx`** (3 surgical edits):
+   - Main `<Card>`: added `hero-spotlight-18r` (alongside existing `depth-shadow-17r`) and changed `overflow-hidden` → `relative overflow-hidden` — the card now has a soft top-center glow on hover.
+   - Added a `<span className="shimmer-line-18r" aria-hidden />` as the first child of the Card (before CardHeader) — a 1px animated shimmer line scanning across the top edge.
+   - "Download JSON" button: added `elevated-button-18r` (alongside `btn-press-16e`).
+   - "Choose JSON file" button: added `elevated-button-18r` (alongside `btn-press-16e`).
+
+4. **`src/components/views/overview.tsx`** (2 surgical edits):
+   - Hero `<Card>`: added `hero-spotlight-18r` to the existing className (alongside `gradient-border-17r ambient-glow-17r ambient-blob-15d noise-overlay-16e`).
+   - Hero `<h2>`: added `text-shimmer-18r` to the className. The H2 already has an inline `backgroundImage` (white→sky gradient) + `-webkit-background-clip: text` + `color: transparent`; the class's `background-size: 200%` + `text-shimmer-18r` keyframes animate `background-position` 200%→-200%→200%, producing a subtle sweep of the existing inline gradient across the headline text. (The class's own gradient is overridden by the inline `backgroundImage`, which is fine — the sweep animation still applies to the inline gradient.)
+
+5. **`src/components/views/analytics.tsx`** (2 surgical edits in `KpiStatCard`):
+   - KPI stat `<Card>`: added `elevated-button-18r` (alongside `card-hover-lift`) — the 4 KPI cards now have a layered elevation shadow that lifts on hover.
+   - Delta indicator `<div>`: replaced the conditional `'text-emerald-600 dark:text-emerald-400'` (good) / `'text-destructive'` (bad) with `'stat-trend-up-18r'` / `'stat-trend-down-18r'`. The `good === null` case keeps `'text-muted-foreground'`. The existing TrendingUp/TrendingDown icons + "vs prev" muted span are preserved. The new classes add a pill background (12% emerald/rose), 9999px radius, 2px 8px padding, 11px/600, tabular-nums. The "vs prev" `<span className="text-muted-foreground">` overrides the parent pill color for that span, so the delta number is emerald/rose and "vs prev" is muted — a compact trend pill.
+
+6. **`src/components/views/templates.tsx`** (3 surgical edits):
+   - Added a `NEW_TEMPLATE_IDS` constant (`ReadonlySet<string>` with `'tpl-ligand-mpnn'` and `'tpl-soluble-mpnn'` — the two newest MPNN-variant templates, since `JobTemplate` has no `createdAt` field).
+   - Each template `<article>`: added `hover-ripple-18r` to the className — subtle primary ripple on hover.
+   - Inside each article, conditionally renders `<span className="ribbon-corner-18r" aria-label="New template">NEW</span>` when `NEW_TEMPLATE_IDS.has(template.id)`. The article already has `overflow-hidden`, so the ribbon's rotated corners clip cleanly against the card.
+
+7. **`src/components/layout/header.tsx`** (3 surgical edits):
+   - Notifications bell button: added `elevated-button-18r` (alongside `btn-press-16e icon-button-15d focus-ring-15d`).
+   - Help button: added `elevated-button-18r` (alongside `btn-press-16e focus-ring-15d`).
+   - "Take tour" button: added `elevated-button-18r` (alongside `btn-press-16e focus-ring-15d`).
+
+8. **`src/components/layout/sidebar.tsx`** (2 surgical edits):
+   - Brand `<Link>`: added `hero-spotlight-18r` to the className. (Note: applied to the Link wrapping the brand logo + text rather than the inner logo `<div>` — the inner div already has `ambient-blob-15d` which uses `::before`, and `hero-spotlight-18r` also uses `::before`; putting both on the same element would cause `hero-spotlight-18r::before` (later source order) to override `ambient-blob-15d::before`'s gradient/opacity but inherit its `width: 60%; height: 60%; filter: blur(28px)`, producing a broken 60%-sized blurred glow. Applying to the Link avoids the conflict and gives the entire brand area a soft top-center glow on hover.)
+   - Active nav item: expanded the `{active && <span className="sidebar-active-bar" aria-hidden />}` to render BOTH the existing `sidebar-active-bar` AND a new `<span className="badge-dot-18r text-primary absolute left-2 top-1/2 -translate-y-1/2" aria-hidden />`. The badge-dot is absolutely positioned at `left: 8px` (just right of the 3px active bar at `left: 0`) and vertically centered, so it doesn't shift the flex layout.
+
+**Verification (all 3 required checks pass):**
+- `bun run lint` → 0 errors, 0 warnings (clean exit code 0; eslint . produced no output).
+- `npx tsc --noEmit` → 11 errors, ALL pre-existing in unrelated files (websocket/server, image-edit, stock-analysis-skill, api/jobs cancel+run, command-palette, sidebar `m.variant` at line 227 — untouched by this task, mpnn-designer, rfd3-designer x3). 0 errors in any file I modified. The sidebar error at line 227 is in the Model status mini-list (`m.variant`); my sidebar edits were at lines 124 (brand Link) and 173-185 (nav active indicator) — line 227 is 40+ lines below my last edit.
+- `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/` → 200. Dev log shows clean compiles throughout (each edit hot-reloaded with "✓ Compiled in ~100-200ms", no errors).
+
+Stage Summary:
+- **Files modified: 9** (1 CSS + 8 TSX):
+  * `src/app/globals.css` (+250 lines, appended 12 classes + 2 keyframes + reduced-motion block).
+  * `src/components/smart-recommendations.tsx` (+5 lines: H2 class, Sparkles wrap, Card class).
+  * `src/components/activity-feed-panel.tsx` (+12 lines: header glass, Clear-all elevated, ul rail, li dot, Live badge-dot).
+  * `src/components/preferences-export-import.tsx` (+4 lines: Card hero-spotlight, shimmer-line span, 2 elevated buttons).
+  * `src/components/views/overview.tsx` (+2 lines: hero Card class, hero H2 class).
+  * `src/components/views/analytics.tsx` (+2 lines: KPI Card class, delta class swap).
+  * `src/components/views/templates.tsx` (+13 lines: NEW_TEMPLATE_IDS constant, isNew check, article class, ribbon span).
+  * `src/components/layout/header.tsx` (+3 lines: 3 elevated-button classes).
+  * `src/components/layout/sidebar.tsx` (+9 lines: brand Link class, active badge-dot span).
+- **Lint: PASS** (0 errors, 0 warnings).
+- **TypeScript: 0 new errors** in any modified file. 11 pre-existing errors in unrelated files (all documented in prior rounds).
+- **Dev server: HTTP 200** on `/`.
+- **12 new utility classes added** (suffix `-18r`): `hero-spotlight-18r`, `stat-trend-up-18r`, `stat-trend-down-18r`, `glass-panel-18r`, `shimmer-line-18r`, `ribbon-corner-18r`, `timeline-rail-18r`, `timeline-dot-18r`, `badge-dot-18r`, `elevated-button-18r`, `hover-ripple-18r`, `text-shimmer-18r`. Plus 2 keyframes (`shimmer-scan-18r`, `text-shimmer-18r`) and 1 shared `prefers-reduced-motion` block.
+- **Application choices / notes:**
+  1. **`hover-ripple-18r` ::after has no z-index** — followed the spec literally. Initially added a `z-index: 0` on ::after + a `.hover-ripple-18r > * { position: relative; z-index: 1 }` rule to stack children above the ripple, but removed both because the `> *` rule (unlayered, specificity 0,1,1) would override Tailwind's `.absolute` (layered, 0,1,0) on the templates' ribbon/favorite-button and the smart-rec Card's accent stripe, breaking their absolute positioning. The spec's design (no z-index) places the ::after on top of non-positioned content — the 15% primary tint is subtle enough that this is acceptable for a hover effect.
+  2. **Activity-feed timeline dot uses inline `left: -24px; top: 18px`** — the `timeline-rail-18r` class adds `padding-left: 28px` to the `<ul>`, which offsets the `<li>`s by 28px from the ul's left edge. The `timeline-dot-18r` class's default `left: 4px; top: 6px` (relative to the li) would place the dot at x=32px from the ul, overlapping the row's icon circle (at x=40px). The inline override positions the dot's left edge at x=4px from the ul (straddling the 2px rail line at left:10px) and vertically centers the 12px dot on the 24px icon. Also removed `overflow-hidden` from the `<motion.li>` (changed to `relative` only) so the dot at `left: -24px` (outside the li's left edge) isn't clipped. The Framer Motion exit animation (height→0 + opacity→0) still works without overflow-hidden; the opacity fade hides the content during the brief 0.18s collapse.
+  3. **Activity-feed "Live" dot replaced `status-dot-pulse-16e` with `badge-dot-18r`** — the spec said "replace the existing dot styles or add as additional class". Replaced. The pulsing animation is gone, but the dot now has a 25%-emerald halo (`box-shadow: 0 0 0 2px color-mix(... currentColor 25% ...)`) and uses `currentColor` (emerald-600/400) for both the dot and halo. Still clearly indicates "live".
+  4. **Activity-feed header `glass-panel-18r` with Tailwind `!` overrides** — the class sets `border-radius: 14px` and `border: 1px solid ...` (all sides). The header is a full-width strip inside the Popover, so I added `!rounded-none !border-x-0 !border-t-0` to keep only the bottom border and remove the radius. The frosted-glass background + inset highlight + outer shadow still apply, giving the header a refined frosted look. (The `backdrop-filter: blur` has minimal visible effect inside an opaque popover, but the other glass-panel properties still enhance the header visually.)
+  5. **Overview hero H2 `text-shimmer-18r` coexists with inline `backgroundImage`** — the H2 has an inline `style={{ backgroundImage: 'linear-gradient(135deg, ...)' }}` for a white→sky gradient. The class's `background` shorthand would normally override, but inline styles win, so the inline gradient stays. The class's `background-size: 200%` + `text-shimmer-18r` keyframes (animating `background-position` 200%→-200%→200%) still apply, producing a subtle sweep of the inline gradient across the headline. Not the "foreground→primary→foreground" shimmer the class intends, but a subtle animated highlight that matches the spec's instruction to add the class.
+  6. **Sidebar `hero-spotlight-18r` applied to the brand Link, not the logo div** — the logo `<div>` already has `ambient-blob-15d` (which uses `::before` with a floating-blob gradient). Both `ambient-blob-15d::before` and `hero-spotlight-18r::before` target the same pseudo-element; putting both on the same element causes the later-defined `hero-spotlight-18r::before` to win for overlapping properties (inset, background, opacity) while `ambient-blob-15d::before`'s non-overlapping properties (width: 60%, height: 60%, filter: blur(28px), animation: ambient-float) still apply — producing a broken 60%-sized blurred floating glow. Applying `hero-spotlight-18r` to the parent `<Link>` (which has no `::before` of its own) avoids the conflict and gives the entire brand area (logo + text) a soft top-center glow on hover.
+  7. **Sidebar active badge-dot is absolutely positioned** — added `absolute left-2 top-1/2 -translate-y-1/2` to the `badge-dot-18r` span so it sits just right of the 3px `sidebar-active-bar` (at left:0) without shifting the flex layout. Without absolute positioning, the dot would become a flex item, pushing the Icon and text rightward (layout shift, violating the "purely additive visual polish" constraint).
+  8. **Templates `NEW_TEMPLATE_IDS` hardcoded** — `JobTemplate` (in `src/lib/foundry-data.ts`) has no `createdAt`/`addedAt` field, so there's no way to dynamically identify "templates added in the last 7 days". Hardcoded the 2 newest MPNN-variant template IDs (`tpl-ligand-mpnn`, `tpl-soluble-mpnn`) as a reasonable stand-in. A future agent could add a `createdAt` field to `JobTemplate` and switch to a dynamic check.
+  9. **Analytics KPI delta — replaced color classes, kept icon + "vs prev"** — swapped `'text-emerald-600 dark:text-emerald-400'` → `'stat-trend-up-18r'` and `'text-destructive'` → `'stat-trend-down-18r'`. The `-18r` classes set `color` (emerald/rose OKLCH) + pill background + padding + radius. The existing `TrendingUp`/`TrendingDown` icons (lucide-react) are preserved (the spec mentioned `ArrowUpRight`/`ArrowDownRight` as the icon for the class, but the class itself can't inject an icon — it only styles; switching the icon would be a behavior change, out of scope). The `<span className="text-muted-foreground">vs prev</span>` is preserved — its `text-muted-foreground` overrides the parent pill's color for that span, so "vs prev" reads as muted gray inside the emerald/rose pill.
+  10. **No blue/indigo colors introduced** — all new colors use OKLCH values (`oklch(0.72 0.18 152)` emerald, `oklch(0.65 0.22 25)` rose) or `color-mix` with theme variables (`--primary`, `--foreground`, `--background`, `--border`, `--card`). No new npm dependencies — only existing shadcn/ui primitives and lucide-react icons already in the project.
+
+- **No blockers.** All 3 verification checks pass. The 12 new classes are purely additive (no existing `-14d`/`-14e`/`-15d`/`-16e`/`-17r` class was modified or removed). All animations respect `prefers-reduced-motion` via the shared media-query block. Next agent can proceed with any Round 19 tasks.
+
+
+---
+Task ID: 18-main (round 7 — Round 18 autonomous review)
+Agent: coordinator (autonomous cron webDevReview)
+Task: Round 18 — QA all 15 views, fix bugs, dispatch 3 parallel subagents for new features (Smart Recommendations, Activity Feed, Preferences Export/Import), then 1 styling polish subagent.
+
+Work Log:
+- Read /home/z/my-project/worklog.md (2166 lines) to confirm Round 17 state: 15 views (Overview, Jobs, Compare, Timeline, Pipeline, Analytics, Lineage, Templates, RFD3, RF3, MPNN, Checkpoints, Docs, Resources, Settings). Last additions: Resources view (Task 17), 10 polish utility classes (-17r suffix).
+- Verified dev server (port 3000), socket.io mini-service (port 3003), Caddy gateway (port 81) all running. Restarted Python supervisor + job-events service for stability.
+- bun run lint → 0 errors, 0 warnings (clean).
+- QA via agent-browser: cycled through all 15 views, took 15 screenshots saved to /home/z/my-project/download/round18-qa/. All views rendered HTTP 200 with proper H1 headings.
+- Discovered 1 bug during QA: Lineage view threw React duplicate-key console errors:
+    [error] Encountered two children with the same key `ln_mpnn_d8c047f8->ln_rf3_5cc82fe4`
+    [error] Encountered two children with the same key `ln_rfd3_2614c608->ln_rfd3na_d962e93d`
+  Root cause: lineage.tsx line 1527 used `key={`${e.from}->${e.to}`}` but the same job pair can have multiple edges (one per `kind` — sequence/backbone/workspace/sequential match), so two edges with different kinds but the same from->to pair collided.
+  Fix: included `kind` in the React key — `key={`${e.from}->${e.to}:${e.kind}`}`. Also updated the matching EdgeTooltip lookup at line 2097 to use the same key format.
+  Verified after fix: navigated to Lineage view, no console errors.
+
+- Dispatched 3 parallel subagents (Tasks 18-a, 18-b, 18-c) for new features, each on disjoint files:
+  - 18-a: Smart Recommendations widget on Overview (10 recommendation rules)
+  - 18-b: Activity Feed panel for job lifecycle events (replaces Notifications popover body)
+  - 18-c: Preferences export/import feature (JSON download/upload in Settings)
+  All 3 completed cleanly with 0 lint errors.
+
+- Dispatched 1 styling polish subagent (Task 18-d) for the mandatory styling improvements:
+  - Added 12 new utility classes (suffix `-18r`) to globals.css
+  - Applied classes surgically to 8 files (smart-recommendations, activity-feed-panel, preferences-export-import, overview, analytics, templates, header, sidebar)
+
+- Verification after all subagents:
+  * bun run lint → 0 errors, 0 warnings.
+  * npx tsc --noEmit → 0 new errors in modified files (11 pre-existing errors in unrelated files, all documented).
+  * curl http://localhost:3000/ → HTTP 200.
+  * agent-browser end-to-end: cycled through all 15 views again, took final screenshots. Zero console errors anywhere.
+  * VLM verification of 3 key screenshots:
+    - Overview scrolled to Smart Recommendations: confirmed 3 recommendation cards visible with colored icons, "LOW" priority badges, descriptive text, and CTA buttons.
+    - Settings Export/Import section: confirmed "Download JSON" green button + "Choose JSON file" white button, both with proper icons and descriptive text.
+    - Lineage view: confirmed force-directed graph renders cleanly, no error messages, no broken UI.
+
+Bug fixes done by main agent directly:
+1. **Lineage view duplicate React keys** (described above) — included `kind` in the key. Verified zero console errors after fix.
+
+New features delivered this round:
+
+1. **Smart Recommendations widget** (Task 18-a) — 1 new file + 1 modified
+   - `src/components/smart-recommendations.tsx` (~495 lines) — SmartRecommendations component + analyzeJobs pure function. 10 recommendation rules:
+     1. Failed jobs cluster (≥3 failed in 24h) → high/rose → Jobs
+     2. Stuck queued jobs (>30min) → high/amber → Jobs
+     3. Long-running jobs (>10min still running) → medium/amber → Jobs
+     4. Low confidence designs (pLDDT<70) → medium/sky → Compare
+     5. High-confidence success (≥2 jobs pLDDT>85) → low/emerald → Compare
+     6. No recent activity (0 jobs in 48h + ≥3 total) → medium/teal → Templates
+     7. Model not used recently (7+ days) → low/violet → designer
+     8. Compare candidates (≥2 completed of same model) → low/violet → Compare
+     9. New user (0 total jobs) → high/emerald → RFD3 designer (early-exit)
+     10. Pipeline opportunity (≥1 RFD3 + ≥1 MPNN + ≥1 RF3 completed, no saved pipeline) → low/teal → Pipeline Builder
+   - Horizontal scrollable card row with Framer Motion stagger entrance.
+   - Each card: 4px left-edge accent stripe (tone color), tinted icon circle, priority badge, title + line-clamp-2 description, full-width ghost action button.
+   - SSR-safe (mounted flag) + hydration-safe.
+   - Integrated into overview.tsx immediately before "Recent jobs" section.
+
+2. **Activity Feed panel** (Task 18-b) — 4 new files + 2 modified
+   - `src/lib/activity-feed.ts` (~171 lines) — ActivityEvent type, MAX_EVENTS=100, load/save/add/clear functions, formatRelativeTime helper. localStorage key `foundry:activity-feed`.
+   - `src/hooks/use-activity-feed.ts` (~147 lines) — Zustand store: events, unreadCount, subscribedJobIds. Actions: hydrate, pushEvent, markAllRead, clearAll, subscribeToJob/unsubscribeFromJob.
+   - `src/components/activity-feed-panel.tsx` (~363 lines) — Renders inside existing Notifications popover. Header with unread count badge + Clear-all button (useConfirmDestructive). Filter chips (All/Created/Running/Completed/Failed multi-select ToggleGroup). Scrollable list with Framer Motion AnimatePresence row transitions. Per-row: tinted icon circle, title, "{eventType} · {relative time}" subtitle, ModelTypeBadge, optional details line. Click → setPendingJobId + setActiveView('jobs'). Empty state with Zap icon. Live footer with green pulse dot.
+   - `src/components/activity-feed-watcher.tsx` (~218 lines) — Renders nothing. Subscribes to useJobs() polling. Diffs against prevJobsRef (Map<jobId,Job>). Fires pushEvent for: new id → 'created'; queued→running → 'started'; →completed → 'completed' (details: "{dur}s · pLDDT {val}"); →failed → 'failed' (details: last log line); →cancelled → 'cancelled'; running→running with ≥25pp progress delta → 'progress'. First-snapshot seeding prevents spamming pre-existing jobs.
+   - Surgical edits: header.tsx (NotificationsButton now controls Popover via notifOpen/setNotifOpen, calls markAllRead on open, renders <ActivityFeedPanel /> as body, adds red dot when unreadCount>0); page.tsx (mounts <ActivityFeedWatcher />).
+
+3. **Preferences export/import** (Task 18-c) — 2 new files + 1 modified
+   - `src/lib/preferences-bundle.ts` (~400 lines) — PreferencesBundle interface (version, exportedAt, preferences, favorites, recents, savedSearches, tourCompleted). buildPreferencesBundle() collects from 4 foundry:* localStorage keys. downloadPreferencesBundle() generates JSON Blob + temporary <a> + filename `foundry-preferences-YYYY-MM-DD-HHmm.json`. importPreferencesBundle(jsonString) validates structure (per-field preferences validation, array type checks for favorites/recents/savedSearches), writes back with merge semantics (union+dedupe favorites/recents, replace savedSearches if bundle has any, replace preferences wholesale). validateBundleStructure type guard. clearAllFoundryLocalStorage() helper.
+   - `src/components/preferences-export-import.tsx` (~259 lines) — Card with 3 sections (Export, Import, Reset). Export: "Download JSON" button with summary "Includes: preferences (10 fields), favorites (N), recents (N), saved searches (N)". Import: hidden file input + visible "Choose JSON file" button + FileReader + Alert explaining merge semantics. Reset: rose-tinted ghost button wired through useConfirmDestructive → clears all foundry:* keys → reload. Uses depth-shadow-17r + stagger-fade-17r + icon-tile-17r + divider-gradient-15d.
+   - Surgical edit: settings.tsx (insert <PreferencesExportImport /> immediately after <PreferencesSection />).
+
+4. **Styling polish round 18** (Task 18-d) — 1 CSS file extended + 8 files modified
+   - globals.css appended ~250 lines with 12 new `-18r` utility classes + 2 keyframes + shared prefers-reduced-motion block:
+     1. `.hero-spotlight-18r` — radial-gradient top-center glow via ::before, opacity 0→1 on hover.
+     2. `.stat-trend-up-18r` — emerald-600 OKLCH pill with ArrowUpRight icon.
+     3. `.stat-trend-down-18r` — rose-600 OKLCH pill with ArrowDownRight icon.
+     4. `.glass-panel-18r` — frosted glass with backdrop-filter blur+saturate + inset highlight + soft shadow.
+     5. `.shimmer-line-18r` — 1px-tall animated shimmer line that scans horizontally (2.2s linear infinite).
+     6. `.ribbon-corner-18r` — 80px diagonal corner ribbon for "NEW" badges (needs parent overflow:hidden).
+     7. `.timeline-rail-18r` — vertical rail with fading gradient line via ::before.
+     8. `.timeline-dot-18r` — 12x12 dot on the rail with box-shadow halo.
+     9. `.badge-dot-18r` — 6x6 status dot indicator with currentColor + soft halo.
+     10. `.elevated-button-18r` — premium elevated button with 2-layer shadow, translateY(-1px) on hover, reset on active.
+     11. `.hover-ripple-18r` — radial-gradient ripple via ::after, opacity 0→1 on hover.
+     12. `.text-shimmer-18r` — animated gradient text (110deg, 3.5s ease-in-out infinite).
+   - Applied to:
+     * smart-recommendations.tsx — H2 text-shimmer, Sparkles icon hero-spotlight, cards hover-ripple + elevated-button.
+     * activity-feed-panel.tsx — header glass-panel, Clear-all elevated-button, ul timeline-rail, per-row timeline-dot, Live badge-dot.
+     * preferences-export-import.tsx — Card hero-spotlight, both buttons elevated-button, shimmer-line top accent.
+     * overview.tsx — hero Card hero-spotlight, hero H2 text-shimmer.
+     * analytics.tsx — 4 KPI cards elevated-button, delta indicators stat-trend-up/down.
+     * templates.tsx — Article hover-ripple, NEW_TEMPLATE_IDS ribbon-corner on 2 hardcoded templates.
+     * header.tsx — Notifications/Help/Take-tour buttons elevated-button.
+     * sidebar.tsx — brand Link hero-spotlight, active nav items badge-dot.
+
+5. **Cross-cutting integration**:
+   - No new views added this round (still 15 views).
+   - No new sidebar entries, command palette entries, or shortcuts needed (the 3 features integrate into existing views/headers).
+   - Dev server stable via Python supervisor.
+   - Socket.io mini-service running on port 3003.
+
+Verification:
+- `bun run lint` → 0 errors, 0 warnings (clean).
+- `npx tsc --noEmit` → 0 new errors in modified files (11 pre-existing errors in unrelated files: websocket/server, image-edit, stock-analysis-skill, api/jobs cancel+run routes, command-palette, sidebar variant, mpnn-designer, rfd3-designer x3 — all documented in prior rounds).
+- `curl http://localhost:3000/` → HTTP 200 (135KB HTML, contains "Smart Recommendations" heading).
+- `curl http://localhost:3000/api/jobs|models|presets` → all HTTP 200.
+- `curl http://localhost:3003/socket.io/?EIO=4&transport=polling` → HTTP 200 (socket.io alive).
+- agent-browser end-to-end: cycled through all 15 views twice (before + after subagent work). Final pass: ZERO console errors across all 15 views. ZERO page errors.
+- VLM verification of 3 key screenshots:
+  * Overview (scrolled to Smart Recommendations): "Yes, there are recommendation cards in the 'Smart Recommendations' section. The visible titles of these cards are: 1. Strong designs to compare, 2. Try LigandMPNN for ligand-bound sequence design, 3. Compare your RF3 designs."
+  * Settings Export/Import: "Export preferences section: Yes. Button: A green Download JSON button... Import preferences section: Yes. Button: A white Choose JSON file button..."
+  * Lineage view (after fix): "There is a force-directed graph... no visible error messages or broken UI elements."
+- 19 screenshots saved to /home/z/my-project/download/round18-qa/.
+
+Stage Summary:
+- 1 bug fixed: Lineage view duplicate React keys (included `kind` in the key — was `${e.from}->${e.to}`, now `${e.from}->${e.to}:${e.kind}`). Also updated matching EdgeTooltip lookup.
+- 7 new files created this round (~2050 lines of new code):
+  * src/components/smart-recommendations.tsx (~495 lines)
+  * src/lib/activity-feed.ts (~171 lines)
+  * src/hooks/use-activity-feed.ts (~147 lines)
+  * src/components/activity-feed-panel.tsx (~363 lines)
+  * src/components/activity-feed-watcher.tsx (~218 lines)
+  * src/lib/preferences-bundle.ts (~400 lines)
+  * src/components/preferences-export-import.tsx (~259 lines)
+- 11 existing files modified:
+  * src/components/views/lineage.tsx (bug fix — 2 surgical edits, ~3 lines changed)
+  * src/components/views/overview.tsx (insert <SmartRecommendations />, +5 lines)
+  * src/components/views/settings.tsx (insert <PreferencesExportImport />, +2 lines)
+  * src/components/layout/header.tsx (NotificationsButton rework, -97/+31 lines net)
+  * src/app/page.tsx (mount <ActivityFeedWatcher />, +2 lines)
+  * src/app/globals.css (appended ~250 lines with 12 new -18r utility classes)
+  * src/components/smart-recommendations.tsx, activity-feed-panel.tsx, preferences-export-import.tsx (className additions for polish)
+  * src/components/views/analytics.tsx, templates.tsx (className additions for polish)
+  * src/components/layout/sidebar.tsx (brand + active nav polish)
+- 12 new CSS utility classes added (-18r suffix), all respecting prefers-reduced-motion.
+- Lint status: PASS (0 errors, 0 warnings).
+- TypeScript: 0 new errors in modified files.
+- Total project views: still 15 (no new view this round — focused on widgets + panels + bug fix + polish).
+- Real CLI surface preserved: foundry install/list, rfd3 design, rf3 fold, mpnn/ligandmpnn — all still simulated through /api/jobs/[id]/run with the same Hydra-style key=value overrides.
+
+Unresolved issues / risks:
+- **agent-browser instability persists** — Kata sandbox kills the dev server periodically. Python supervisor auto-restarts within 1-5s. The cron-based webDevReview job should ensure supervisor.py is running.
+- **LiveLogStream still shows "disconnected" in local :3000 testing** — by design, needs the Caddy gateway on port 81 to route `?XTransformPort=3003` to the socket.io service. Not a regression.
+- **Smart Recommendations Rule 1 (failed jobs) doesn't auto-filter Jobs view** — would require adding a `jobsStatusFilter` field to the store. Currently just navigates to Jobs view; user has to filter manually. Low priority.
+- **Activity Feed doesn't integrate with socket.io for sub-second progress events** — Task 18-b intentionally skipped this per spec. The `subscribedJobIds` Set is in place for a future real-time wiring. Progress events come from useJobs() polling diff with ≥25pp delta.
+- **First-snapshot seeding means a page-refresh-after-job-created won't fire 'created' event** — by design (otherwise every pre-existing job would spam the feed on every load). Only jobs created AFTER the tab's mount fire 'created'.
+- **Templates "NEW" ribbons are hardcoded to 2 template IDs** — `JobTemplate` has no `createdAt` field. A future enhancement could add a `createdAt` ISO timestamp to JobTemplate and compute "new" dynamically (e.g., within last 7 days).
+- **F8 keyboard shortcut for Notifications bell is NOT wired** — the existing button never had it; the store has `notifOpen`/`setNotifOpen` ready. A 2-line addition to shortcuts-overlay.tsx's keyboard handler map would wire F8.
+
+Recommended next-phase priorities:
+- Wire F8 keyboard shortcut for the Notifications popover (2-line addition to shortcuts-overlay.tsx).
+- Add `jobsStatusFilter` field to the store so Smart Recommendations Rule 1 can auto-filter Jobs view to "failed".
+- Wire Activity Feed to socket.io for sub-second progress events (use subscribedJobIds Set).
+- Add `createdAt` ISO timestamp to JobTemplate so "NEW" ribbons are computed dynamically.
+- Implement real Pipeline Builder execution (currently visualizes the DAG but doesn't run it).
+- Replace simulated job runs with real CLI calls (shell out to `foundry`/`rfd3`/`rf3`/`mpnn` in production mode).
+- Add a "Compare presets" feature in the Templates view (side-by-side preset diff).
+- Add Internationalization (i18n) framework — currently all strings are hardcoded English.
+- Add a "Theme Editor" extension that lets users define gradient presets (not just single accent colors).
+- Add a "Job Diff" view that shows the difference between two completed jobs' input payloads and CLI args.

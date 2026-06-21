@@ -121,7 +121,7 @@ export function Sidebar() {
       >
         {/* Brand */}
         <div className="flex items-center justify-between gap-2 border-b px-5 py-5">
-          <Link href="/" className="focus-ring-15d flex items-center gap-3">
+          <Link href="/" className="hero-spotlight-18r focus-ring-15d flex items-center gap-3">
             <div className="ambient-blob-15d relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary to-chart-2 text-primary-foreground shadow-sm">
               <Dna className="h-5 w-5" />
               {/* Subtle inner glow ring */}
@@ -170,7 +170,19 @@ export function Sidebar() {
                           : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
                       )}
                     >
-                      {active && <span className="sidebar-active-bar" aria-hidden />}
+                      {active && (
+                        <>
+                          <span className="sidebar-active-bar" aria-hidden />
+                          {/* Task 18-d — extra primary dot cue next to the
+                              active bar for additional visual emphasis.
+                              Absolutely positioned so it doesn't shift the
+                              flex layout (sits just right of the 3px bar). */}
+                          <span
+                            className="badge-dot-18r text-primary absolute left-2 top-1/2 -translate-y-1/2"
+                            aria-hidden
+                          />
+                        </>
+                      )}
                       <Icon
                         className={cn(
                           'mt-0.5 h-4 w-4 shrink-0',

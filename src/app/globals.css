@@ -1567,3 +1567,253 @@ body.tooltips-disabled [data-radix-tooltip] {
     transform: none !important;
   }
 }
+
+/* =========================================================================
+   ROUND 18 — Task 18-d styling polish (suffix `-18r`)
+   12 new additive utility classes. None of these collide with prior rounds'
+   `-14d` / `-14e` / `-15d` / `-16e` / `-17r` classes. All animations honor
+   the prefers-reduced-motion block at the bottom of this section.
+   ========================================================================= */
+
+/* --- 1. Hero spotlight — radial glow on hero cards ------------------ */
+.hero-spotlight-18r {
+  position: relative;
+  isolation: isolate;
+}
+.hero-spotlight-18r::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(
+    60% 80% at 50% 0%,
+    color-mix(in oklch, var(--primary) 18%, transparent) 0%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.hero-spotlight-18r:hover::before {
+  opacity: 1;
+}
+
+/* --- 2. Stat trend up — green pill with ArrowUpRight ---------------- */
+.stat-trend-up-18r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: oklch(0.72 0.18 152);
+  background: color-mix(in oklch, oklch(0.72 0.18 152) 12%, transparent);
+  border-radius: 9999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+/* --- 3. Stat trend down — rose pill with ArrowDownRight ------------- */
+.stat-trend-down-18r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: oklch(0.65 0.22 25);
+  background: color-mix(in oklch, oklch(0.65 0.22 25) 12%, transparent);
+  border-radius: 9999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+/* --- 4. Glass panel — frosted double-layer ------------------------- */
+.glass-panel-18r {
+  background: color-mix(in oklch, var(--background) 65%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid color-mix(in oklch, var(--border) 50%, transparent);
+  border-radius: 14px;
+  box-shadow:
+    0 1px 0 0 color-mix(in oklch, white 8%, transparent) inset,
+    0 8px 24px -8px color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+/* --- 5. Shimmer line — 1px animated top-of-card accent ------------- */
+.shimmer-line-18r {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklch, var(--primary) 60%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer-scan-18r 2.2s linear infinite;
+  pointer-events: none;
+}
+@keyframes shimmer-scan-18r {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* --- 6. Ribbon corner — diagonal "NEW" / "BETA" badge -------------- */
+/* Parent MUST have `overflow: hidden` for the ribbon to clip cleanly. */
+.ribbon-corner-18r {
+  position: absolute;
+  top: 8px;
+  right: -28px;
+  transform: rotate(45deg);
+  transform-origin: center;
+  width: 80px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 0;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 2px 6px color-mix(in oklch, var(--primary) 30%, transparent);
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* --- 7. Timeline rail — vertical fading line for activity feed ----- */
+.timeline-rail-18r {
+  position: relative;
+  padding-left: 28px;
+}
+.timeline-rail-18r::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklch, var(--primary) 30%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+
+/* --- 8. Timeline dot — 12x12 dot on the rail ----------------------- */
+.timeline-dot-18r {
+  position: absolute;
+  left: 4px;
+  top: 6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--card);
+  border: 2px solid var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 15%, transparent);
+  pointer-events: none;
+}
+
+/* --- 9. Badge dot — tiny 6x6 status dot ---------------------------- */
+.badge-dot-18r {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+  box-shadow: 0 0 0 2px color-mix(in oklch, currentColor 25%, transparent);
+}
+
+/* --- 10. Elevated button — premium pressable lift ------------------ */
+.elevated-button-18r {
+  position: relative;
+  isolation: isolate;
+  transition: all 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow:
+    0 1px 2px color-mix(in oklch, var(--foreground) 8%, transparent),
+    0 2px 4px color-mix(in oklch, var(--foreground) 6%, transparent);
+}
+.elevated-button-18r:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 12px color-mix(in oklch, var(--foreground) 12%, transparent),
+    0 2px 4px color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+.elevated-button-18r:active {
+  transform: translateY(0);
+}
+
+/* --- 11. Hover ripple — soft radial glow following the cursor ------ */
+.hover-ripple-18r {
+  position: relative;
+  overflow: hidden;
+}
+.hover-ripple-18r::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at var(--x, 50%) var(--y, 50%),
+    color-mix(in oklch, var(--primary) 15%, transparent) 0%,
+    transparent 60%
+  );
+  opacity: 0;
+  transition: opacity 200ms;
+  pointer-events: none;
+}
+.hover-ripple-18r:hover::after {
+  opacity: 1;
+}
+
+/* --- 12. Text shimmer — sweeping shimmer on headline text ---------- */
+.text-shimmer-18r {
+  background: linear-gradient(
+    110deg,
+    var(--foreground) 30%,
+    color-mix(in oklch, var(--primary) 80%, var(--foreground)) 50%,
+    var(--foreground) 70%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: text-shimmer-18r 3.5s ease-in-out infinite;
+}
+@keyframes text-shimmer-18r {
+  0%, 100% { background-position: 200% 0; }
+  50% { background-position: -200% 0; }
+}
+
+/* --- prefers-reduced-motion — disable all Task 18-r animations ----- */
+@media (prefers-reduced-motion: reduce) {
+  .hero-spotlight-18r::before,
+  .hero-spotlight-18r:hover::before,
+  .shimmer-line-18r,
+  .ribbon-corner-18r,
+  .timeline-rail-18r::before,
+  .timeline-dot-18r,
+  .elevated-button-18r,
+  .elevated-button-18r:hover,
+  .elevated-button-18r:active,
+  .hover-ripple-18r::after,
+  .hover-ripple-18r:hover::after,
+  .text-shimmer-18r {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+  .hero-spotlight-18r::before,
+  .hero-spotlight-18r:hover::before,
+  .hover-ripple-18r::after,
+  .hover-ripple-18r:hover::after {
+    opacity: 0 !important;
+  }
+  .text-shimmer-18r {
+    -webkit-text-fill-color: var(--foreground) !important;
+    color: var(--foreground) !important;
+  }
+}

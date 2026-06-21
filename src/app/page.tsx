@@ -24,6 +24,7 @@ import { CommandPalette } from '@/components/command-palette';
 import { ShortcutsOverlay } from '@/components/shortcuts-overlay';
 import { HelpOverlay } from '@/components/help-overlay';
 import { OnboardingTour } from '@/components/onboarding-tour';
+import { ActivityFeedWatcher } from '@/components/activity-feed-watcher';
 import { PageSkeleton } from '@/components/skeletons';
 import { PageTransition } from '@/components/page-transition';
 
@@ -127,6 +128,7 @@ export default function Home() {
       <ShortcutsOverlay />
       <HelpOverlay />
       <OnboardingTour />
+      <ActivityFeedWatcher />
     </div>
   );
 }

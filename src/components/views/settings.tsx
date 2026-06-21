@@ -64,6 +64,7 @@ import {
   useResetPreferences,
   useUpdatePreferences,
 } from '@/hooks/use-preferences';
+import { PreferencesExportImport } from '@/components/preferences-export-import';
 
 export function SettingsView() {
   const { checkpointDir, setCheckpointDir } = useAppStore();
@@ -81,6 +82,7 @@ export function SettingsView() {
   return (
     <div className="space-y-6">
       <PreferencesSection />
+      <PreferencesExportImport />
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Checkpoint dir" value={<span className="font-mono text-xs">{dir}</span>} icon={FolderTree} />
         <Stat label="Env vars" value={Object.keys(envVars).length} icon={FileCog} />

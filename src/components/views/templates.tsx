@@ -132,6 +132,18 @@ const CATEGORY_LABELS: Record<JobTemplateCategory, string> = {
 
 const DIFFICULTIES: JobTemplateDifficulty[] = ['beginner', 'intermediate', 'advanced'];
 
+/**
+ * Template IDs flagged as "NEW" for the corner ribbon (Task 18-d). The
+ * `JobTemplate` type has no `createdAt` field, so we hardcode the most
+ * recently-added MPNN variant templates as a stand-in. These are the last
+ * two entries in the RFD3/MPNN template list (LigandMPNN + SolubleMPNN
+ * specialized use-cases), representing the newest model variants shipped.
+ */
+const NEW_TEMPLATE_IDS: ReadonlySet<string> = new Set<string>([
+  'tpl-ligand-mpnn',
+  'tpl-soluble-mpnn',
+]);
+
 const DIFFICULTY_META: Record<
   JobTemplateDifficulty,
   { label: string; cls: string; dot: string }
@@ -740,14 +752,23 @@ function TemplateCard({
   const Icon = TEMPLATE_ICONS[template.icon] ?? Atom;
   const accentVar = MODEL_CHART_VAR[template.modelType];
   const diffMeta = DIFFICULTY_META[template.difficulty];
+  const isNew = NEW_TEMPLATE_IDS.has(template.id);
 
   return (
     <article
       className={cn(
         'group relative flex flex-col overflow-hidden rounded-lg border bg-card',
-        'depth-shadow-17r card-hover-lift tilt-card hover-lift-16e',
+        'depth-shadow-17r card-hover-lift tilt-card hover-lift-16e hover-ripple-18r',
       )}
     >
+      {/* "NEW" corner ribbon (Task 18-d) — only on templates in the
+          NEW_TEMPLATE_IDS set. The article already has overflow-hidden
+          so the ribbon's rotated corners clip cleanly against the card. */}
+      {isNew && (
+        <span className="ribbon-corner-18r" aria-label="New template">
+          NEW
+        </span>
+      )}
       {/* Favorite toggle (Task 16-b) — absolute top-right so it doesn't
           interfere with the title/icon header layout. Stops propagation so
           clicking the star never triggers the card body / preview button. */}
