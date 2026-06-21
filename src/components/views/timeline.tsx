@@ -465,7 +465,7 @@ function GanttChart({ jobs, range, onSelect }: GanttChartProps) {
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-muted-foreground">
             <Clock className="h-3 w-3" />
-            <span className="font-mono">{fmtDuration(getJobDuration(hoverJob, now))}</span>
+            <span className="stat-pill-21r font-mono">{fmtDuration(getJobDuration(hoverJob, now))}</span>
             <span>·</span>
             <span>{new Date(getJobStart(hoverJob)).toLocaleString()}</span>
           </div>
@@ -789,7 +789,7 @@ export function TimelineView() {
   return (
     <div className="space-y-6 animate-fade-in-up">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="view-hero-21r flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Activity Timeline</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
@@ -960,6 +960,8 @@ export function TimelineView() {
               <GanttChart jobs={filtered} range={range} onSelect={handleSelect} />
             </CardContent>
           </Card>
+
+          <hr className="section-divider-21r" aria-hidden="true" />
 
           {/* Heatmap */}
           <Card>

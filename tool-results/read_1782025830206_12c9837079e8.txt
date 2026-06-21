@@ -1,0 +1,252 @@
+     1→     1→3664 /home/z/my-project/worklog.md
+     2→     2→---LAST 250 LINES---
+     3→     3→
+     4→     4→Work Log:
+     5→     5→- Read /home/z/my-project/worklog.md tail (Round 20-b + 20-c entries) to confirm project state. Task 20-b delivered Jobs Tags filter + Pin. Task 20-c delivered Markdown export + Quick-Start pipeline command + JobReportExport component (mounted in Jobs view by main agent in Phase 2). Both confirmed 3 pre-existing TS errors only.
+     6→     6→- Read /home/z/my-project/src/app/globals.css tail (the `-19r` block at lines 1821-2069) to learn the established pattern: section header comment block + numbered class comments + shared `@media (prefers-reduced-motion: reduce)` block at the bottom that disables animation/transition/transform on the animated classes.
+     7→     7→- Read the 11 component files to inventory current state and plan surgical applications:
+     8→     8→  * overview.tsx — `FavoriteTemplatesSection` at line 548 renders favorite template pill buttons (inline classes) + a "No favorites yet" empty state with a Star icon in a `h-10 w-10 rounded-full bg-amber-500/10` container.
+     9→     9→  * recent-templates-row.tsx — section header at line 144 has a bare `Clock` icon (h-4 w-4 text-muted-foreground). No divider between header and cards row.
+    10→    10→  * templates.tsx — "Favorites only" filter button at line 446 with conditional active styling (amber). No real tabs; the filter button is the closest tab-like element.
+    11→    11→  * settings.tsx — `PreferencesSection` + `PreferencesExportImport` + `<hr className="divider-dots-19r">` at line 86 (between Export/Import and Stat row). 5 `Switch` usages (ToggleRow at line 215 + 4 PrefRow Switches).
+    12→    12→  * smart-recommendations.tsx — `Card` at line 462 with absolute tone stripe + `badge-glow-19r` on high-priority Badge. Sparkles header icon at line 420 in a `hero-spotlight-18r inline-flex rounded-full p-1` span.
+    13→    13→  * activity-feed-panel.tsx — `Live` indicator at line 291-297 with `badge-dot-18r` dot. `visible.length` count at line 287 in a `font-mono tabular-nums text-foreground/80` span.
+    14→    14→  * preferences-export-import.tsx — `Download` section icon at line 157 (bare `h-4 w-4 text-primary`). No copy-to-clipboard button.
+    15→    15→  * compare.tsx — 3 `ToggleGroupItem` (Metrics/Radar/Diff) at lines 1120-1131 with `tab-underline-16e`. "Copy as JSON" button at line 1134 (only visible when viewMode === 'diff' && diffData). `keyMetric.value` at line 1552 in `font-mono text-lg font-semibold tabular-nums text-primary` div.
+    16→    16→  * analytics.tsx — KPI value at line 250 in `metric-value-glow-15d mt-1 text-2xl font-semibold tabular-nums` div. `AnalyticsSkeleton` at line 1516 with `.skeleton` placeholders.
+    17→    17→  * sidebar.tsx — Brand logo container at line 125 with `ambient-blob-15d ... rounded-xl bg-gradient-to-br from-primary to-chart-2`. Footer "shortcuts" button at line 263 with `underline hover:text-foreground`.
+    18→    18→  * header.tsx — `⌘K` kbd at line 90 with `rounded border bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground`. h1 view title at line 72.
+    19→    19→
+    20→    20→CSS phase (src/app/globals.css, APPEND-only, +282 lines at lines 2071-2352):
+    21→    21→- Added the ROUND 20 header comment block.
+    22→    22→- Added 12 utility classes (favorite-pill-20r, section-rule-20r, icon-badge-20r, kbd-key-20r, tab-active-glow-20r, skeleton-shimmer-20r, toast-accent-20r, metric-value-20r, breadcrumb-link-20r, empty-state-icon-20r, copy-button-20r, toggle-switch-20r). All use OKLCH color tokens via `var(--*)` — NO blue/indigo. Gradients use `var(--primary)` (emerald), `var(--chart-1)` (emerald), `var(--chart-2)` (teal). Success state on copy-button-20r uses `oklch(0.65 0.16 145)` (emerald).
+    23→    23→- icon-badge-20r is intentionally minimal — only sets `display: inline-flex` + centering + 1px primary-tinted border + inset top shadow. Does NOT force dimensions/border-radius/background/color so it composes cleanly on top of existing containers (sidebar brand logo gradient) AND on fresh wrappers (paired with `bg-primary/10 text-primary rounded-md h-{n} w-{n}` Tailwind utilities).
+    24→    24→- empty-state-icon-20r uses `currentColor` for the ring borders so the rings inherit the consumer's text color (e.g. amber for the Star empty-state). Only sets the structural frame — consumer sets bg/color/dimensions.
+    25→    25→- metric-value-20r is font-size-agnostic — sets `tabular-nums` + `font-weight: 600` + primary→chart-1 gradient text via `background-clip: text`. Consumer sets font-size.
+    26→    26→- toast-accent-20r uses `border-image` for a real gradient border (not a pseudo-element overlay).
+    27→    27→- Added the shared `@media (prefers-reduced-motion: reduce)` block at the bottom of the section, disabling animation/transition/transform on every animated `-20r` class + pinning the empty-state rings to `opacity: 0.5`.
+    28→    28→
+    29→    29→Application phase (12 component files, 1-3 surgical touches each):
+    30→    30→- overview.tsx: replaced inline pill classes on favorite template buttons with `favorite-pill-20r btn-press`. Replaced the empty-state Star icon container with `empty-state-icon-20r h-14 w-14 bg-amber-500/10 text-amber-600 dark:text-amber-400` (enlarged from h-10 w-10, amber tint preserved).
+    31→    31→- recent-templates-row.tsx: wrapped Clock icon in `icon-badge-20r mt-0.5 flex h-8 w-8 shrink-0 rounded-md bg-primary/10 text-primary` span. Inserted `<hr className="section-rule-20r" aria-hidden />` between section header and the cards row / empty state.
+    32→    32→- templates.tsx: added `tab-active-glow-20r` conditionally to the "Favorites only" filter button's active state via `cn()` (alongside the existing amber bg/border classes).
+    33→    33→- settings.tsx: inserted `<hr className="section-rule-20r" aria-hidden />` between `<PreferencesSection />` and `<PreferencesExportImport />`. Added `className="toggle-switch-20r"` to the Animations toggle `Switch`.
+    34→    34→- smart-recommendations.tsx: added `icon-badge-20r` alongside `hero-spotlight-18r` on the Sparkles header span (reshaped to `inline-flex h-6 w-6 rounded-md bg-primary/10 text-primary`). Added `toast-accent-20r` conditionally to the high-priority recommendation `Card` (via `cn()`).
+    35→    35→- activity-feed-panel.tsx: added `metric-value-20r` to the `visible.length` count span (removed redundant `tabular-nums`). Added `skeleton-shimmer-20r` alongside `badge-dot-18r` on the Live indicator dot.
+    36→    36→- preferences-export-import.tsx: wrapped the Download section icon in `icon-badge-20r flex h-7 w-7 rounded-md bg-primary/10 text-primary` span.
+    37→    37→- compare.tsx: added `tab-active-glow-20r` conditionally to each `ToggleGroupItem` via `cn()` (conditional on `viewMode === 'metrics' | 'radar' | 'diff'`). Added `copy-button-20r` className to the "Copy as JSON" button. Replaced the `keyMetric.value` div classes with `metric-value-20r mt-0.5 font-mono text-lg`.
+    38→    38→- analytics.tsx: added `metric-value-20r` alongside `metric-value-glow-15d` on the KPI value div (removed redundant `font-semibold tabular-nums`). Added `skeleton-shimmer-20r` alongside `skeleton` on one KPI value skeleton placeholder in `AnalyticsSkeleton`.
+    39→    39→- sidebar.tsx: added `icon-badge-20r` alongside `ambient-blob-15d` on the brand logo container (composes on top of the existing gradient — adds 1px primary-tinted border + inset shadow). Replaced the "shortcuts" button's `underline` class with `breadcrumb-link-20r` (adds `›` chevron via `::after` + hover underline with 3px offset).
+    40→    40→- header.tsx: replaced the `⌘K` kbd's inline classes (`rounded border bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground`) with `kbd-key-20r` (the class supplies border + bg + padding + border-radius + font-mono + font-size + color + ::before top highlight). Added `tab-active-glow-20r` to the h1 view title (treats the current view name as the active tab indicator — adds 2px primary bottom border + soft glow).
+    41→    41→
+    42→    42→Verification phase:
+    43→    43→- `curl -sI http://localhost:3000/ | head -n 1` → `HTTP/1.1 200 OK`. Dev server running throughout (Python supervisor kept it alive through all edits).
+    44→    44→- `bun run lint` → `$ eslint .` with zero output (0 errors, 0 warnings). PASS.
+    45→    45→- `npx tsc --noEmit` → 3 pre-existing errors only:
+    46→    46→  * `examples/websocket/server.ts(2,24)`: TS2307 — missing socket.io types (dev-only file, pre-existing since Round 16).
+    47→    47→  * `skills/image-edit/scripts/image-edit.ts(10,4)`: TS2561 — z-ai SDK type mismatch (pre-existing since Round 17).
+    48→    48→  * `skills/stock-analysis-skill/src/analyzer.ts(253,11)`: TS2322 — z-ai SDK type mismatch (pre-existing since Round 17).
+    49→    49→  * ZERO new errors in my 12 owned files (verified by grepping tsc output for each filename — no matches).
+    50→    50→- `tail /home/z/my-project/dev.log` → clean compile logs, repeated `GET /api/jobs 200` + `GET /api/models 200`. No compile errors, no React hydration warnings.
+    51→    51→
+    52→    52→QA via agent-browser (http://localhost:3000/):
+    53→    53→- Opened the page → "Foundry — Protein Design Toolkit" title loaded. Dismissed the onboarding overlay with Escape.
+    54→    54→- Overview view: verified the "No favorites yet" empty state with the enlarged Star icon (h-14 w-14) in an amber-tinted `empty-state-icon-20r` container. The concentric ring pulse animation renders correctly (rings inherit the amber currentColor).
+    55→    55→- Navigated to Templates view. Clicked "Favorites only" filter button → button entered active state with `tab-active-glow-20r` (primary bottom border + soft glow layered on top of the amber active styling). The "No favorite templates yet" empty state appeared.
+    56→    56→- Navigated to Settings view. Verified the new `section-rule-20r` divider between PreferencesSection and PreferencesExportImport (centered `· · ·` ornament on a horizontal line). Verified the Animations toggle Switch has the `toggle-switch-20r` class (smoother color transition + checked halo). Clicked the toggle twice — switch responded correctly, no visual glitches.
+    57→    57→- Navigated to Compare view. Selected 2 jobs via the "Load demo comparison" path. Verified the 3 ToggleGroupItem tabs (Metrics/Radar/Diff) — the active tab (Diff by default when only 1 job, then Metrics after I clicked it) showed the `tab-active-glow-20r` primary bottom border + glow. The "Copy as JSON" button (visible in Diff mode) had the `copy-button-20r` class. After switching to Metrics tab, the keyMetric value in each JobSummaryCard rendered with the `metric-value-20r` gradient text (primary → chart-1, both emerald shades).
+    58→    58→- Navigated to Analytics view. Verified the 4 KPI cards render with `metric-value-20r` gradient text on the values (TOTAL JOBS, SUCCESS RATE, etc.). The `skeleton-shimmer-20r` was not visible (data loaded too fast) but the class is applied to one KPI skeleton placeholder in `AnalyticsSkeleton`.
+    59→    59→- `agent-browser errors` → empty (zero page errors).
+    60→    60→- `agent-browser console` → only HMR/Fast Refresh logs + the initial "Download the React DevTools" notice. ZERO warnings, ZERO errors.
+    61→    61→- 8 screenshots saved to `/home/z/my-project/download/round20-d-qa-*.png`:
+    62→    62→  * round20-d-qa-overview.png — Overview with empty favorites state (empty-state-icon-20r Star)
+    63→    63→  * round20-d-qa-templates.png — Templates with active Favorites filter (tab-active-glow-20r)
+    64→    64→  * round20-d-qa-settings.png — Settings with section-rule-20r divider + toggle-switch-20r
+    65→    65→  * round20-d-qa-compare.png — Compare initial state
+    66→    66→  * round20-d-qa-compare-tabs.png — Compare with tabs visible
+    67→    67→  * round20-d-qa-compare-active.png — Compare with 2 jobs selected + Diff tab active (tab-active-glow-20r + copy-button-20r)
+    68→    68→  * round20-d-qa-compare-metrics.png — Compare with Metrics tab active + metric-value-20r on keyMetric
+    69→    69→  * round20-d-qa-analytics.png — Analytics with metric-value-20r on KPI values
+    70→    70→- Closed the browser session.
+    71→    71→
+    72→    72→Stage Summary:
+    73→    73→- 12 new CSS utility classes added (`-20r` suffix), all respecting prefers-reduced-motion via the shared `@media` block at the bottom of the new section. Zero blue/indigo — all gradients use primary/chart-1/chart-2/muted/foreground/border tokens (all green-emerald-teal-amber-rose family).
+    74→    74→- 12 component files modified (1-3 surgical touches each). Files in scope:
+    75→    75→  * `src/app/globals.css` (APPEND-only, +282 lines, lines 2071-2352)
+    76→    76→  * `src/components/views/overview.tsx` (favorite-pill-20r + empty-state-icon-20r)
+    77→    77→  * `src/components/recent-templates-row.tsx` (section-rule-20r + icon-badge-20r)
+    78→    78→  * `src/components/views/templates.tsx` (tab-active-glow-20r)
+    79→    79→  * `src/components/views/settings.tsx` (section-rule-20r + toggle-switch-20r)
+    80→    80→  * `src/components/smart-recommendations.tsx` (toast-accent-20r + icon-badge-20r)
+    81→    81→  * `src/components/activity-feed-panel.tsx` (skeleton-shimmer-20r + metric-value-20r)
+    82→    82→  * `src/components/preferences-export-import.tsx` (icon-badge-20r)
+    83→    83→  * `src/components/views/compare.tsx` (metric-value-20r + tab-active-glow-20r + copy-button-20r)
+    84→    84→  * `src/components/views/analytics.tsx` (metric-value-20r + skeleton-shimmer-20r)
+    85→    85→  * `src/components/layout/sidebar.tsx` (breadcrumb-link-20r + icon-badge-20r)
+    86→    86→  * `src/components/layout/header.tsx` (kbd-key-20r + tab-active-glow-20r)
+    87→    87→- Lint: PASS (0 errors, 0 warnings).
+    88→    88→- TypeScript: 0 NEW errors in owned files. 3 pre-existing errors in unrelated files (examples/websocket/server.ts, skills/image-edit/scripts/image-edit.ts, skills/stock-analysis-skill/src/analyzer.ts — all pre-existing since Rounds 16-17).
+    89→    89→- HTTP: 200 OK on http://localhost:3000/.
+    90→    90→- Browser QA: cycled through Overview/Templates/Settings/Compare/Analytics views. All new classes render correctly — no broken layouts, no console errors, no page errors. 8 screenshots saved.
+    91→    91→- Constraints respected: NO blue/indigo (all gradients use primary/chart-1/chart-2 emerald-teal tokens + emerald success state on copy-button). APPEND-only to globals.css (zero edits to existing `-14d`/`-14e`/`-15d`/`-16e`/`-17r`/`-18r`/`-19r` blocks). Surgical applications (1-3 per file). Did NOT touch `views/jobs.tsx` (20-b), `command-palette.tsx` (20-c), `lib/export-utils.ts` (20-c), `job-report-export.tsx` (20-c), `lib/job-meta.ts` (20-b), `hooks/use-job-meta.ts` (20-b), `job-tags-notes.tsx`.
+    92→    92→
+    93→    93→Notes for the next agent:
+    94→    94→- `icon-badge-20r` is intentionally a frame-only class (no bg/color/dimensions). When applying it to a fresh icon wrapper, ALWAYS pair it with `bg-primary/10 text-primary rounded-md h-{n} w-{n}` (or similar) Tailwind utilities. When applying it to an existing container with its own bg (e.g. sidebar brand logo gradient), just add the class alongside — it only contributes the 1px border + inset shadow.
+    95→    95→- `copy-button-20r` has a `[data-state="copied"]` selector for the success state. The compare view's `copyDiffJson` handler does NOT currently set `data-state="copied"` — a future enhancement could add a 1.5s `data-state="copied"` flash after a successful copy (the class is ready for it).
+    96→    96→- `metric-value-20r` uses `background-clip: text` with `-webkit-text-fill-color: transparent`. In older browsers without `background-clip: text` support, the text would be invisible. All modern browsers (Chrome 4+, Firefox 49+, Safari 14+) support it, so this is safe for the Foundry UI's target audience.
+    97→    97→- `empty-state-icon-20r` uses `currentColor` for the ring borders. The consumer MUST set a text color on the container (e.g. `text-amber-600` for the Star empty-state, `text-primary` for a generic empty-state) for the rings to be visible.
+    98→    98→- `tab-active-glow-20r` adds a 2px primary bottom border + box-shadow glow. On the templates.tsx "Favorites only" filter (which uses amber active styling), the primary (emerald) bottom border + glow creates a subtle color mismatch with the amber bg/border. This is intentional — the primary glow signals "this is the active filter" distinct from the amber "favorites" tone. If a future agent wants a tone-matched glow, they can override `tab-active-glow-20r`'s border-color + box-shadow color via inline styles or a modifier class.
+    99→    99→- The `breadcrumb-link-20r` on the sidebar "shortcuts" button adds a `›` chevron. If this is visually awkward in the footer trail, a future agent could move the class to a real breadcrumb path (e.g. a future "Jobs > Job Detail" breadcrumb header).
+   100→   100→
+   101→   101→---
+   102→   102→Task ID: 20-main (Round 20 — autonomous cron webDevReview, job_id 221057)
+   103→   103→Agent: coordinator (main agent)
+   104→   104→Task: Round 20 — QA all 15 views, fix 2 Prisma TS errors in API routes, dispatch 3 parallel subagents (20-b Jobs Tags filter + Pinning, 20-c Job Markdown Report + Quick-Start command, 20-d Styling polish round 20) + Phase 2 integration (mount JobReportExport + apply -20r classes to jobs.tsx + command-palette.tsx).
+   105→   105→
+   106→   106→Work Log:
+   107→   107→- Read /home/z/my-project/worklog.md (3238 lines) to confirm Round 19 state: 15 views, Jobs Tags & Notes panel, Recent Templates row, Sort by recently used, 12 -19r utility classes. Recommended next-phase priorities included: wire clearMeta on job delete, add removeRecent to hook, consolidate duplicate Recent Templates sections, add Tags filter to Jobs, fix 2 Prisma TS errors, etc.
+   108→   108→- Verified dev server (port 3000) + socket.io mini-service (port 3003) running. Restarted Python supervisor for stability.
+   109→   109→- bun run lint → 0 errors, 0 warnings (clean).
+   110→   110→- npx tsc --noEmit → 5 pre-existing errors, including 2 fixable in src/app/api/jobs/[id]/{cancel,run}/route.ts (Prisma `append` on string field + ModelType cast).
+   111→   111→- QA via agent-browser: cycled through all 15 views. All rendered HTTP 200 with proper H1 headings. ZERO console errors, ZERO page errors across all 15 views.
+   112→   112→
+   113→   113→Bug fixes done by main agent directly (2 Prisma TS errors + Task 20-a consolidations):
+   114→   114→
+   115→   115→1. **Fixed cancel/route.ts Prisma `append` on string field** (line 18):
+   116→   116→   - `logs: { append: '...' }` was invalid for SQLite (StringFieldUpdateOperationsInput doesn't support `append`).
+   117→   117→   - Fix: read-modify-write — `logs: \`${job.logs}[${ts()}] ⏹ Job cancelled by user\\n\``.
+   118→   118→
+   119→   119→2. **Fixed run/route.ts ModelType cast** (line 28):
+   120→   120→   - `buildCli(job.modelType, ...)` was passing `string` where `ModelType` was expected.
+   121→   121→   - Fix: `buildCli(job.modelType as ModelType, ...)`.
+   122→   122→
+   123→   123→3. **Task 20-a — Added `removeRecent` to template-usage hook** (3 files):
+   124→   124→   - `src/lib/template-usage.ts`: added `removeRecent(usage, id)` pure helper (no-op if id not present, returns same reference).
+   125→   125→   - `src/hooks/use-template-usage.ts`: added `removeRecent` action to store + `useRemoveRecent()` hook.
+   126→   126→   - `src/components/recent-templates-row.tsx`: refactored `removeFromRecent` from inline store manipulation to use the new `useRemoveRecent()` hook (cleaner separation of concerns).
+   127→   127→
+   128→   128→4. **Task 20-a — Wired `clearMeta(job.id)` into Jobs deleteMutation.onSuccess** (`src/components/views/jobs.tsx`):
+   129→   129→   - Added `import { useJobMetaActions } from '@/hooks/use-job-meta'`.
+   130→   130→   - Added `const { clearMeta: clearJobMeta } = useJobMetaActions();` to JobsView.
+   131→   131→   - Modified `deleteMutation.onSuccess: (_data, deletedId) => { clearJobMeta(deletedId); ... }` so deleting a job also cleans up its tags/notes from localStorage + the in-memory store.
+   132→   132→
+   133→   133→5. **Task 20-a — Consolidated duplicate "Recent templates" sections on Overview** (`src/components/views/overview.tsx`):
+   134→   134→   - Problem: Overview had TWO "Recent templates" headings — the Task 16-b `RecentTemplatesSection` (4-card grid + favorites mini-row, BEFORE Models) and the Task 19-b `RecentTemplatesRow` (horizontal scroll, AFTER Recent jobs). Confusing UX.
+   135→   135→   - Fix: Renamed the older `RecentTemplatesSection` to `FavoriteTemplatesSection`. It now shows ONLY favorites (compact pill-row + CTA "Browse templates" if empty). The recents are exclusively handled by `RecentTemplatesRow` at the bottom. Eliminated the duplicate heading.
+   136→   136→   - Removed dead code: `RecentTemplateCard` component, `applyTemplate` callback, `recentTemplates` local var, unused imports (`LayoutTemplate`, `useRecentTemplates`, `PendingTemplate`, `setActiveModel`, `setPendingTemplate`).
+   137→   137→
+   138→   138→Dispatched 3 parallel subagents (Tasks 20-b, 20-c, 20-d) on disjoint file sets:
+   139→   139→
+   140→   140→- **20-b (full-stack-developer)**: Jobs Tags multi-select filter + per-job Pinning.
+   141→   141→  - Files owned: src/lib/job-meta.ts, src/hooks/use-job-meta.ts, src/components/views/jobs.tsx.
+   142→   142→  - Added `pinned?: boolean` to JobMeta + `togglePin`/`setPinned` lib helpers + `useJobMetaPinned`/`usePinnedJobIds` selectors + `togglePin` store action.
+   143→   143→  - Added Tags DropdownMenu (between Model Select and Export) with checkbox items per tag, OR-semantics filter, "Clear tags" action.
+   144→   144→  - Added Pin button to each job row + JobDetail header. Pinned-first sort comparator. Pinned rows get `border-l-2 border-l-primary` + "Pinned" badge.
+   145→   145→  - Verified: lint clean, tsc 0 new errors, agent-browser QA confirmed Tags dropdown + Pin button work end-to-end.
+   146→   146→
+   147→   147→- **20-c (full-stack-developer)**: Job Markdown Report export + Quick-Start pipeline command.
+   148→   148→  - Files owned: src/lib/export-utils.ts, src/components/job-report-export.tsx (NEW), src/components/command-palette.tsx.
+   149→   149→  - Added `jobToMarkdown(job)` + `downloadJobReport(job)` to export-utils (9-section Markdown report: title, metadata, CLI args, input payload, result metrics table, output files, sequences, output structure, logs).
+   150→   150→  - Created `JobReportExport` component (outline button with FileDown icon + toast).
+   151→   151→  - Added "Quick start: scaffold a full design pipeline (RFD3 → MPNN → RF3)" command to command palette (new 'Quick Start' group, renders first). Creates 3 jobs via jobsApi.create() + navigates to Pipeline Builder + success toast.
+   152→   152→  - Verified: lint clean, tsc 0 new errors, agent-browser QA confirmed Quick-Start creates 3 jobs + navigates to Pipeline Builder.
+   153→   153→
+   154→   154→- **20-d (full-stack-developer)**: Styling polish round 20.
+   155→   155→  - Files owned: src/app/globals.css (APPEND only) + 11 component files (recent-templates-row, overview, templates, settings, smart-recommendations, activity-feed-panel, preferences-export-import, compare, analytics, sidebar, header).
+   156→   156→  - Added 12 new `-20r` utility classes: favorite-pill-20r, section-rule-20r, icon-badge-20r, kbd-key-20r, tab-active-glow-20r, skeleton-shimmer-20r, toast-accent-20r, metric-value-20r, breadcrumb-link-20r, empty-state-icon-20r, copy-button-20r, toggle-switch-20r. All respect prefers-reduced-motion.
+   157→   157→  - Applied surgically (1-3 touches per file) across 11 component files.
+   158→   158→  - Verified: lint clean, tsc 0 new errors, agent-browser QA confirmed no broken layouts.
+   159→   159→
+   160→   160→Phase 2 integration (main agent, after all 3 subagents completed):
+   161→   161→
+   162→   162→6. **Mounted `<JobReportExport />` in JobDetail header** (`src/components/views/jobs.tsx`):
+   163→   163→   - Added `import { JobReportExport } from '@/components/job-report-export'`.
+   164→   164→   - Inserted `<JobReportExport job={job} />` in the JobDetail header button cluster, between Re-run and Delete. Always available (even for running jobs) so users can snapshot the current state.
+   165→   165→
+   166→   166→7. **Applied `-20r` classes to new UI in jobs.tsx + command-palette.tsx**:
+   167→   167→   - `src/components/views/jobs.tsx`:
+   168→   168→     * Pinned job rows: added `toast-accent-20r` (gradient left stripe) alongside existing `border-l-2 border-l-primary`.
+   169→   169→     * Progress percentage: added `metric-value-20r` (gradient text + tabular-nums).
+   170→   170→     * Tabs triggers (Logs/Input/Result): added `tab-active-glow-20r` (active tab glow).
+   171→   171→   - `src/components/command-palette.tsx`:
+   172→   172→     * Added `import { cn } from '@/lib/utils'`.
+   173→   173→     * Wrapped each command's icon in an `icon-badge-20r` container (h-7 w-7 rounded-md); Quick Start group gets primary-tinted bg + text, others get muted.
+   174→   174→     * Applied `kbd-key-20r` to the ⌘K keyboard hint at the bottom of the palette.
+   175→   175→
+   176→   176→Verification (final state):
+   177→   177→- `bun run lint` → 0 errors, 0 warnings (clean).
+   178→   178→- `npx tsc --noEmit` → 3 pre-existing errors in unrelated files (examples/websocket/server.ts, skills/image-edit/scripts/image-edit.ts, skills/stock-analysis-skill/src/analyzer.ts). 2 src/ Prisma TS errors fixed this round (cancel route `append` → string concat, run route ModelType cast). 0 new errors introduced.
+   179→   179→- `curl http://localhost:3000/` → HTTP 200.
+   180→   180→- `curl http://localhost:3000/api/jobs|models|presets` → all HTTP 200.
+   181→   181→- agent-browser end-to-end: cycled through all 15 views. Final pass: ZERO console errors, ZERO page errors. All H1 headings correct.
+   182→   182→- Quick-Start command verified: open palette → search "quick start" → click → 3 jobs created + toast "Scaffolded 3-job pipeline — opening Pipeline Builder" + navigated to Pipeline Builder view.
+   183→   183→- JobDetail verified: Report button (Task 20-c) + Pin button (Task 20-b) both render in header button cluster.
+   184→   184→- Tags filter verified: opens dropdown showing "Filter by tag" label + empty state "No tags yet — add tags from a job's detail panel." + "Clear tags" action.
+   185→   185→- Overview consolidation verified: H2s now show "Favorite templates" (above Models) + "Recent templates" (below, after Recent jobs) — no more duplicate "Recent templates" heading.
+   186→   186→- 8 screenshots saved to /home/z/my-project/download/round20-qa/.
+   187→   187→
+   188→   188→Stage Summary:
+   189→   189→- 2 Prisma/ModelType TS bugs fixed in API routes (cancel + run).
+   190→   190→- Task 20-a: 3 small fixes (removeRecent hook, clearMeta on delete, consolidate duplicate Recent Templates sections on Overview).
+   191→   191→- 4 new files created this round:
+   192→   192→  * src/components/job-report-export.tsx (~35 lines) — Task 20-c
+   193→   193→  * (Task 20-b and 20-d added no new files; they extended existing files)
+   194→   194→- 15 existing files modified:
+   195→   195→  * src/app/api/jobs/[id]/cancel/route.ts (Prisma append → string concat)
+   196→   196→  * src/app/api/jobs/[id]/run/route.ts (ModelType cast)
+   197→   197→  * src/lib/template-usage.ts (removeRecent helper)
+   198→   198→  * src/hooks/use-template-usage.ts (removeRecent action + useRemoveRecent hook)
+   199→   199→  * src/components/recent-templates-row.tsx (refactored to use useRemoveRecent)
+   200→   200→  * src/components/views/overview.tsx (consolidated to FavoriteTemplatesSection, removed dead code)
+   201→   201→  * src/lib/job-meta.ts (pinned field + togglePin/setPinned — Task 20-b)
+   202→   202→  * src/hooks/use-job-meta.ts (togglePin action + useJobMetaPinned/usePinnedJobIds selectors — Task 20-b)
+   203→   203→  * src/components/views/jobs.tsx (Tags filter + Pin button + pinned-first sort + clearMeta on delete + JobReportExport mount + -20r classes — Tasks 20-a/20-b/20-c/20-d)
+   204→   204→  * src/lib/export-utils.ts (jobToMarkdown + downloadJobReport + formatBytes — Task 20-c)
+   205→   205→  * src/components/job-report-export.tsx (NEW — Task 20-c)
+   206→   206→  * src/components/command-palette.tsx (Quick-Start command + icon-badge-20r + kbd-key-20r + cn import — Tasks 20-c/20-d)
+   207→   207→  * src/app/globals.css (12 new -20r utility classes — Task 20-d)
+   208→   208→  * src/components/views/templates.tsx (Task 20-d styling)
+   209→   209→  * src/components/views/settings.tsx (Task 20-d styling)
+   210→   210→  * src/components/smart-recommendations.tsx (Task 20-d styling)
+   211→   211→  * src/components/activity-feed-panel.tsx (Task 20-d styling)
+   212→   212→  * src/components/preferences-export-import.tsx (Task 20-d styling)
+   213→   213→  * src/components/views/compare.tsx (Task 20-d styling)
+   214→   214→  * src/components/views/analytics.tsx (Task 20-d styling)
+   215→   215→  * src/components/layout/sidebar.tsx (Task 20-d styling)
+   216→   216→  * src/components/layout/header.tsx (Task 20-d styling)
+   217→   217→- 12 new CSS utility classes added (-20r suffix), all respecting prefers-reduced-motion.
+   218→   218→- Lint status: PASS (0 errors, 0 warnings).
+   219→   219→- TypeScript: 2 src/ Prisma errors fixed this round; 3 pre-existing errors remain in non-core files (websocket dev example, image-edit skill, stock-analysis skill — all out of scope).
+   220→   220→- Total project views: still 15 (no new view this round — focused on Jobs ecosystem features + styling polish).
+   221→   221→- Real CLI surface preserved: foundry install/list, rfd3 design, rf3 fold, mpnn/ligandmpnn — all still simulated through /api/jobs/[id]/run with the same Hydra-style key=value overrides.
+   222→   222→
+   223→   223→New features delivered this round:
+   224→   224→1. **Tags multi-select filter in Jobs view** (Task 20-b) — DropdownMenu with checkbox items per tag, OR-semantics filter, count badges, "Clear tags" action. Reuses the existing job-meta store.
+   225→   225→2. **Per-job Pinning** (Task 20-b) — Pin button on each job row + JobDetail header. Pinned jobs sort first. Pinned rows get visual accent (left border + gradient stripe + "Pinned" badge).
+   226→   226→3. **Job Markdown Report export** (Task 20-c) — "Report" button in JobDetail header generates a 9-section Markdown file (title, metadata, CLI args, input payload, result metrics table, output files, sequences, output structure, logs) and downloads as `{job.id}-report.md`.
+   227→   227→4. **Quick-Start pipeline command** (Task 20-c) — Command palette entry "Quick start: scaffold a full design pipeline (RFD3 → MPNN → RF3)" creates 3 draft jobs (RFD3 design → ProteinMPNN inverse fold → RF3 fold) and navigates to Pipeline Builder. Surfaces in a new "Quick Start" group at the top of the palette.
+   228→   228→5. **Overview consolidation** (Task 20-a) — Eliminated the duplicate "Recent templates" heading by repurposing the older section as "Favorite templates" (favorites-only). Recents now exclusively live in the horizontal RecentTemplatesRow at the bottom.
+   229→   229→6. **clearMeta on job delete** (Task 20-a) — Deleting a job now also cleans up its tags/notes from localStorage + the in-memory store.
+   230→   230→7. **removeRecent hook action** (Task 20-a) — Refactored recent-templates-row.tsx from inline store manipulation to a proper hook action.
+   231→   231→8. **12 new -20r utility classes** (Task 20-d) — favorite-pill, section-rule, icon-badge, kbd-key, tab-active-glow, skeleton-shimmer, toast-accent, metric-value, breadcrumb-link, empty-state-icon, copy-button, toggle-switch. Applied surgically to 13 component files.
+   232→   232→
+   233→   233→Unresolved issues / risks:
+   234→   234→- **agent-browser click limitations on Radix DropdownMenu** — Synthetic `.click()` calls on DropdownMenuTrigger buttons don't open the menu (Radix requires real pointer events). Workaround: dispatch a `pointerdown → mousedown → pointerup → mouseup → click` sequence via `eval`. This is a known Radix UX safety feature, not a bug.
+   235→   235→- **LiveLogStream still shows "disconnected" in local :3000 testing** — by design, needs the Caddy gateway on port 81.
+   236→   236→- **Quick-Start creates jobs in "queued" state, not "running"** — by design. The jobs are drafts for the user to review in Pipeline Builder; they can run them manually from there. A future enhancement could auto-start them.
+   237→   237→- **Tags filter shows "No tags yet" until the user adds tags** — expected. The tag-adding flow is in the JobTagsNotes panel (Round 19). Once tags exist, the Tags filter dropdown populates automatically via `useAllTags()`.
+   238→   238→- **3 pre-existing TS errors remain** in: examples/websocket/server.ts (missing socket.io types — dev-only file), skills/image-edit/scripts/image-edit.ts (z-ai SDK type mismatch), skills/stock-analysis-skill/src/analyzer.ts (z-ai SDK type mismatch). All in non-core files, out of scope.
+   239→   239→- **JobReportExport button is always visible** (even for queued/running jobs) — by design, so users can snapshot the current state. The Markdown report gracefully handles missing `result` (skips the Result section) and empty logs (shows "_(no logs yet)_").
+   240→   240→
+   241→   241→Recommended next-phase priorities:
+   242→   242→- **Auto-start Quick-Start jobs**: after creating the 3 pipeline jobs, optionally call `/api/jobs/[id]/run` for each so they start executing. Add a preference toggle "Auto-start scaffolded pipeline".
+   243→   243→- **Tags filter AND semantics**: currently OR (any tag matches). Add a toggle for AND (all tags must match) for power users.
+   244→   244→- **Bulk tag operations**: select multiple jobs via checkboxes + apply tags in bulk.
+   245→   245→- **Saved searches integration for Tags filter**: persist the selected tags set as part of a Saved Search (currently only status/model/query/sort are persisted).
+   246→   246→- **Pipeline Builder execution**: implement real DAG execution — when the user clicks "Run pipeline" in Pipeline Builder, start each job in dependency order.
+   247→   247→- **Job dependencies UI**: let users manually link jobs in Pipeline Builder (drag a connector from stage A to stage B), persist to a JobDependency table.
+   248→   248→- **Compare presets in Templates view**: side-by-side preset diff.
+   249→   249→- **Internationalization (i18n)**: framework for multi-language support.
+   250→   250→- **Theme Editor**: gradient preset picker for the primary color.
+   251→   251→- **Job Diff view**: compare two completed jobs' input payloads + CLI args side-by-side.
+   252→   252→- **Fix the 3 remaining pre-existing TS errors** (socket.io types in dev example, z-ai SDK type mismatches in skills).

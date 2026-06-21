@@ -494,6 +494,8 @@ export function ResourcesView() {
         </div>
       </div>
 
+      <hr className="section-divider-21r" aria-hidden="true" />
+
       {/* Tabs: FAQ / Troubleshooting / Glossary */}
       <Tabs defaultValue="faq" className="space-y-4">
         <TabsList className="w-full justify-start gap-1 overflow-x-auto">
@@ -576,7 +578,7 @@ export function ResourcesView() {
                         </div>
                       </AccordionTrigger>
                       <AccordionContent className="px-3 pb-3 pt-1 text-sm text-muted-foreground">
-                        <div className="rounded-md bg-muted/30 p-3 leading-relaxed">
+                        <div className="help-callout-21r rounded-md bg-muted/30 p-3 leading-relaxed">
                           <HighlightedText text={item.answer} query={query} />
                         </div>
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -661,7 +663,7 @@ export function ResourcesView() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid-auto-fit-21r grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {filteredGlossary.map((item) => {
                 const cat = GLOSSARY_CATEGORY_META[item.category];
                 return (

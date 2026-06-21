@@ -44,6 +44,7 @@ const VIEW_TITLES: Record<AppView, { title: string; subtitle: string }> = {
   lineage: { title: 'Job Lineage', subtitle: 'Visualize dependencies between jobs' },
   templates: { title: 'Templates', subtitle: 'Browse and apply pre-configured job templates' },
   resources: { title: 'Resources', subtitle: 'FAQ, troubleshooting & glossary' },
+  jobdiff: { title: 'Job Diff', subtitle: 'Field-by-field comparison of two jobs\u2019 config' },
 };
 
 export function Header() {

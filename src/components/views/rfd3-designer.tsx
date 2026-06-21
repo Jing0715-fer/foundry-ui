@@ -346,7 +346,7 @@ export function Rfd3Designer() {
       {/* Model selector */}
       <Card className="overflow-hidden">
         <CardHeader className="pb-4">
-          <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="view-hero-21r mb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Badge
                 variant="outline"
@@ -488,7 +488,7 @@ export function Rfd3Designer() {
                     )}
                   </CardTitle>
                   <CardDescription className="mt-0.5 text-[11px]">
-                    JSON payload passed to <code className="font-mono">rfd3 design inputs=…</code>
+                    JSON payload passed to <code className="code-chip-21r font-mono">rfd3 design inputs=…</code>
                   </CardDescription>
                 </div>
                 <ValidationBadge status={validation.status} />
@@ -624,7 +624,7 @@ export function Rfd3Designer() {
           </Card>
 
           {/* Launch job */}
-          <Card className="card-glow-16e border-primary/30">
+          <Card className="card-hover-21r card-glow-16e border-primary/30">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
                 <Tooltip>

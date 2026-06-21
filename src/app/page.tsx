@@ -20,6 +20,7 @@ import { AnalyticsView } from '@/components/views/analytics';
 import { LineageView } from '@/components/views/lineage';
 import { TemplatesView } from '@/components/views/templates';
 import { ResourcesView } from '@/components/views/resources';
+import { JobDiffView } from '@/components/views/job-diff';
 import { CommandPalette } from '@/components/command-palette';
 import { ShortcutsOverlay } from '@/components/shortcuts-overlay';
 import { HelpOverlay } from '@/components/help-overlay';
@@ -57,6 +58,7 @@ export default function Home() {
       'lineage',
       'templates',
       'resources',
+      'jobdiff',
     ]);
     const target = prefs.landingView as AppView | LandingView;
     if (VALID_VIEWS.has(target as AppView) && target !== 'overview') {
@@ -118,6 +120,7 @@ export default function Home() {
                 {activeView === 'lineage' && <LineageView />}
                 {activeView === 'templates' && <TemplatesView />}
                 {activeView === 'resources' && <ResourcesView />}
+                {activeView === 'jobdiff' && <JobDiffView />}
               </PageTransition>
             </React.Suspense>
           </main>

@@ -1,0 +1,2002 @@
+     1→'use client';
+     2→
+     3→// =============================================================================
+     4→// Job Lineage DAG View
+     5→// -----------------------------------------------------------------------------
+     6→// Visualizes job-to-job dependencies as a Directed Acyclic Graph (DAG).
+     7→// Foundry UI does not persist explicit job→job links, so we INFER lineage from
+     8→// job attributes (input payloads, output structures, sequences, outDirs, and
+     9→// creation timestamps) via the heuristic rules in `inferLineage`.
+    10→//
+    11→// All graph rendering is custom SVG — no external graph library. A simple
+    12→// physics simulation (repulsion + spring attraction + centering) produces a
+    13→// force-directed layout. Hierarchical (top-to-bottom) and radial layouts are
+    14→// also available from the toolbar.
+    15→// =============================================================================
+    16→
+    17→import * as React from 'react';
+    18→import {
+    19→  Atom,
+    20→  Beaker,
+    21→  Boxes,
+    22→  Dna,
+    23→  FlaskConical,
+    24→  Workflow,
+    25→  Share2,
+    26→  Info,
+    27→  Filter,
+    28→  RotateCcw,
+    29→  Download,
+    30→  Network,
+    31→  GitFork,
+    32→  ArrowUpRight,
+    33→  ArrowDownRight,
+    34→  Clock,
+    35→  FileText,
+    36→  Layers,
+    37→  Maximize2,
+    38→  type LucideIcon,
+    39→} from 'lucide-react';
+    40→import { useJobs } from '@/components/shared/hooks';
+    41→import { useAppStore } from '@/lib/store';
+    42→import type { Job, JobStatus, ModelType } from '@/lib/types';
+    43→import { Button } from '@/components/ui/button';
+    44→import { Badge } from '@/components/ui/badge';
+    45→import { Progress } from '@/components/ui/progress';
+    46→import {
+    47→  Popover,
+    48→  PopoverContent,
+    49→  PopoverTrigger,
+    50→} from '@/components/ui/popover';
+    51→import { ScrollArea } from '@/components/ui/scroll-area';
+    52→import { ModelTypeBadge, StatusBadge, EmptyState } from '@/components/shared/ui';
+    53→import { cn } from '@/lib/utils';
+    54→import { toast } from 'sonner';
+    55→
+    56→// =============================================================================
+    57→// Constants & metadata
+    58→// =============================================================================
+    59→
+    60→/** Per-model-type chart color (matches the chart-1..5 theme tokens). */
+    61→const MODEL_COLOR: Record<ModelType, string> = {
+    62→  rfd3: 'var(--chart-1)', // emerald
+    63→  rfd3na: 'var(--chart-3)', // purple
+    64→  rf3: 'var(--chart-2)', // teal
+    65→  protein_mpnn: 'var(--chart-4)', // amber
+    66→  ligand_mpnn: 'var(--chart-5)', // orange
+    67→  soluble_mpnn: 'var(--chart-4)', // amber (mpnn family)
+    68→};
+    69→
+    70→/** Per-model-type icon component (rendered inside SVG nodes). */
+    71→const MODEL_ICON: Record<ModelType, LucideIcon> = {
+    72→  rfd3: Atom,
+    73→  rfd3na: Dna,
+    74→  rf3: Boxes,
+    75→  protein_mpnn: Workflow,
+    76→  ligand_mpnn: Beaker,
+    77→  soluble_mpnn: FlaskConical,
+    78→};
+    79→
+    80→const MODEL_LABEL: Record<ModelType, string> = {
+    81→  rfd3: 'RFD3',
+    82→  rfd3na: 'RFD3NA',
+    83→  rf3: 'RF3',
+    84→  protein_mpnn: 'ProteinMPNN',
+    85→  ligand_mpnn: 'LigandMPNN',
+    86→  soluble_mpnn: 'SolubleMPNN',
+    87→};
+    88→
+    89→/** Edge-kind color + label. Used for edge styling + legend. */
+    90→type EdgeKind = 'sequence' | 'backbone' | 'structure' | 'workspace' | 'sequential';
+    91→
+    92→const EDGE_KIND_META: Record<EdgeKind, { color: string; label: string; description: string }> = {
+    93→  sequence: {
+    94→    color: 'var(--chart-1)', // emerald — sequence-level link (MPNN→RF3)
+    95→    label: 'Sequence',
+    96→    description: 'RF3 input sequence matches an MPNN job output sequence.',
+    97→  },
+    98→  backbone: {
+    99→    color: 'var(--chart-2)', // teal — backbone-level link (RFD3→MPNN)
+   100→    label: 'Backbone',
+   101→    description: 'MPNN input_pdb path matches an RFD3 output structure path.',
+   102→  },
+   103→  structure: {
+   104→    color: '#f59e0b', // amber — structure-level link (RFD3→RF3)
+   105→    label: 'Structure',
+   106→    description: 'RF3 input_pdb path matches an RFD3 output structure path.',
+   107→  },
+   108→  workspace: {
+   109→    color: '#94a3b8', // slate — same workspace parent dir
+   110→    label: 'Workspace',
+   111→    description: 'Two jobs share the same parent outDir and ran sequentially.',
+   112→  },
+   113→  sequential: {
+   114→    color: 'var(--muted-foreground)', // muted — same model family, close in time
+   115→    label: 'Sequential',
+   116→    description: 'Two jobs in the same model family created within 60 seconds.',
+   117→  },
+   118→};
+   119→
+   120→/** Layout algorithm selection. */
+   121→type LayoutMode = 'force' | 'hierarchical' | 'radial';
+   122→
+   123→const LAYOUT_LABEL: Record<LayoutMode, string> = {
+   124→  force: 'Force-directed',
+   125→  hierarchical: 'Hierarchical',
+   126→  radial: 'Radial',
+   127→};
+   128→
+   129→/** Model-type groups for the "same family" heuristic (Rule 5). */
+   130→const MODEL_FAMILY: Record<ModelType, 'design' | 'fold' | 'inverse-fold'> = {
+   131→  rfd3: 'design',
+   132→  rfd3na: 'design',
+   133→  rf3: 'fold',
+   134→  protein_mpnn: 'inverse-fold',
+   135→  ligand_mpnn: 'inverse-fold',
+   136→  soluble_mpnn: 'inverse-fold',
+   137→};
+   138→
+   139→/** Canvas dimensions used as the simulation bounds. */
+   140→const CANVAS_WIDTH = 1200;
+   141→const CANVAS_HEIGHT = 760;
+   142→
+   143→/** Iterations of the physics simulation. ~300 gives a stable layout. */
+   144→const SIM_ITERATIONS = 300;
+   145→
+   146→// =============================================================================
+   147→// Path / payload parsing helpers
+   148→// =============================================================================
+   149→
+   150→/** Safely parse a JSON string, returning {} on failure. */
+   151→function parseJSONSafe<T = Record<string, unknown>>(s: string | null | undefined): T {
+   152→  if (!s) return {} as T;
+   153→  try {
+   154→    return JSON.parse(s) as T;
+   155→  } catch {
+   156→    return {} as T;
+   157→  }
+   158→}
+   159→
+   160→/** POSIX-style parent dir of a path: "logs/proj/x" → "logs/proj". */
+   161→function parentDir(p: string | null | undefined): string {
+   162→  if (!p) return '';
+   163→  const norm = p.replace(/\\/g, '/').replace(/\/+$/, '');
+   164→  const idx = norm.lastIndexOf('/');
+   165→  return idx < 0 ? '' : norm.slice(0, idx);
+   166→}
+   167→
+   168→/** Basename of a path: "logs/proj/x.cif" → "x.cif". */
+   169→function basename(p: string | null | undefined): string {
+   170→  if (!p) return '';
+   171→  const norm = p.replace(/\\/g, '/').replace(/\/+$/, '');
+   172→  const idx = norm.lastIndexOf('/');
+   173→  return idx < 0 ? norm : norm.slice(idx + 1);
+   174→}
+   175→
+   176→/** Filename stem (no extension): "model.cif" → "model". */
+   177→function fileStem(p: string | null | undefined): string {
+   178→  const b = basename(p);
+   179→  if (!b) return '';
+   180→  const dot = b.lastIndexOf('.');
+   181→  return dot < 0 ? b : b.slice(0, dot);
+   182→}
+   183→
+   184→/** Normalize a path for comparison: lowercased, forward slashes, no trailing slash. */
+   185→function normPath(p: string | null | undefined): string {
+   186→  if (!p) return '';
+   187→  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+   188→}
+   189→
+   190→/**
+   191→ * Decide whether two file paths "match" for lineage purposes.
+   192→ * Strategies, in order of decreasing confidence:
+   193→ *  1. Exact normalized-path equality.
+   194→ *  2. Basename equality (e.g. "outputs/x.pdb" == "logs/x.pdb").
+   195→ *  3. Filename-stem equality (e.g. "x.pdb" matches "x.cif").
+   196→ */
+   197→function pathsMatch(a: string | null | undefined, b: string | null | undefined): boolean {
+   198→  const na = normPath(a);
+   199→  const nb = normPath(b);
+   200→  if (!na || !nb) return false;
+   201→  if (na === nb) return true;
+   202→  if (basename(na) === basename(nb)) return true;
+   203→  if (fileStem(na) && fileStem(na) === fileStem(nb)) return true;
+   204→  return false;
+   205→}
+   206→
+   207→/** Extract input_pdb path from an MPNN / RF3 inputPayload. */
+   208→function extractInputPdb(job: Job): string {
+   209→  const p = parseJSONSafe<Record<string, unknown>>(job.inputPayload);
+   210→  const v = p['input_pdb'] ?? p['pdb'] ?? p['inputPdb'] ?? p['input_pdb_path'];
+   211→  return typeof v === 'string' ? v : '';
+   212→}
+   213→
+   214→/**
+   215→ * Extract candidate input sequences from an RF3 inputPayload.
+   216→ * Supports {components:[{seq:"..."}, ...]} and {seq:"..."} and {sequence:"..."}.
+   217→ */
+   218→function extractInputSeqs(job: Job): string[] {
+   219→  const p = parseJSONSafe<Record<string, unknown>>(job.inputPayload);
+   220→  const out: string[] = [];
+   221→  if (typeof p['seq'] === 'string') out.push(p['seq']);
+   222→  if (typeof p['sequence'] === 'string') out.push(p['sequence']);
+   223→  const comps = p['components'];
+   224→  if (Array.isArray(comps)) {
+   225→    for (const c of comps) {
+   226→      if (c && typeof c === 'object' && 'seq' in c && typeof (c as Record<string, unknown>).seq === 'string') {
+   227→        out.push((c as Record<string, string>).seq);
+   228→      }
+   229→    }
+   230→  }
+   231→  // Also scan raw payload for FASTA-like / quoted sequences of >20 AA chars.
+   232→  // This catches cases where the payload is non-JSON (e.g. "seq=MKTA...").
+   233→  const raw = job.inputPayload ?? '';
+   234→  const m = raw.match(/[A-Z][A-Z]{19,}/g);
+   235→  if (m) out.push(...m);
+   236→  // De-dup
+   237→  return Array.from(new Set(out));
+   238→}
+   239→
+   240→/** Extract the primary output structure path (outputStructure field or first cif/pdb output). */
+   241→function extractOutputStructure(job: Job): string {
+   242→  if (job.outputStructure) return job.outputStructure;
+   243→  const files = job.result?.outputFiles ?? [];
+   244→  const f = files.find((x) => x.kind === 'cif' || x.kind === 'pdb');
+   245→  return f?.name ?? '';
+   246→}
+   247→
+   248→/** Extract all output structure paths (outputStructure + all cif/pdb output files). */
+   249→function extractAllOutputStructures(job: Job): string[] {
+   250→  const out: string[] = [];
+   251→  if (job.outputStructure) out.push(job.outputStructure);
+   252→  for (const f of job.result?.outputFiles ?? []) {
+   253→    if ((f.kind === 'cif' || f.kind === 'pdb') && f.name) out.push(f.name);
+   254→  }
+   255→  return out;
+   256→}
+   257→
+   258→/** Extract all output sequences (from result.sequences[]). */
+   259→function extractOutputSeqs(job: Job): string[] {
+   260→  const seqs = job.result?.sequences ?? [];
+   261→  return seqs.map((s) => s.sequence).filter((s) => typeof s === 'string' && s.length > 0);
+   262→}
+   263→
+   264→/** Sequences match if equal, or one contains the other (handles truncations). */
+   265→function seqsMatch(a: string, b: string): boolean {
+   266→  if (!a || !b) return false;
+   267→  if (a === b) return true;
+   268→  // Require at least 20 residue overlap to avoid spurious short matches.
+   269→  if (a.length >= 20 && b.length >= 20) {
+   270→    if (a.includes(b) || b.includes(a)) return true;
+   271→  }
+   272→  return false;
+   273→}
+   274→
+   275→function formatBytes(n: number): string {
+   276→  if (n < 1024) return `${n} B`;
+   277→  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+   278→  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+   279→  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+   280→}
+   281→
+   282→function formatDuration(s: number): string {
+   283→  if (!Number.isFinite(s) || s <= 0) return '—';
+   284→  if (s < 60) return `${s.toFixed(1)}s`;
+   285→  const m = Math.floor(s / 60);
+   286→  const sec = Math.round(s - m * 60);
+   287→  if (m < 60) return `${m}m ${sec}s`;
+   288→  const h = Math.floor(m / 60);
+   289→  return `${h}h ${m - h * 60}m`;
+   290→}
+   291→
+   292→function fmtDate(iso: string | null): string {
+   293→  if (!iso) return '—';
+   294→  const d = new Date(iso);
+   295→  if (Number.isNaN(d.getTime())) return '—';
+   296→  return d.toLocaleString([], {
+   297→    year: 'numeric',
+   298→    month: 'short',
+   299→    day: 'numeric',
+   300→    hour: '2-digit',
+   301→    minute: '2-digit',
+   302→  });
+   303→}
+   304→
+   305→// =============================================================================
+   306→// Lineage inference
+   307→// =============================================================================
+   308→
+   309→export interface LineageEdge {
+   310→  from: string; // source job id (upstream)
+   311→  to: string; // target job id (downstream)
+   312→  kind: EdgeKind;
+   313→}
+   314→
+   315→export interface LineageResult {
+   316→  nodes: Job[];
+   317→  edges: LineageEdge[];
+   318→}
+   319→
+   320→/**
+   321→ * Infer lineage edges between jobs using heuristic rules. See EDGE_KIND_META
+   322→ * for a human-readable summary of each kind.
+   323→ *
+   324→ * The Foundry CLI does not currently persist explicit parent→child job links,
+   325→ * so we infer them from job attributes. Rules are applied in order; multiple
+   326→ * edges between the same pair (with different kinds) are kept distinct so the
+   327→ * visualization can show the strongest inferred relationship.
+   328→ */
+   329→export function inferLineage(jobs: Job[]): LineageResult {
+   330→  const edges: LineageEdge[] = [];
+   331→  const seen = new Set<string>();
+   332→  const addEdge = (from: string, to: string, kind: EdgeKind) => {
+   333→    if (!from || !to || from === to) return;
+   334→    const key = `${from}->${to}:${kind}`;
+   335→    if (seen.has(key)) return;
+   336→    seen.add(key);
+   337→    edges.push({ from, to, kind });
+   338→  };
+   339→
+   340→  // Indices for fast lookup
+   341→  const rf3Jobs = jobs.filter((j) => j.modelType === 'rf3');
+   342→  const rfd3Jobs = jobs.filter((j) => j.modelType === 'rfd3' || j.modelType === 'rfd3na');
+   343→  const mpnnJobs = jobs.filter(
+   344→    (j) => j.modelType === 'protein_mpnn' || j.modelType === 'ligand_mpnn' || j.modelType === 'soluble_mpnn',
+   345→  );
+   346→
+   347→  // -------------------------------------------------------------------------
+   348→  // Rule 1 — SEQUENCE: An RF3 job whose inputPayload contains a sequence that
+   349→  //          matches an MPNN job's output sequence → edge MPNN→RF3.
+   350→  // -------------------------------------------------------------------------
+   351→  // Typical workflow: MPNN inverse-folds a backbone and emits several candidate
+   352→  // sequences. The user then copies one of those sequences into an RF3 fold
+   353→  // job to validate the structure. We catch this by comparing every RF3 input
+   354→  // sequence against every MPNN result.sequences entry.
+   355→  for (const rf3 of rf3Jobs) {
+   356→    const rf3Seqs = extractInputSeqs(rf3);
+   357→    if (rf3Seqs.length === 0) continue;
+   358→    for (const mpnn of mpnnJobs) {
+   359→      const outSeqs = extractOutputSeqs(mpnn);
+   360→      if (outSeqs.length === 0) continue;
+   361→      const matched = rf3Seqs.some((a) => outSeqs.some((b) => seqsMatch(a, b)));
+   362→      if (matched) addEdge(mpnn.id, rf3.id, 'sequence');
+   363→    }
+   364→  }
+   365→
+   366→  // -------------------------------------------------------------------------
+   367→  // Rule 2 — BACKBONE: An MPNN job whose input_pdb path matches an RFD3
+   368→  //          job's output structure path → edge RFD3→MPNN.
+   369→  // -------------------------------------------------------------------------
+   370→  // Typical workflow: RFD3 designs a backbone and writes a .cif file. The user
+   371→  // then runs MPNN with input_pdb=<that .cif path> to design sequences for it.
+   372→  // We match on path equality, basename equality, or filename-stem equality
+   373→  // (so "model.cif" and "model.pdb" still match).
+   374→  for (const mpnn of mpnnJobs) {
+   375→    const inPdb = extractInputPdb(mpnn);
+   376→    if (!inPdb) continue;
+   377→    for (const rfd3 of rfd3Jobs) {
+   378→      const outPaths = extractAllOutputStructures(rfd3);
+   379→      const matched = outPaths.some((o) => pathsMatch(inPdb, o));
+   380→      if (matched) addEdge(rfd3.id, mpnn.id, 'backbone');
+   381→    }
+   382→  }
+   383→
+   384→  // -------------------------------------------------------------------------
+   385→  // Rule 3 — STRUCTURE: An RF3 job whose input_pdb path matches an RFD3
+   386→  //          job's output → edge RFD3→RF3.
+   387→  // -------------------------------------------------------------------------
+   388→  // Typical workflow: RFD3 designs a backbone. The user runs RF3 with
+   389→  // input_pdb=<that backbone> to predict its structure as a self-consistency
+   390→  // check (a "self-fold"). Same path-matching strategy as Rule 2.
+   391→  for (const rf3 of rf3Jobs) {
+   392→    const inPdb = extractInputPdb(rf3);
+   393→    if (!inPdb) continue;
+   394→    for (const rfd3 of rfd3Jobs) {
+   395→      const outPaths = extractAllOutputStructures(rfd3);
+   396→      const matched = outPaths.some((o) => pathsMatch(inPdb, o));
+   397→      if (matched) addEdge(rfd3.id, rf3.id, 'structure');
+   398→    }
+   399→  }
+   400→
+   401→  // -------------------------------------------------------------------------
+   402→  // Rule 4 — WORKSPACE: Two jobs with the same outDir parent dir and
+   403→  //          sequential timestamps → edge older→newer.
+   404→  // -------------------------------------------------------------------------
+   405→  // When a user organizes related jobs into the same parent directory (e.g.
+   406→  // "logs/proj1/rfd3_run_a", "logs/proj1/mpnn_run_b"), we infer that the
+   407→  // earlier job fed into the later one. "Sequential" here means no other job
+   408→  // with the same parent dir was created in between (i.e., the older job is
+   409→  // the most-recent prior sibling).
+   410→  const byParent = new Map<string, Job[]>();
+   411→  for (const j of jobs) {
+   412→    const pd = parentDir(j.outDir) || j.outDir;
+   413→    if (!pd) continue;
+   414→    const arr = byParent.get(pd) ?? [];
+   415→    arr.push(j);
+   416→    byParent.set(pd, arr);
+   417→  }
+   418→  for (const [, group] of byParent) {
+   419→    if (group.length < 2) continue;
+   420→    group.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+   421→    for (let i = 1; i < group.length; i++) {
+   422→      addEdge(group[i - 1].id, group[i].id, 'workspace');
+   423→    }
+   424→  }
+   425→
+   426→  // -------------------------------------------------------------------------
+   427→  // Rule 5 — SEQUENTIAL: Any two jobs created within 60 seconds of each other
+   428→  //          in the same model family → edge older→newer.
+   429→  // -------------------------------------------------------------------------
+   430→  // Catches rapid-fire follow-up runs within the same family (e.g., two MPNN
+   431→  // runs with slightly different sampling temperatures launched back-to-back).
+   432→  // "Model family" groups rfd3+rfd3na, all three MPNN variants, and rf3 alone.
+   433→  const sorted = [...jobs].sort(
+   434→    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+   435→  );
+   436→  const WINDOW_MS = 60_000;
+   437→  for (let i = 0; i < sorted.length; i++) {
+   438→    const a = sorted[i];
+   439→    const ta = new Date(a.createdAt).getTime();
+   440→    for (let j = i + 1; j < sorted.length; j++) {
+   441→      const b = sorted[j];
+   442→      const tb = new Date(b.createdAt).getTime();
+   443→      const dt = tb - ta;
+   444→      if (dt > WINDOW_MS) break; // sorted, so no further matches
+   445→      if (MODEL_FAMILY[a.modelType] === MODEL_FAMILY[b.modelType]) {
+   446→        addEdge(a.id, b.id, 'sequential');
+   447→      }
+   448→    }
+   449→  }
+   450→
+   451→  return { nodes: jobs, edges };
+   452→}
+   453→
+   454→// =============================================================================
+   455→// Graph layout algorithms (custom — no external library)
+   456→// =============================================================================
+   457→
+   458→interface XY {
+   459→  x: number;
+   460→  y: number;
+   461→}
+   462→
+   463→/**
+   464→ * Force-directed layout. Classic Fruchterman–Reingold-style simulation:
+   465→ *  - All node pairs repel (Coulomb force ∝ 1/d²).
+   466→ *  - Edges attract (spring force ∝ d - k).
+   467→ *  - A weak centering force pulls everything toward the canvas midpoint.
+   468→ *  - Velocity damps each iteration; an overall "cooling" factor scales steps
+   469→ *    so the layout settles rather than oscillates forever.
+   470→ *
+   471→ * Returns a map of jobId → {x, y}. Runs synchronously; called inside an
+   472→ * animation-frame loop in the component so the UI can show a progress bar.
+   473→ */
+   474→function runForceLayout(
+   475→  nodes: Job[],
+   476→  edges: LineageEdge[],
+   477→  iterations: number,
+   478→  width = CANVAS_WIDTH,
+   479→  height = CANVAS_HEIGHT,
+   480→): Map<string, XY> {
+   481→  const N = nodes.length;
+   482→  const out = new Map<string, XY & { vx: number; vy: number }>();
+   483→
+   484→  if (N === 0) return out as Map<string, XY>;
+   485→
+   486→  // Seed: distribute around a circle so the sim has symmetric starting conditions.
+   487→  const seedR = Math.min(width, height) * 0.32;
+   488→  nodes.forEach((n, i) => {
+   489→    const angle = (i / N) * Math.PI * 2;
+   490→    out.set(n.id, {
+   491→      x: width / 2 + seedR * Math.cos(angle) + (Math.random() - 0.5) * 16,
+   492→      y: height / 2 + seedR * Math.sin(angle) + (Math.random() - 0.5) * 16,
+   493→      vx: 0,
+   494→      vy: 0,
+   495→    });
+   496→  });
+   497→
+   498→  const k = Math.sqrt((width * height) / N); // ideal spring length
+   499→  const REPULSION = k * k * 1.6;
+   500→  const ATTRACTION = 0.05;
+   501→  const CENTERING = 0.012;
+   502→  const DAMPING = 0.86;
+   503→  const MAX_VEL = 40;
+   504→
+   505→  for (let iter = 0; iter < iterations; iter++) {
+   506→    const cooling = 1 - iter / iterations;
+   507→
+   508→    // Repulsion (every unordered pair)
+   509→    for (let i = 0; i < N; i++) {
+   510→      const a = out.get(nodes[i].id)!;
+   511→      for (let j = i + 1; j < N; j++) {
+   512→        const b = out.get(nodes[j].id)!;
+   513→        let dx = a.x - b.x;
+   514→        let dy = a.y - b.y;
+   515→        let d2 = dx * dx + dy * dy;
+   516→        if (d2 < 1) {
+   517→          // Snap apart if exactly overlapping to avoid divide-by-zero.
+   518→          d2 = 1;
+   519→          dx = (Math.random() - 0.5) * 2;
+   520→          dy = (Math.random() - 0.5) * 2;
+   521→        }
+   522→        const d = Math.sqrt(d2);
+   523→        const f = REPULSION / d2;
+   524→        const fx = (dx / d) * f;
+   525→        const fy = (dy / d) * f;
+   526→        a.vx += fx;
+   527→        a.vy += fy;
+   528→        b.vx -= fx;
+   529→        b.vy -= fy;
+   530→      }
+   531→    }
+   532→
+   533→    // Attraction (springs along edges)
+   534→    for (const e of edges) {
+   535→      const a = out.get(e.from);
+   536→      const b = out.get(e.to);
+   537→      if (!a || !b) continue;
+   538→      const dx = b.x - a.x;
+   539→      const dy = b.y - a.y;
+   540→      const d = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+   541→      const f = ATTRACTION * (d - k * 1.4);
+   542→      const fx = (dx / d) * f;
+   543→      const fy = (dy / d) * f;
+   544→      a.vx += fx;
+   545→      a.vy += fy;
+   546→      b.vx -= fx;
+   547→      b.vy -= fy;
+   548→    }
+   549→
+   550→    // Centering + integration
+   551→    for (const n of nodes) {
+   552→      const p = out.get(n.id)!;
+   553→      p.vx += (width / 2 - p.x) * CENTERING;
+   554→      p.vy += (height / 2 - p.y) * CENTERING;
+   555→      p.vx *= DAMPING;
+   556→      p.vy *= DAMPING;
+   557→      const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+   558→      if (v > MAX_VEL) {
+   559→        p.vx = (p.vx / v) * MAX_VEL;
+   560→        p.vy = (p.vy / v) * MAX_VEL;
+   561→      }
+   562→      p.x += p.vx * cooling;
+   563→      p.y += p.vy * cooling;
+   564→    }
+   565→  }
+   566→
+   567→  // Strip velocity before returning.
+   568→  const result = new Map<string, XY>();
+   569→  for (const n of nodes) {
+   570→    const p = out.get(n.id)!;
+   571→    result.set(n.id, { x: p.x, y: p.y });
+   572→  }
+   573→  return result;
+   574→}
+   575→
+   576→/**
+   577→ * Hierarchical layout (top-to-bottom). Compute each node's "rank" as the
+   578→ * longest path from any root (a node with no incoming edges), then place
+   579→ * nodes in horizontal bands by rank. Within a band, sort by in-degree so the
+   580→ * most-connected nodes appear in the center.
+   581→ */
+   582→function runHierarchicalLayout(
+   583→  nodes: Job[],
+   584→  edges: LineageEdge[],
+   585→  width = CANVAS_WIDTH,
+   586→  height = CANVAS_HEIGHT,
+   587→): Map<string, XY> {
+   588→  const out = new Map<string, XY>();
+   589→  if (nodes.length === 0) return out;
+   590→
+   591→  const inDeg = new Map<string, number>();
+   592→  const adjOut = new Map<string, Set<string>>();
+   593→  const adjIn = new Map<string, Set<string>>();
+   594→  for (const n of nodes) {
+   595→    inDeg.set(n.id, 0);
+   596→    adjOut.set(n.id, new Set());
+   597→    adjIn.set(n.id, new Set());
+   598→  }
+   599→  for (const e of edges) {
+   600→    if (!adjOut.has(e.from) || !adjIn.has(e.to)) continue;
+   601→    adjOut.get(e.from)!.add(e.to);
+   602→    adjIn.get(e.to)!.add(e.from);
+   603→    inDeg.set(e.to, (inDeg.get(e.to) ?? 0) + 1);
+   604→  }
+   605→
+   606→  // Longest-path layering (Kahn-like with depth tracking).
+   607→  const rank = new Map<string, number>();
+   608→  const queue: string[] = [];
+   609→  for (const n of nodes) {
+   610→    if ((inDeg.get(n.id) ?? 0) === 0) {
+   611→      rank.set(n.id, 0);
+   612→      queue.push(n.id);
+   613→    }
+   614→  }
+   615→  const indeg2 = new Map(inDeg);
+   616→  while (queue.length) {
+   617→    const id = queue.shift()!;
+   618→    const r = rank.get(id) ?? 0;
+   619→    for (const child of adjOut.get(id) ?? []) {
+   620→      rank.set(child, Math.max(rank.get(child) ?? 0, r + 1));
+   621→      indeg2.set(child, (indeg2.get(child) ?? 0) - 1);
+   622→      if ((indeg2.get(child) ?? 0) === 0) queue.push(child);
+   623→    }
+   624→  }
+   625→  // Any nodes not reached (cycles / disconnected) get rank 0.
+   626→  for (const n of nodes) if (!rank.has(n.id)) rank.set(n.id, 0);
+   627→
+   628→  // Group by rank.
+   629→  const layers = new Map<number, string[]>();
+   630→  for (const n of nodes) {
+   631→    const r = rank.get(n.id) ?? 0;
+   632→    const arr = layers.get(r) ?? [];
+   633→    arr.push(n.id);
+   634→    layers.set(r, arr);
+   635→  }
+   636→  const maxRank = Math.max(0, ...Array.from(layers.keys()));
+   637→  const bandH = (height - 80) / Math.max(1, maxRank + 1);
+   638→
+   639→  for (const [r, ids] of layers) {
+   640→    // Sort by in-degree (desc) so hubs sit in the center.
+   641→    ids.sort((a, b) => (inDeg.get(b) ?? 0) - (inDeg.get(a) ?? 0));
+   642→    const n = ids.length;
+   643→    const bandY = 40 + r * bandH + bandH / 2;
+   644→    ids.forEach((id, i) => {
+   645→      const x = n === 1 ? width / 2 : (width / (n + 1)) * (i + 1);
+   646→      out.set(id, { x, y: bandY });
+   647→    });
+   648→  }
+   649→  return out;
+   650→}
+   651→
+   652→/**
+   653→ * Radial layout. Roots (no incoming edges) sit at the center; every other
+   654→ * node sits on a concentric ring determined by BFS depth from the nearest
+   655→ * root. Within a ring, nodes are spaced evenly.
+   656→ */
+   657→function runRadialLayout(
+   658→  nodes: Job[],
+   659→  edges: LineageEdge[],
+   660→  width = CANVAS_WIDTH,
+   661→  height = CANVAS_HEIGHT,
+   662→): Map<string, XY> {
+   663→  const out = new Map<string, XY>();
+   664→  if (nodes.length === 0) return out;
+   665→  const cx = width / 2;
+   666→  const cy = height / 2;
+   667→
+   668→  const adjOut = new Map<string, Set<string>>();
+   669→  const inDeg = new Map<string, number>();
+   670→  for (const n of nodes) {
+   671→    adjOut.set(n.id, new Set());
+   672→    inDeg.set(n.id, 0);
+   673→  }
+   674→  for (const e of edges) {
+   675→    if (!adjOut.has(e.from)) continue;
+   676→    adjOut.get(e.from)!.add(e.to);
+   677→    inDeg.set(e.to, (inDeg.get(e.to) ?? 0) + 1);
+   678→  }
+   679→
+   680→  const depth = new Map<string, number>();
+   681→  const roots = nodes.filter((n) => (inDeg.get(n.id) ?? 0) === 0).map((n) => n.id);
+   682→  const queue: string[] = roots.length > 0 ? roots : [nodes[0].id];
+   683→  queue.forEach((id) => depth.set(id, 0));
+   684→
+   685→  while (queue.length) {
+   686→    const id = queue.shift()!;
+   687→    const d = depth.get(id) ?? 0;
+   688→    for (const child of adjOut.get(id) ?? []) {
+   689→      if (!depth.has(child)) {
+   690→        depth.set(child, d + 1);
+   691→        queue.push(child);
+   692→      }
+   693→    }
+   694→  }
+   695→  for (const n of nodes) if (!depth.has(n.id)) depth.set(n.id, 0);
+   696→
+   697→  // Group by depth, then distribute around a ring.
+   698→  const rings = new Map<number, string[]>();
+   699→  for (const n of nodes) {
+   700→    const d = depth.get(n.id) ?? 0;
+   701→    const arr = rings.get(d) ?? [];
+   702→    arr.push(n.id);
+   703→    rings.set(d, arr);
+   704→  }
+   705→  const maxDepth = Math.max(0, ...Array.from(rings.keys()));
+   706→  const ringStep = Math.min(width, height) / 2 / Math.max(1, maxDepth + 1);
+   707→
+   708→  for (const [d, ids] of rings) {
+   709→    const r = d * ringStep;
+   710→    const n = ids.length;
+   711→    ids.forEach((id, i) => {
+   712→      const angle = n === 1 && d === 0 ? 0 : (i / n) * Math.PI * 2 + (d % 2 === 0 ? 0 : Math.PI / n);
+   713→      out.set(id, { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) });
+   714→    });
+   715→  }
+   716→  return out;
+   717→}
+   718→
+   719→/** Dispatcher for the active layout mode. */
+   720→function runLayout(
+   721→  mode: LayoutMode,
+   722→  nodes: Job[],
+   723→  edges: LineageEdge[],
+   724→  iterations: number,
+   725→): Map<string, XY> {
+   726→  switch (mode) {
+   727→    case 'force':
+   728→      return runForceLayout(nodes, edges, iterations);
+   729→    case 'hierarchical':
+   730→      return runHierarchicalLayout(nodes, edges);
+   731→    case 'radial':
+   732→      return runRadialLayout(nodes, edges);
+   733→  }
+   734→}
+   735→
+   736→// =============================================================================
+   737→// Sub-components
+   738→// =============================================================================
+   739→
+   740→interface FilterChipProps {
+   741→  active: boolean;
+   742→  onClick: () => void;
+   743→  dot?: string;
+   744→  children: React.ReactNode;
+   745→}
+   746→
+   747→function FilterChip({ active, onClick, dot, children }: FilterChipProps) {
+   748→  return (
+   749→    <button
+   750→      type="button"
+   751→      onClick={onClick}
+   752→      aria-pressed={active}
+   753→      className={cn(
+   754→        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all',
+   755→        active
+   756→          ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+   757→          : 'border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground',
+   758→      )}
+   759→    >
+   760→      {dot && <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: dot }} />}
+   761→      {children}
+   762→    </button>
+   763→  );
+   764→}
+   765→
+   766→interface StatCardProps {
+   767→  label: string;
+   768→  value: React.ReactNode;
+   769→  hint?: string;
+   770→  icon: LucideIcon;
+   771→}
+   772→
+   773→function StatCard({ label, value, hint, icon: Icon }: StatCardProps) {
+   774→  return (
+   775→    <div className="card-glow-16e card-hover-lift rounded-lg border bg-card p-3 shadow-sm">
+   776→      <div className="flex items-start justify-between gap-2">
+   777→        <div className="min-w-0 flex-1">
+   778→          <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+   779→            {label}
+   780→          </div>
+   781→          <div className="kpi-number-16e mt-0.5 text-xl font-semibold tabular-nums">{value}</div>
+   782→          {hint && <div className="mt-0.5 truncate text-[10px] text-muted-foreground">{hint}</div>}
+   783→        </div>
+   784→        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+   785→          <Icon className="h-4 w-4" />
+   786→        </div>
+   787→      </div>
+   788→    </div>
+   789→  );
+   790→}
+   791→
+   792→/** Floating bottom-left legend showing model + edge kind colors. */
+   793→function Legend() {
+   794→  return (
+   795→    <div className="glass pointer-events-auto absolute bottom-3 left-3 z-10 rounded-lg border p-2.5 text-[11px] shadow-md">
+   796→      <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-foreground">
+   797→        <Layers className="h-3 w-3 text-primary" />
+   798→        Legend
+   799→      </div>
+   800→      <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+   801→        <div className="space-y-1">
+   802→          <div className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">
+   803→            Models
+   804→          </div>
+   805→          {(Object.keys(MODEL_COLOR) as ModelType[]).map((m) => (
+   806→            <div key={m} className="flex items-center gap-1.5">
+   807→              <span
+   808→                className="h-2.5 w-2.5 rounded-full border border-white/60"
+   809→                style={{ backgroundColor: MODEL_COLOR[m] }}
+   810→              />
+   811→              <span className="text-muted-foreground">{MODEL_LABEL[m]}</span>
+   812→            </div>
+   813→          ))}
+   814→        </div>
+   815→        <div className="space-y-1">
+   816→          <div className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">
+   817→            Edges
+   818→          </div>
+   819→          {(Object.keys(EDGE_KIND_META) as EdgeKind[]).map((k) => (
+   820→            <div key={k} className="flex items-center gap-1.5">
+   821→              <span
+   822→                className="h-0.5 w-4 rounded-full"
+   823→                style={{ backgroundColor: EDGE_KIND_META[k].color }}
+   824→              />
+   825→              <span className="text-muted-foreground">{EDGE_KIND_META[k].label}</span>
+   826→            </div>
+   827→          ))}
+   828→        </div>
+   829→      </div>
+   830→    </div>
+   831→  );
+   832→}
+   833→
+   834→/** Popover explaining the heuristic inference rules. */
+   835→function HowItWorksPopover() {
+   836→  return (
+   837→    <Popover>
+   838→      <PopoverTrigger asChild>
+   839→        <Button variant="outline" size="sm" className="gap-1.5" aria-label="How lineage is inferred">
+   840→          <Info className="h-3.5 w-3.5" />
+   841→          <span className="hidden sm:inline">How lineage is inferred</span>
+   842→          <span className="sm:hidden">How</span>
+   843→        </Button>
+   844→      </PopoverTrigger>
+   845→      <PopoverContent align="start" className="w-80 text-xs">
+   846→        <div className="mb-2 flex items-center gap-1.5 font-semibold">
+   847→          <Network className="h-3.5 w-3.5 text-primary" />
+   848→          How lineage is inferred
+   849→        </div>
+   850→        <p className="mb-2 text-muted-foreground">
+   851→          Foundry does not persist explicit job→job links, so the DAG infers lineage
+   852→          from job attributes using these heuristic rules:
+   853→        </p>
+   854→        <ul className="space-y-1.5">
+   855→          {(Object.keys(EDGE_KIND_META) as EdgeKind[]).map((k) => (
+   856→            <li key={k} className="flex items-start gap-1.5">
+   857→              <span
+   858→                className="mt-0.5 h-2 w-2 shrink-0 rounded-full"
+   859→                style={{ backgroundColor: EDGE_KIND_META[k].color }}
+   860→              />
+   861→              <span>
+   862→                <span className="font-medium text-foreground">{EDGE_KIND_META[k].label}:</span>{' '}
+   863→                <span className="text-muted-foreground">{EDGE_KIND_META[k].description}</span>
+   864→              </span>
+   865→            </li>
+   866→          ))}
+   867→        </ul>
+   868→        <p className="mt-2 text-[10px] text-muted-foreground">
+   869→          Edges point from upstream (older) jobs to downstream (newer) jobs. Multiple
+   870→          edges can exist between the same pair if several rules match.
+   871→        </p>
+   872→      </PopoverContent>
+   873→    </Popover>
+   874→  );
+   875→}
+   876→
+   877→// =============================================================================
+   878→// Main view
+   879→// =============================================================================
+   880→
+   881→export function LineageView() {
+   882→  const jobsQ = useJobs();
+   883→  const allJobs = jobsQ.data ?? [];
+   884→  const setActiveView = useAppStore((s) => s.setActiveView);
+   885→  const setPendingJobId = useAppStore((s) => s.setPendingJobId);
+   886→
+   887→  // ---- Filtering state ----------------------------------------------------
+   888→  const [modelFilter, setModelFilter] = React.useState<Set<ModelType>>(new Set());
+   889→  const [statusFilter, setStatusFilter] = React.useState<Set<JobStatus>>(new Set());
+   890→  const [layoutMode, setLayoutMode] = React.useState<LayoutMode>('force');
+   891→
+   892→  // ---- Graph state --------------------------------------------------------
+   893→  const [positions, setPositions] = React.useState<Map<string, XY>>(new Map());
+   894→  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+   895→  const [hoveredId, setHoveredId] = React.useState<string | null>(null);
+   896→  const [hoveredEdgeKey, setHoveredEdgeKey] = React.useState<string | null>(null);
+   897→  const [simProgress, setSimProgress] = React.useState(0);
+   898→  const [isComputing, setIsComputing] = React.useState(false);
+   899→  const [reLayoutToken, setReLayoutToken] = React.useState(0);
+   900→
+   901→  // ---- Pan & zoom state ---------------------------------------------------
+   902→  const [pan, setPan] = React.useState<{ tx: number; ty: number; scale: number }>({
+   903→    tx: 0,
+   904→    ty: 0,
+   905→    scale: 1,
+   906→  });
+   907→  const [isPanning, setIsPanning] = React.useState(false);
+   908→  const panRef = React.useRef<{ startX: number; startY: number; startTx: number; startTy: number } | null>(null);
+   909→  const svgWrapRef = React.useRef<HTMLDivElement | null>(null);
+   910→  const svgRef = React.useRef<SVGSVGElement | null>(null);
+   911→
+   912→  // Reduced motion: skip the per-frame progress animation, just compute final.
+   913→  const prefersReducedMotion = React.useMemo(() => {
+   914→    if (typeof window === 'undefined') return false;
+   915→    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+   916→  }, []);
+   917→
+   918→  // -------------------------------------------------------------------------
+   919→  // Apply filters → filtered job set.
+   920→  // -------------------------------------------------------------------------
+   921→  const filteredJobs = React.useMemo(() => {
+   922→    return allJobs.filter((j) => {
+   923→      if (modelFilter.size > 0 && !modelFilter.has(j.modelType)) return false;
+   924→      if (statusFilter.size > 0 && !statusFilter.has(j.status)) return false;
+   925→      return true;
+   926→    });
+   927→  }, [allJobs, modelFilter, statusFilter]);
+   928→
+   929→  // -------------------------------------------------------------------------
+   930→  // Infer lineage on the filtered set.
+   931→  // -------------------------------------------------------------------------
+   932→  const lineage = React.useMemo(() => inferLineage(filteredJobs), [filteredJobs]);
+   933→
+   934→  // Edges filtered to those whose endpoints are both in the filtered set.
+   935→  const visibleEdges = React.useMemo(() => {
+   936→    const ids = new Set(filteredJobs.map((j) => j.id));
+   937→    return lineage.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
+   938→  }, [lineage, filteredJobs]);
+   939→
+   940→  // -------------------------------------------------------------------------
+   941→  // Per-node degree + adjacency maps (for hover highlight + stats).
+   942→  // -------------------------------------------------------------------------
+   943→  const adjacency = React.useMemo(() => {
+   944→    const inMap = new Map<string, string[]>();
+   945→    const outMap = new Map<string, string[]>();
+   946→    for (const j of filteredJobs) {
+   947→      inMap.set(j.id, []);
+   948→      outMap.set(j.id, []);
+   949→    }
+   950→    for (const e of visibleEdges) {
+   951→      inMap.get(e.to)?.push(e.from);
+   952→      outMap.get(e.from)?.push(e.to);
+   953→    }
+   954→    return { inMap, outMap };
+   955→  }, [filteredJobs, visibleEdges]);
+   956→
+   957→  const degreeOf = React.useCallback(
+   958→    (id: string): number => (adjacency.inMap.get(id)?.length ?? 0) + (adjacency.outMap.get(id)?.length ?? 0),
+   959→    [adjacency],
+   960→  );
+   961→
+   962→  // -------------------------------------------------------------------------
+   963→  // Run layout in chunks via requestAnimationFrame so we can show a progress
+   964→  // bar. For reduced-motion users, we compute synchronously without chunks.
+   965→  // -------------------------------------------------------------------------
+   966→  React.useEffect(() => {
+   967→    if (filteredJobs.length === 0) {
+   968→      setPositions(new Map());
+   969→      setSimProgress(100);
+   970→      return;
+   971→    }
+   972→
+   973→    let cancelled = false;
+   974→
+   975→    if (prefersReducedMotion || layoutMode !== 'force') {
+   976→      // Hierarchical / radial are deterministic — no need for a progress bar.
+   977→      setIsComputing(false);
+   978→      const pos = runLayout(layoutMode, filteredJobs, visibleEdges, SIM_ITERATIONS);
+   979→      if (!cancelled) {
+   980→        setPositions(pos);
+   981→        setSimProgress(100);
+   982→      }
+   983→      return () => {
+   984→        cancelled = true;
+   985→      };
+   986→    }
+   987→
+   988→    // Chunked force simulation: ~30 iterations per frame.
+   989→    setIsComputing(true);
+   990→    setSimProgress(0);
+   991→    const CHUNK = 30;
+   992→    const total = SIM_ITERATIONS;
+   993→    let done = 0;
+   994→
+   995→    // Use a single growing position map across chunks so the layout evolves
+   996→    // smoothly rather than restarting each chunk.
+   997→    let running = new Map<string, XY & { vx: number; vy: number }>();
+   998→    const seedR = Math.min(CANVAS_WIDTH, CANVAS_HEIGHT) * 0.32;
+   999→    filteredJobs.forEach((n, i) => {
+  1000→      const angle = (i / filteredJobs.length) * Math.PI * 2;
+  1001→      running.set(n.id, {
+  1002→        x: CANVAS_WIDTH / 2 + seedR * Math.cos(angle) + (Math.random() - 0.5) * 16,
+  1003→        y: CANVAS_HEIGHT / 2 + seedR * Math.sin(angle) + (Math.random() - 0.5) * 16,
+  1004→        vx: 0,
+  1005→        vy: 0,
+  1006→      });
+  1007→    });
+  1008→
+  1009→    const step = () => {
+  1010→      if (cancelled) return;
+  1011→      const iter = Math.min(CHUNK, total - done);
+  1012→      advanceForce(running, filteredJobs, visibleEdges, iter, done, total);
+  1013→      done += iter;
+  1014→      setSimProgress(Math.round((done / total) * 100));
+  1015→      if (done < total) {
+  1016→        window.requestAnimationFrame(step);
+  1017→      } else {
+  1018→        // Strip velocity & commit final positions.
+  1019→        const final = new Map<string, XY>();
+  1020→        for (const [k, v] of running) final.set(k, { x: v.x, y: v.y });
+  1021→        setPositions(final);
+  1022→        setIsComputing(false);
+  1023→      }
+  1024→    };
+  1025→    const raf = window.requestAnimationFrame(step);
+  1026→    return () => {
+  1027→      cancelled = true;
+  1028→      window.cancelAnimationFrame(raf);
+  1029→    };
+  1030→  }, [filteredJobs, visibleEdges, layoutMode, reLayoutToken, prefersReducedMotion]);
+  1031→
+  1032→  // -------------------------------------------------------------------------
+  1033→  // Reset pan/zoom when jobs change significantly.
+  1034→  // -------------------------------------------------------------------------
+  1035→  React.useEffect(() => {
+  1036→    setPan({ tx: 0, ty: 0, scale: 1 });
+  1037→  }, [layoutMode, reLayoutToken]);
+  1038→
+  1039→  // -------------------------------------------------------------------------
+  1040→  // Click node → navigate to Jobs view with that job pre-selected.
+  1041→  // -------------------------------------------------------------------------
+  1042→  const handleNodeClick = React.useCallback(
+  1043→    (id: string) => {
+  1044→      setPendingJobId(id);
+  1045→      setActiveView('jobs');
+  1046→    },
+  1047→    [setActiveView, setPendingJobId],
+  1048→  );
+  1049→
+  1050→  // -------------------------------------------------------------------------
+  1051→  // Pan & zoom handlers.
+  1052→  // -------------------------------------------------------------------------
+  1053→  const onWheel = React.useCallback((e: React.WheelEvent) => {
+  1054→    e.preventDefault();
+  1055→    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  1056→    setPan((p) => {
+  1057→      const newScale = Math.min(3, Math.max(0.25, p.scale * factor));
+  1058→      // Zoom toward cursor (simple version: keep center stable).
+  1059→      return { ...p, scale: newScale };
+  1060→    });
+  1061→  }, []);
+  1062→
+  1063→  const onPanStart = React.useCallback((e: React.MouseEvent) => {
+  1064→    // Only pan when the background is clicked (not a node/edge).
+  1065→    if (e.target !== e.currentTarget && (e.target as Element).tagName !== 'svg') return;
+  1066→    setIsPanning(true);
+  1067→    panRef.current = {
+  1068→      startX: e.clientX,
+  1069→      startY: e.clientY,
+  1070→      startTx: pan.tx,
+  1071→      startTy: pan.ty,
+  1072→    };
+  1073→  }, [pan.tx, pan.ty]);
+  1074→
+  1075→  const onPanMove = React.useCallback((e: React.MouseEvent) => {
+  1076→    if (!isPanning || !panRef.current) return;
+  1077→    const dx = e.clientX - panRef.current.startX;
+  1078→    const dy = e.clientY - panRef.current.startY;
+  1079→    setPan((p) => ({
+  1080→      ...p,
+  1081→      tx: panRef.current!.startTx + dx,
+  1082→      ty: panRef.current!.startTy + dy,
+  1083→    }));
+  1084→  }, [isPanning]);
+  1085→
+  1086→  const onPanEnd = React.useCallback(() => {
+  1087→    setIsPanning(false);
+  1088→    panRef.current = null;
+  1089→  }, []);
+  1090→
+  1091→  const resetView = React.useCallback(() => {
+  1092→    setPan({ tx: 0, ty: 0, scale: 1 });
+  1093→  }, []);
+  1094→
+  1095→  // -------------------------------------------------------------------------
+  1096→  // Stats summary
+  1097→  // -------------------------------------------------------------------------
+  1098→  const stats = React.useMemo(() => {
+  1099→    const totalNodes = filteredJobs.length;
+  1100→    const totalEdges = visibleEdges.length;
+  1101→    let topId: string | null = null;
+  1102→    let topDeg = -1;
+  1103→    for (const j of filteredJobs) {
+  1104→      const d = degreeOf(j.id);
+  1105→      if (d > topDeg) {
+  1106→        topDeg = d;
+  1107→        topId = j.id;
+  1108→      }
+  1109→    }
+  1110→    const topJob = topId ? filteredJobs.find((j) => j.id === topId) ?? null : null;
+  1111→
+  1112→    // Average chain length: BFS from each root (in-degree 0), find max depth,
+  1113→    // average across roots. If no roots (all cyclic — shouldn't happen in a
+  1114→    // DAG, but be defensive), fall back to 0.
+  1115→    const adjOut = new Map<string, string[]>();
+  1116→    const inDeg = new Map<string, number>();
+  1117→    for (const j of filteredJobs) {
+  1118→      adjOut.set(j.id, []);
+  1119→      inDeg.set(j.id, 0);
+  1120→    }
+  1121→    for (const e of visibleEdges) {
+  1122→      adjOut.get(e.from)?.push(e.to);
+  1123→      inDeg.set(e.to, (inDeg.get(e.to) ?? 0) + 1);
+  1124→    }
+  1125→    const roots = filteredJobs.filter((j) => (inDeg.get(j.id) ?? 0) === 0);
+  1126→    let chainSum = 0;
+  1127→    let chainCount = 0;
+  1128→    if (roots.length > 0) {
+  1129→      for (const r of roots) {
+  1130→        let maxDepth = 0;
+  1131→        const queue: { id: string; d: number }[] = [{ id: r.id, d: 0 }];
+  1132→        const seen = new Set<string>([r.id]);
+  1133→        while (queue.length) {
+  1134→          const { id, d } = queue.shift()!;
+  1135→          maxDepth = Math.max(maxDepth, d);
+  1136→          for (const child of adjOut.get(id) ?? []) {
+  1137→            if (!seen.has(child)) {
+  1138→              seen.add(child);
+  1139→              queue.push({ id: child, d: d + 1 });
+  1140→            }
+  1141→          }
+  1142→        }
+  1143→        chainSum += maxDepth;
+  1144→        chainCount += 1;
+  1145→      }
+  1146→    } else if (filteredJobs.length > 0) {
+  1147→      // No roots (cyclic graph or all nodes have incoming edges).
+  1148→      chainCount = 1;
+  1149→      chainSum = 0;
+  1150→    }
+  1151→    const avgChain = chainCount > 0 ? chainSum / chainCount : 0;
+  1152→    return { totalNodes, totalEdges, topJob, topDeg, avgChain };
+  1153→  }, [filteredJobs, visibleEdges, degreeOf]);
+  1154→
+  1155→  // -------------------------------------------------------------------------
+  1156→  // Selected job + its upstream/downstream neighbors.
+  1157→  // -------------------------------------------------------------------------
+  1158→  const selectedJob = React.useMemo(
+  1159→    () => (selectedId ? filteredJobs.find((j) => j.id === selectedId) ?? null : null),
+  1160→    [filteredJobs, selectedId],
+  1161→  );
+  1162→  const upstream = selectedId ? adjacency.inMap.get(selectedId) ?? [] : [];
+  1163→  const downstream = selectedId ? adjacency.outMap.get(selectedId) ?? [] : [];
+  1164→  const upstreamJobs = upstream
+  1165→    .map((id) => filteredJobs.find((j) => j.id === id))
+  1166→    .filter((j): j is Job => !!j);
+  1167→  const downstreamJobs = downstream
+  1168→    .map((id) => filteredJobs.find((j) => j.id === id))
+  1169→    .filter((j): j is Job => !!j);
+  1170→
+  1171→  // -------------------------------------------------------------------------
+  1172→  // Connected-component set for the hovered node (for hover-dim).
+  1173→  // -------------------------------------------------------------------------
+  1174→  const hoveredNeighbors = React.useMemo(() => {
+  1175→    const id = hoveredId;
+  1176→    if (!id) return null;
+  1177→    const set = new Set<string>([id]);
+  1178→    for (const u of adjacency.inMap.get(id) ?? []) set.add(u);
+  1179→    for (const d of adjacency.outMap.get(id) ?? []) set.add(d);
+  1180→    return set;
+  1181→  }, [hoveredId, adjacency]);
+  1182→
+  1183→  // -------------------------------------------------------------------------
+  1184→  // Connected set for the selected node (for selection-dim).
+  1185→  // -------------------------------------------------------------------------
+  1186→  const selectedNeighborSet = React.useMemo(() => {
+  1187→    if (!selectedId) return null;
+  1188→    const s = new Set<string>([selectedId]);
+  1189→    for (const u of adjacency.inMap.get(selectedId) ?? []) s.add(u);
+  1190→    for (const d of adjacency.outMap.get(selectedId) ?? []) s.add(d);
+  1191→    return s;
+  1192→  }, [selectedId, adjacency]);
+  1193→
+  1194→  // -------------------------------------------------------------------------
+  1195→  // Export SVG → PNG.
+  1196→  // -------------------------------------------------------------------------
+  1197→  const exportPng = React.useCallback(async () => {
+  1198→    const svg = svgRef.current;
+  1199→    if (!svg) {
+  1200→      toast.error('Nothing to export', { description: 'The graph canvas is empty.' });
+  1201→      return;
+  1202→    }
+  1203→    try {
+  1204→      // Clone & inline computed styles so the exported PNG matches the on-screen colors.
+  1205→      const clone = svg.cloneNode(true) as SVGSVGElement;
+  1206→      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  1207→      clone.setAttribute('width', String(CANVAS_WIDTH));
+  1208→      clone.setAttribute('height', String(CANVAS_HEIGHT));
+  1209→      // White background rect so transparent PNGs don't render as black.
+  1210→      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  1211→      bg.setAttribute('x', '0');
+  1212→      bg.setAttribute('y', '0');
+  1213→      bg.setAttribute('width', String(CANVAS_WIDTH));
+  1214→      bg.setAttribute('height', String(CANVAS_HEIGHT));
+  1215→      bg.setAttribute('fill', 'white');
+  1216→      clone.insertBefore(bg, clone.firstChild);
+  1217→
+  1218→      const xml = new XMLSerializer().serializeToString(clone);
+  1219→      const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+  1220→      const url = URL.createObjectURL(blob);
+  1221→
+  1222→      const img = new Image();
+  1223→      img.crossOrigin = 'anonymous';
+  1224→      await new Promise<void>((resolve, reject) => {
+  1225→        img.onload = () => resolve();
+  1226→        img.onerror = () => reject(new Error('Image load failed'));
+  1227→        img.src = url;
+  1228→      });
+  1229→
+  1230→      const canvas = document.createElement('canvas');
+  1231→      const scale = 2; // 2x for crisp output.
+  1232→      canvas.width = CANVAS_WIDTH * scale;
+  1233→      canvas.height = CANVAS_HEIGHT * scale;
+  1234→      const ctx = canvas.getContext('2d');
+  1235→      if (!ctx) throw new Error('Canvas 2D context unavailable');
+  1236→      ctx.fillStyle = 'white';
+  1237→      ctx.fillRect(0, 0, canvas.width, canvas.height);
+  1238→      ctx.scale(scale, scale);
+  1239→      ctx.drawImage(img, 0, 0);
+  1240→      URL.revokeObjectURL(url);
+  1241→
+  1242→      canvas.toBlob((pngBlob) => {
+  1243→        if (!pngBlob) {
+  1244→          toast.error('Export failed', { description: 'Could not generate PNG.' });
+  1245→          return;
+  1246→        }
+  1247→        const dl = URL.createObjectURL(pngBlob);
+  1248→        const a = document.createElement('a');
+  1249→        a.href = dl;
+  1250→        a.download = `foundry-lineage-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
+  1251→        document.body.appendChild(a);
+  1252→        a.click();
+  1253→        a.remove();
+  1254→        URL.revokeObjectURL(dl);
+  1255→        toast.success('Lineage exported', { description: a.download });
+  1256→      }, 'image/png');
+  1257→    } catch (err) {
+  1258→      const msg = err instanceof Error ? err.message : 'Unknown error';
+  1259→      toast.error('Export failed', { description: msg });
+  1260→    }
+  1261→  }, []);
+  1262→
+  1263→  // -------------------------------------------------------------------------
+  1264→  // Empty states
+  1265→  // -------------------------------------------------------------------------
+  1266→  if (allJobs.length === 0) {
+  1267→    return (
+  1268→      <div className="animate-fade-in-up space-y-4">
+  1269→        <SectionHeader
+  1270→          onReLayout={() => setReLayoutToken((t) => t + 1)}
+  1271→          onExport={exportPng}
+  1272→          onResetView={resetView}
+  1273→          layoutMode={layoutMode}
+  1274→          setLayoutMode={setLayoutMode}
+  1275→          nodeCount={0}
+  1276→          edgeCount={0}
+  1277→          modelFilter={modelFilter}
+  1278→          setModelFilter={setModelFilter}
+  1279→          statusFilter={statusFilter}
+  1280→          setStatusFilter={setStatusFilter}
+  1281→        />
+  1282→        <EmptyState
+  1283→          icon={Share2}
+  1284→          title="No jobs to analyze"
+  1285→          description="Run a few jobs (e.g. an RFD3 design, an MPNN inverse-fold, an RF3 fold) and the lineage DAG will appear here."
+  1286→          action={
+  1287→            <Button size="sm" onClick={() => setActiveView('rfd3')} className="gap-1.5">
+  1288→              <Atom className="h-3.5 w-3.5" />
+  1289→              Start a design
+  1290→            </Button>
+  1291→          }
+  1292→        />
+  1293→      </div>
+  1294→    );
+  1295→  }
+  1296→
+  1297→  if (filteredJobs.length === 0) {
+  1298→    return (
+  1299→      <div className="animate-fade-in-up space-y-4">
+  1300→        <SectionHeader
+  1301→          onReLayout={() => setReLayoutToken((t) => t + 1)}
+  1302→          onExport={exportPng}
+  1303→          onResetView={resetView}
+  1304→          layoutMode={layoutMode}
+  1305→          setLayoutMode={setLayoutMode}
+  1306→          nodeCount={0}
+  1307→          edgeCount={0}
+  1308→          modelFilter={modelFilter}
+  1309→          setModelFilter={setModelFilter}
+  1310→          statusFilter={statusFilter}
+  1311→          setStatusFilter={setStatusFilter}
+  1312→        />
+  1313→        <EmptyState
+  1314→          icon={Filter}
+  1315→          title="No jobs match your filters"
+  1316→          description="Try clearing the model-type or status filters to see more jobs."
+  1317→          action={
+  1318→            <Button
+  1319→              size="sm"
+  1320→              variant="outline"
+  1321→              onClick={() => {
+  1322→                setModelFilter(new Set());
+  1323→                setStatusFilter(new Set());
+  1324→              }}
+  1325→            >
+  1326→              Clear filters
+  1327→            </Button>
+  1328→          }
+  1329→        />
+  1330→      </div>
+  1331→    );
+  1332→  }
+  1333→
+  1334→  if (visibleEdges.length === 0) {
+  1335→    // Jobs exist but no edges were inferred — show empty state with the job list.
+  1336→    return (
+  1337→      <div className="animate-fade-in-up space-y-4">
+  1338→        <SectionHeader
+  1339→          onReLayout={() => setReLayoutToken((t) => t + 1)}
+  1340→          onExport={exportPng}
+  1341→          onResetView={resetView}
+  1342→          layoutMode={layoutMode}
+  1343→          setLayoutMode={setLayoutMode}
+  1344→          nodeCount={filteredJobs.length}
+  1345→          edgeCount={0}
+  1346→          modelFilter={modelFilter}
+  1347→          setModelFilter={setModelFilter}
+  1348→          statusFilter={statusFilter}
+  1349→          setStatusFilter={setStatusFilter}
+  1350→        />
+  1351→        <EmptyState
+  1352→          icon={Network}
+  1353→          title="No lineage detected between these jobs"
+  1354→          description="Foundry infers lineage heuristically from job inputs/outputs. None of the current jobs reference each other's outputs. Try running an MPNN inverse-fold that consumes an RFD3 design, or an RF3 self-fold of an RFD3 backbone — those patterns will produce edges here."
+  1355→          action={
+  1356→            <div className="flex flex-wrap items-center justify-center gap-2">
+  1357→              <Button size="sm" onClick={() => setActiveView('rfd3')} className="gap-1.5">
+  1358→                <Atom className="h-3.5 w-3.5" />
+  1359→                Design with RFD3
+  1360→              </Button>
+  1361→              <Button size="sm" variant="outline" onClick={() => setActiveView('jobs')}>
+  1362→                View all jobs
+  1363→              </Button>
+  1364→            </div>
+  1365→          }
+  1366→        />
+  1367→        {/* Still list the jobs that were analyzed so the user can see the inputs. */}
+  1368→        <div className="rounded-lg border bg-card/40 p-3">
+  1369→          <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+  1370→            Analyzed jobs ({filteredJobs.length})
+  1371→          </div>
+  1372→          <ul className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+  1373→            {filteredJobs.map((j) => (
+  1374→              <li
+  1375→                key={j.id}
+  1376→                className="flex items-center gap-2 rounded-md border bg-background/60 px-2 py-1.5 text-xs"
+  1377→              >
+  1378→                <span
+  1379→                  className="h-2 w-2 shrink-0 rounded-full"
+  1380→                  style={{ backgroundColor: MODEL_COLOR[j.modelType] }}
+  1381→                />
+  1382→                <span className="truncate font-medium">{j.title}</span>
+  1383→                <span className="ml-auto text-[10px] text-muted-foreground">
+  1384→                  {MODEL_LABEL[j.modelType]}
+  1385→                </span>
+  1386→              </li>
+  1387→            ))}
+  1388→          </ul>
+  1389→        </div>
+  1390→      </div>
+  1391→    );
+  1392→  }
+  1393→
+  1394→  // -------------------------------------------------------------------------
+  1395→  // Main render — graph canvas + detail panel + legend + tooltips
+  1396→  // -------------------------------------------------------------------------
+  1397→  return (
+  1398→    <div className="animate-fade-in-up space-y-3">
+  1399→      {/* ---- Toolbar ---- */}
+  1400→      <SectionHeader
+  1401→        onReLayout={() => setReLayoutToken((t) => t + 1)}
+  1402→        onExport={exportPng}
+  1403→        onResetView={resetView}
+  1404→        layoutMode={layoutMode}
+  1405→        setLayoutMode={setLayoutMode}
+  1406→        nodeCount={filteredJobs.length}
+  1407→        edgeCount={visibleEdges.length}
+  1408→        modelFilter={modelFilter}
+  1409→        setModelFilter={setModelFilter}
+  1410→        statusFilter={statusFilter}
+  1411→        setStatusFilter={setStatusFilter}
+  1412→      />
+  1413→
+  1414→      {/* ---- Stats summary ---- */}
+  1415→      <div className="stagger-children grid grid-cols-2 gap-2 sm:grid-cols-4">
+  1416→        <StatCard
+  1417→          label="Nodes"
+  1418→          value={stats.totalNodes}
+  1419→          hint="jobs in graph"
+  1420→          icon={Network}
+  1421→        />
+  1422→        <StatCard
+  1423→          label="Edges"
+  1424→          value={stats.totalEdges}
+  1425→          hint="inferred dependencies"
+  1426→          icon={GitFork}
+  1427→        />
+  1428→        <StatCard
+  1429→          label="Most connected"
+  1430→          value={stats.topJob ? truncate(stats.topJob.title, 18) : '—'}
+  1431→          hint={stats.topJob ? `degree ${stats.topDeg} · ${MODEL_LABEL[stats.topJob.modelType]}` : 'no edges'}
+  1432→          icon={Layers}
+  1433→        />
+  1434→        <StatCard
+  1435→          label="Avg chain length"
+  1436→          value={stats.avgChain.toFixed(1)}
+  1437→          hint="BFS depth from roots"
+  1438→          icon={Share2}
+  1439→        />
+  1440→      </div>
+  1441→
+  1442→      {/* ---- Graph + detail panel layout ---- */}
+  1443→      <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
+  1444→        {/* Graph canvas */}
+  1445→        <div
+  1446→          ref={svgWrapRef}
+  1447→          className="glass bg-grid grid-pattern-16e relative h-[560px] overflow-hidden rounded-lg border lg:h-[640px]"
+  1448→          style={{ cursor: isPanning ? 'grabbing' : 'grab' }}
+  1449→          aria-label="Job lineage graph canvas"
+  1450→          role="application"
+  1451→        >
+  1452→          {/* Loading progress bar */}
+  1453→          {isComputing && (
+  1454→            <div className="absolute left-3 right-3 top-3 z-20">
+  1455→              <div className="glass-strong flex items-center gap-2 rounded-md border px-3 py-1.5 shadow-sm">
+  1456→                <span className="text-[11px] text-muted-foreground">Computing layout…</span>
+  1457→                <Progress value={simProgress} className="h-1.5 flex-1" />
+  1458→                <span className="font-mono text-[10px] text-muted-foreground">{simProgress}%</span>
+  1459→              </div>
+  1460→            </div>
+  1461→          )}
+  1462→
+  1463→          <svg
+  1464→            ref={svgRef}
+  1465→            viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}
+  1466→            preserveAspectRatio="xMidYMid meet"
+  1467→            className="h-full w-full"
+  1468→            onWheel={onWheel}
+  1469→            onMouseDown={onPanStart}
+  1470→            onMouseMove={onPanMove}
+  1471→            onMouseUp={onPanEnd}
+  1472→            onMouseLeave={onPanEnd}
+  1473→            onClick={(e) => {
+  1474→              // Click on background clears selection.
+  1475→              if (e.target === e.currentTarget) setSelectedId(null);
+  1476→            }}
+  1477→            aria-label="Job lineage DAG"
+  1478→          >
+  1479→            <defs>
+  1480→              {/* Arrowhead markers, one per edge kind color */}
+  1481→              {(Object.keys(EDGE_KIND_META) as EdgeKind[]).map((k) => (
+  1482→                <marker
+  1483→                  key={k}
+  1484→                  id={`arrow-${k}`}
+  1485→                  viewBox="0 0 10 10"
+  1486→                  refX="9"
+  1487→                  refY="5"
+  1488→                  markerWidth="6"
+  1489→                  markerHeight="6"
+  1490→                  orient="auto-start-reverse"
+  1491→                >
+  1492→                  <path d="M 0 0 L 10 5 L 0 10 z" fill={EDGE_KIND_META[k].color} />
+  1493→                </marker>
+  1494→              ))}
+  1495→              {/* Radial gradients per model type — light center → solid edge */}
+  1496→              {(Object.keys(MODEL_COLOR) as ModelType[]).map((m) => (
+  1497→                <radialGradient key={m} id={`node-grad-${m}`} cx="35%" cy="35%" r="70%">
+  1498→                  <stop offset="0%" stopColor={lighten(MODEL_COLOR[m], 0.35)} />
+  1499→                  <stop offset="100%" stopColor={MODEL_COLOR[m]} />
+  1500→                </radialGradient>
+  1501→              ))}
+  1502→            </defs>
+  1503→
+  1504→            <g
+  1505→              transform={`translate(${pan.tx} ${pan.ty}) scale(${pan.scale})`}
+  1506→              style={{ transition: isPanning ? 'none' : 'transform 80ms ease-out' }}
+  1507→            >
+  1508→              {/* Edges */}
+  1509→              <g>
+  1510→                {visibleEdges.map((e) => {
+  1511→                  const a = positions.get(e.from);
+  1512→                  const b = positions.get(e.to);
+  1513→                  if (!a || !b) return null;
+  1514→                  const meta = EDGE_KIND_META[e.kind];
+  1515→                  const edgeKey = `${e.from}->${e.to}:${e.kind}`;
+  1516→                  const isSelectedEndpoint =
+  1517→                    selectedId && (e.from === selectedId || e.to === selectedId);
+  1518→                  const isHovered = hoveredEdgeKey === edgeKey;
+  1519→                  const dimmed =
+  1520→                    (selectedId && !isSelectedEndpoint) ||
+  1521→                    (hoveredId && !(e.from === hoveredId || e.to === hoveredId));
+  1522→                  const stroke = meta.color;
+  1523→                  const opacity = dimmed ? 0.2 : isHovered || isSelectedEndpoint ? 1 : 0.6;
+  1524→                  const width = isHovered || isSelectedEndpoint ? 2.5 : 1.5;
+  1525→                  const d = bezierPath(a, b);
+  1526→                  return (
+  1527→                    <path
+  1528→                      key={edgeKey}
+  1529→                      d={d}
+  1530→                      fill="none"
+  1531→                      stroke={stroke}
+  1532→                      strokeWidth={width}
+  1533→                      strokeOpacity={opacity}
+  1534→                      markerEnd={`url(#arrow-${e.kind})`}
+  1535→                      className={cn(
+  1536→                        (isSelectedEndpoint || isHovered) && !prefersReducedMotion && 'animate-flow',
+  1537→                      )}
+  1538→                      style={{ cursor: 'pointer', transition: 'stroke-opacity 120ms, stroke-width 120ms' }}
+  1539→                      onMouseEnter={() => setHoveredEdgeKey(edgeKey)}
+  1540→                      onMouseLeave={() => setHoveredEdgeKey(null)}
+  1541→                    />
+  1542→                  );
+  1543→                })}
+  1544→              </g>
+  1545→
+  1546→              {/* Nodes */}
+  1547→              <g>
+  1548→                {filteredJobs.map((job) => {
+  1549→                  const p = positions.get(job.id);
+  1550→                  if (!p) return null;
+  1551→                  const r = nodeRadius(job);
+  1552→                  const isSelected = job.id === selectedId;
+  1553→                  const isHovered = job.id === hoveredId;
+  1554→                  const dimmed =
+  1555→                    (selectedId && selectedNeighborSet && !selectedNeighborSet.has(job.id)) ||
+  1556→                    (hoveredId && hoveredNeighbors && !hoveredNeighbors.has(job.id));
+  1557→                  const Icon = MODEL_ICON[job.modelType];
+  1558→                  const fill = `url(#node-grad-${job.modelType})`;
+  1559→                  return (
+  1560→                    <g
+  1561→                      key={job.id}
+  1562→                      transform={`translate(${p.x} ${p.y})`}
+  1563→                      style={{
+  1564→                        cursor: 'pointer',
+  1565→                        opacity: dimmed ? 0.2 : 1,
+  1566→                        transition: 'opacity 160ms',
+  1567→                        filter: isHovered || isSelected
+  1568→                          ? 'drop-shadow(0 4px 8px rgba(0,0,0,0.18))'
+  1569→                          : 'drop-shadow(0 1px 2px rgba(0,0,0,0.08))',
+  1570→                      }}
+  1571→                      onMouseEnter={() => setHoveredId(job.id)}
+  1572→                      onMouseLeave={() => setHoveredId(null)}
+  1573→                      onClick={(e) => {
+  1574→                        e.stopPropagation();
+  1575→                        setSelectedId(job.id);
+  1576→                      }}
+  1577→                      onDoubleClick={(e) => {
+  1578→                        e.stopPropagation();
+  1579→                        handleNodeClick(job.id);
+  1580→                      }}
+  1581→                      role="button"
+  1582→                      aria-label={`${MODEL_LABEL[job.modelType]} job: ${job.title}`}
+  1583→                      tabIndex={0}
+  1584→                      onKeyDown={(e) => {
+  1585→                        if (e.key === 'Enter' || e.key === ' ') {
+  1586→                          e.preventDefault();
+  1587→                          setSelectedId(job.id);
+  1588→                        }
+  1589→                      }}
+  1590→                    >
+  1591→                      {/* Pulsing glow ring for selected node */}
+  1592→                      {isSelected && !prefersReducedMotion && (
+  1593→                        <circle
+  1594→                          r={r + 6}
+  1595→                          fill="none"
+  1596→                          stroke="var(--primary)"
+  1597→                          strokeWidth="2"
+  1598→                          className="animate-glow-ring"
+  1599→                          style={{ pointerEvents: 'none' }}
+  1600→                        />
+  1601→                      )}
+  1602→                      {/* Outer selection stroke */}
+  1603→                      {isSelected && (
+  1604→                        <circle
+  1605→                          r={r + 3}
+  1606→                          fill="none"
+  1607→                          stroke="var(--primary)"
+  1608→                          strokeWidth="3"
+  1609→                          style={{ pointerEvents: 'none' }}
+  1610→                        />
+  1611→                      )}
+  1612→                      {/* Main filled circle */}
+  1613→                      <circle
+  1614→                        r={r}
+  1615→                        fill={fill}
+  1616→                        stroke="white"
+  1617→                        strokeWidth="2"
+  1618→                      />
+  1619→                      {/* Model icon (white, centered, 16px) */}
+  1620→                      <g transform="translate(-8 -8)" style={{ pointerEvents: 'none' }}>
+  1621→                        <Icon width={16} height={16} className="text-white" />
+  1622→                      </g>
+  1623→                      {/* Label below the circle */}
+  1624→                      <text
+  1625→                        y={r + 14}
+  1626→                        textAnchor="middle"
+  1627→                        className="select-none fill-foreground"
+  1628→                        style={{
+  1629→                          fontSize: 11,
+  1630→                          fontWeight: 500,
+  1631→                          pointerEvents: 'none',
+  1632→                        }}
+  1633→                      >
+  1634→                        {truncate(job.title, 22)}
+  1635→                      </text>
+  1636→                    </g>
+  1637→                  );
+  1638→                })}
+  1639→              </g>
+  1640→            </g>
+  1641→          </svg>
+  1642→
+  1643→          {/* Hover tooltip */}
+  1644→          {hoveredId && (
+  1645→            <NodeTooltip
+  1646→              jobId={hoveredId}
+  1647→              jobs={filteredJobs}
+  1648→              containerRef={svgWrapRef}
+  1649→            />
+  1650→          )}
+  1651→          {hoveredEdgeKey && !hoveredId && (
+  1652→            <EdgeTooltip
+  1653→              edgeKey={hoveredEdgeKey}
+  1654→              edges={visibleEdges}
+  1655→              jobs={filteredJobs}
+  1656→            />
+  1657→          )}
+  1658→
+  1659→          {/* Reset view button */}
+  1660→          <Button
+  1661→            variant="outline"
+  1662→            size="sm"
+  1663→            className="glass absolute right-3 top-3 z-10 gap-1.5"
+  1664→            onClick={resetView}
+  1665→            aria-label="Reset pan and zoom"
+  1666→          >
+  1667→            <Maximize2 className="h-3.5 w-3.5" />
+  1668→            <span className="hidden sm:inline">Reset view</span>
+  1669→          </Button>
+  1670→
+  1671→          <Legend />
+  1672→        </div>
+  1673→
+  1674→        {/* Detail panel */}
+  1675→        <div className="glass card-glow-16e overflow-hidden rounded-lg border border-l-2 border-l-primary/40">
+  1676→          <ScrollArea className="scrollbar-thin-16e h-[560px] lg:h-[640px]">
+  1677→            {selectedJob ? (
+  1678→              <DetailPanel
+  1679→                job={selectedJob}
+  1680→                upstreamJobs={upstreamJobs}
+  1681→                downstreamJobs={downstreamJobs}
+  1682→                onSelectJob={setSelectedId}
+  1683→                onOpenInJobs={(id) => handleNodeClick(id)}
+  1684→              />
+  1685→            ) : (
+  1686→              <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+  1687→                <Share2 className="h-7 w-7 text-muted-foreground/60" />
+  1688→                <div className="text-sm font-medium">No job selected</div>
+  1689→                <div className="text-xs text-muted-foreground">
+  1690→                  Click a node to see its details, upstream and downstream jobs.
+  1691→                </div>
+  1692→              </div>
+  1693→            )}
+  1694→          </ScrollArea>
+  1695→        </div>
+  1696→      </div>
+  1697→    </div>
+  1698→  );
+  1699→}
+  1700→
+  1701→// =============================================================================
+  1702→// Section header (toolbar)
+  1703→// =============================================================================
+  1704→
+  1705→interface SectionHeaderProps {
+  1706→  onReLayout: () => void;
+  1707→  onExport: () => void;
+  1708→  onResetView: () => void;
+  1709→  layoutMode: LayoutMode;
+  1710→  setLayoutMode: (m: LayoutMode) => void;
+  1711→  nodeCount: number;
+  1712→  edgeCount: number;
+  1713→  modelFilter: Set<ModelType>;
+  1714→  setModelFilter: (s: Set<ModelType>) => void;
+  1715→  statusFilter: Set<JobStatus>;
+  1716→  setStatusFilter: (s: Set<JobStatus>) => void;
+  1717→}
+  1718→
+  1719→function SectionHeader({
+  1720→  onReLayout,
+  1721→  onExport,
+  1722→  layoutMode,
+  1723→  setLayoutMode,
+  1724→  nodeCount,
+  1725→  edgeCount,
+  1726→  modelFilter,
+  1727→  setModelFilter,
+  1728→  statusFilter,
+  1729→  setStatusFilter,
+  1730→}: SectionHeaderProps) {
+  1731→  const toggleModel = (m: ModelType) => {
+  1732→    const next = new Set(modelFilter);
+  1733→    if (next.has(m)) next.delete(m);
+  1734→    else next.add(m);
+  1735→    setModelFilter(next);
+  1736→  };
+  1737→  const toggleStatus = (s: JobStatus) => {
+  1738→    const next = new Set(statusFilter);
+  1739→    if (next.has(s)) next.delete(s);
+  1740→    else next.add(s);
+  1741→    setStatusFilter(next);
+  1742→  };
+  1743→
+  1744→  return (
+  1745→    <div className="glass-strong sticky top-0 z-30 -mx-1 rounded-lg border px-3 py-2.5 shadow-sm">
+  1746→      <div className="flex flex-wrap items-center gap-2">
+  1747→        {/* Title + count badge */}
+  1748→        <div className="flex items-center gap-2">
+  1749→          <Share2 className="h-4 w-4 text-primary" />
+  1750→          <span className="text-sm font-semibold">Job Lineage</span>
+  1751→          <Badge variant="secondary" className="gap-1 text-[10px]">
+  1752→            <Network className="h-2.5 w-2.5" />
+  1753→            {nodeCount} nodes
+  1754→          </Badge>
+  1755→          <Badge variant="outline" className="gap-1 text-[10px]">
+  1756→            <GitFork className="h-2.5 w-2.5" />
+  1757→            {edgeCount} edges
+  1758→          </Badge>
+  1759→        </div>
+  1760→
+  1761→        <div className="ml-auto flex flex-wrap items-center gap-2">
+  1762→          {/* Layout selector */}
+  1763→          <div className="flex items-center gap-0.5 rounded-md border bg-background/60 p-0.5">
+  1764→            {(Object.keys(LAYOUT_LABEL) as LayoutMode[]).map((m) => (
+  1765→              <button
+  1766→                key={m}
+  1767→                type="button"
+  1768→                onClick={() => setLayoutMode(m)}
+  1769→                aria-pressed={layoutMode === m}
+  1770→                className={cn(
+  1771→                  'rounded px-2 py-1 text-[11px] font-medium transition-colors',
+  1772→                  layoutMode === m
+  1773→                    ? 'bg-primary text-primary-foreground shadow-sm'
+  1774→                    : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+  1775→                )}
+  1776→              >
+  1777→                {LAYOUT_LABEL[m]}
+  1778→              </button>
+  1779→            ))}
+  1780→          </div>
+  1781→
+  1782→          {/* Filters popover */}
+  1783→          <Popover>
+  1784→            <PopoverTrigger asChild>
+  1785→              <Button variant="outline" size="sm" className="gap-1.5">
+  1786→                <Filter className="h-3.5 w-3.5" />
+  1787→                <span className="hidden sm:inline">Filters</span>
+  1788→                {(modelFilter.size > 0 || statusFilter.size > 0) && (
+  1789→                  <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold text-primary-foreground">
+  1790→                    {modelFilter.size + statusFilter.size}
+  1791→                  </span>
+  1792→                )}
+  1793→              </Button>
+  1794→            </PopoverTrigger>
+  1795→            <PopoverContent align="end" className="w-72 text-xs">
+  1796→              <div className="mb-2 flex items-center justify-between">
+  1797→                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+  1798→                  Filter jobs
+  1799→                </span>
+  1800→                {(modelFilter.size > 0 || statusFilter.size > 0) && (
+  1801→                  <button
+  1802→                    type="button"
+  1803→                    onClick={() => {
+  1804→                      setModelFilter(new Set());
+  1805→                      setStatusFilter(new Set());
+  1806→                    }}
+  1807→                    className="text-[10px] text-primary hover:underline"
+  1808→                  >
+  1809→                    Clear all
+  1810→                  </button>
+  1811→                )}
+  1812→              </div>
+  1813→              <div className="mb-2">
+  1814→                <div className="mb-1 text-[10px] font-medium text-muted-foreground">Model type</div>
+  1815→                <div className="flex flex-wrap gap-1">
+  1816→                  {(Object.keys(MODEL_LABEL) as ModelType[]).map((m) => (
+  1817→                    <FilterChip
+  1818→                      key={m}
+  1819→                      active={modelFilter.has(m)}
+  1820→                      onClick={() => toggleModel(m)}
+  1821→                      dot={MODEL_COLOR[m]}
+  1822→                    >
+  1823→                      {MODEL_LABEL[m]}
+  1824→                    </FilterChip>
+  1825→                  ))}
+  1826→                </div>
+  1827→              </div>
+  1828→              <div>
+  1829→                <div className="mb-1 text-[10px] font-medium text-muted-foreground">Status</div>
+  1830→                <div className="flex flex-wrap gap-1">
+  1831→                  {(['queued', 'running', 'completed', 'failed', 'cancelled'] as JobStatus[]).map((s) => (
+  1832→                    <FilterChip key={s} active={statusFilter.has(s)} onClick={() => toggleStatus(s)}>
+  1833→                      {s[0].toUpperCase() + s.slice(1)}
+  1834→                    </FilterChip>
+  1835→                  ))}
+  1836→                </div>
+  1837→              </div>
+  1838→            </PopoverContent>
+  1839→          </Popover>
+  1840→
+  1841→          <Button variant="outline" size="sm" className="gap-1.5" onClick={onReLayout}>
+  1842→            <RotateCcw className="h-3.5 w-3.5" />
+  1843→            <span className="hidden sm:inline">Re-layout</span>
+  1844→          </Button>
+  1845→
+  1846→          <Button variant="outline" size="sm" className="gap-1.5" onClick={onExport}>
+  1847→            <Download className="h-3.5 w-3.5" />
+  1848→            <span className="hidden sm:inline">Export PNG</span>
+  1849→          </Button>
+  1850→
+  1851→          <HowItWorksPopover />
+  1852→        </div>
+  1853→      </div>
+  1854→    </div>
+  1855→  );
+  1856→}
+  1857→
+  1858→// =============================================================================
+  1859→// Detail panel
+  1860→// =============================================================================
+  1861→
+  1862→interface DetailPanelProps {
+  1863→  job: Job;
+  1864→  upstreamJobs: Job[];
+  1865→  downstreamJobs: Job[];
+  1866→  onSelectJob: (id: string) => void;
+  1867→  onOpenInJobs: (id: string) => void;
+  1868→}
+  1869→
+  1870→function DetailPanel({ job, upstreamJobs, downstreamJobs, onSelectJob, onOpenInJobs }: DetailPanelProps) {
+  1871→  const Icon = MODEL_ICON[job.modelType];
+  1872→  const outFiles = job.result?.outputFiles ?? [];
+  1873→  return (
+  1874→    <div className="space-y-3 p-3">
+  1875→      {/* Header */}
+  1876→      <div className="flex items-start gap-2">
+  1877→        <div
+  1878→          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
+  1879→          style={{ backgroundColor: MODEL_COLOR[job.modelType] }}
+  1880→        >
+  1881→          <Icon className="h-4 w-4" />
+  1882→        </div>
+  1883→        <div className="min-w-0 flex-1">
+  1884→          <div className="truncate text-sm font-semibold">{job.title}</div>
+  1885→          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+  1886→            <ModelTypeBadge modelType={job.modelType} />
+  1887→            <StatusBadge status={job.status} progress={job.progress} />
+  1888→          </div>
+  1889→        </div>
+  1890→      </div>
+  1891→
+  1892→      {/* Quick stats */}
+  1893→      <div className="grid grid-cols-2 gap-1.5">
+  1894→        <div className="rounded-md border bg-background/60 px-2 py-1.5">
+  1895→          <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+  1896→            <Clock className="h-3 w-3" /> Duration
+  1897→          </div>
+  1898→          <div className="mt-0.5 text-xs font-medium">
+  1899→            {job.result?.durationSec ? formatDuration(job.result.durationSec) : '—'}
+  1900→          </div>
+  1901→        </div>
+  1902→        <div className="rounded-md border bg-background/60 px-2 py-1.5">
+  1903→          <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+  1904→            <FileText className="h-3 w-3" /> Outputs
+  1905→          </div>
+  1906→          <div className="mt-0.5 text-xs font-medium">{outFiles.length} files</div>
+  1907→        </div>
+  1908→      </div>
+  1909→
+  1910→      <div className="rounded-md border bg-background/60 px-2 py-1.5">
+  1911→        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Created</div>
+  1912→        <div className="mt-0.5 text-xs">{fmtDate(job.createdAt)}</div>
+  1913→      </div>
+  1914→
+  1915→      {/* Input payload */}
+  1916→      <div>
+  1917→        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+  1918→          Input payload
+  1919→        </div>
+  1920→        <pre className="scrollbar-thin max-h-32 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-[10px] leading-relaxed text-foreground/80">
+  1921→{truncate(job.inputPayload || '(empty)', 600)}
+  1922→        </pre>
+  1923→      </div>
+  1924→
+  1925→      {/* CLI args */}
+  1926→      <div>
+  1927→        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+  1928→          CLI args
+  1929→        </div>
+  1930→        <pre className="scrollbar-thin max-h-24 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-[10px] leading-relaxed text-foreground/80">
+  1931→{truncate(job.cliArgs || '(default)', 400)}
+  1932→        </pre>
+  1933→      </div>
+  1934→
+  1935→      {/* Output files */}
+  1936→      {outFiles.length > 0 && (
+  1937→        <div>
+  1938→          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+  1939→            Output files ({outFiles.length})
+  1940→          </div>
+  1941→          <ul className="space-y-1">
+  1942→            {outFiles.map((f, i) => (
+  1943→              <li
+  1944→                key={`${f.name}-${i}`}
+  1945→                className="flex items-center gap-2 rounded-md border bg-background/60 px-2 py-1 text-[10px]"
+  1946→              >
+  1947→                <FileText className="h-3 w-3 shrink-0 text-muted-foreground" />
+  1948→                <span className="truncate font-mono">{f.name}</span>
+  1949→                <span className="ml-auto shrink-0 text-muted-foreground">{formatBytes(f.sizeBytes)}</span>
+  1950→              </li>
+  1951→            ))}
+  1952→          </ul>
+  1953→        </div>
+  1954→      )}
+  1955→
+  1956→      {/* Upstream jobs */}
+  1957→      <div>
+  1958→        <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+  1959→          <ArrowUpRight className="h-3 w-3" /> Upstream ({upstreamJobs.length})
+  1960→        </div>
+  1961→        {upstreamJobs.length === 0 ? (
+  1962→          <div className="text-[10px] text-muted-foreground">No upstream jobs detected.</div>
+  1963→        ) : (
+  1964→          <ul className="space-y-1">
+  1965→            {upstreamJobs.map((u) => (
+  1966→              <NeighborRow key={u.id} job={u} onClick={() => onSelectJob(u.id)} />
+  1967→            ))}
+  1968→          </ul>
+  1969→        )}
+  1970→      </div>
+  1971→
+  1972→      {/* Downstream jobs */}
+  1973→      <div>
+  1974→        <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+  1975→          <ArrowDownRight className="h-3 w-3" /> Downstream ({downstreamJobs.length})
+  1976→        </div>
+  1977→        {downstreamJobs.length === 0 ? (
+  1978→          <div className="text-[10px] text-muted-foreground">No downstream jobs detected.</div>
+  1979→        ) : (
+  1980→          <ul className="space-y-1">
+  1981→            {downstreamJobs.map((d) => (
+  1982→              <NeighborRow key={d.id} job={d} onClick={() => onSelectJob(d.id)} />
+  1983→            ))}
+  1984→          </ul>
+  1985→        )}
+  1986→      </div>
+  1987→
+  1988→      <Button
+  1989→        variant="outline"
+  1990→        size="sm"
+  1991→        className="w-full gap-1.5"
+  1992→        onClick={() => onOpenInJobs(job.id)}
+  1993→      >
+  1994→        Open in Jobs view
+  1995→      </Button>
+  1996→    </div>
+  1997→  );
+  1998→}
+  1999→
+  2000→function NeighborRow({ job, onClick }: { job: Job; onClick: () => void }) {
+
+[showing lines 1-2000 of 2297; use offset=2001 with limit to continue reading]

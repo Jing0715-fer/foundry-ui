@@ -2350,3 +2350,213 @@ body.tooltips-disabled [data-radix-tooltip] {
     opacity: 0.5 !important;
   }
 }
+
+/* =========================================================================
+   ROUND 21 — Styling polish (suffix `-21r`)
+   Added by Task 21-c. Focus: visual depth for the eight under-styled views
+   (docs, lineage, models, mpnn-designer, resources, rf3-folder,
+   rfd3-designer, timeline). 12 new additive utility classes; none collide
+   with prior rounds' `-14*`/`-15*`/`-16*`/`-17*`/`-18r`/`-19r`/`-20r`
+   classes. All animations honor the prefers-reduced-motion block at the
+   bottom of this section. Uses the project's OKLCH theme tokens via
+   `color-mix(in oklch, …)` — no blue/indigo.
+   ========================================================================= */
+
+/* --- 1. view-hero-21r — soft gradient backdrop for view header blocks ---- */
+/* Apply to the outer wrapper of a view's H1 + subtitle area. Layers a subtle
+   primary-tinted diagonal gradient + a hairline bottom border + rounded
+   corners + modest padding. Composes with existing gradient hero cards by
+   adding a barely-visible tint layer; for plain headers it provides the
+   full hero treatment. */
+.view-hero-21r {
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklch, var(--primary) 6%, transparent) 0%,
+    transparent 60%
+  );
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 50%, transparent);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+
+/* --- 2. code-chip-21r — inline mono code chip with subtle border + bg ----- */
+/* Apply to inline <code> elements. Renders as a small rounded chip with a
+   muted background and hairline border. Uses the project mono font token. */
+.code-chip-21r {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.8125rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.375rem;
+  background: var(--muted);
+  border: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
+  color: var(--foreground);
+}
+
+/* --- 3. stat-pill-21r — small stat display pill --------------------------- */
+/* Apply to inline numeric/stat displays. Renders as a rounded-full pill with
+   card-tinted bg, hairline border, and tabular-nums for stable digit width. */
+.stat-pill-21r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--card) 60%, transparent);
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- 4. card-hover-21r — card hover lift (translateY -2px + soft shadow) -- */
+/* Apply to Card elements that should lift slightly on hover. The transition
+   covers transform + box-shadow; the :hover state applies a 2px upward
+   translation and a soft primary-tinted drop shadow. */
+.card-hover-21r {
+  transition:
+    transform 200ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 200ms ease;
+}
+.card-hover-21r:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px -8px color-mix(in oklch, var(--primary) 25%, transparent);
+}
+
+/* --- 5. status-dot-21r — colored status dot with modifier classes --------- */
+/* Apply to <span> elements that act as status indicators. The base class
+   supplies size + shape; the .is-* modifiers supply the background-color
+   (and a pulse animation for the running state). */
+.status-dot-21r {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+.status-dot-21r.is-running {
+  background-color: var(--primary);
+  animation: pulse-21r 1.6s ease-in-out infinite;
+}
+.status-dot-21r.is-done {
+  background-color: oklch(0.7 0.15 145);
+}
+.status-dot-21r.is-failed {
+  background-color: var(--destructive);
+}
+.status-dot-21r.is-queued {
+  background-color: var(--muted-foreground);
+}
+
+/* --- 6. pulse-21r keyframes — opacity + scale pulse for running dots ----- */
+@keyframes pulse-21r {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: 0.6; transform: scale(0.85); }
+}
+
+/* --- 7. section-divider-21r — visual divider between sections ------------- */
+/* Apply to <hr> or block-level <div> elements between major sections. Renders
+   as a 1px horizontal line that fades in/out at the edges for a soft visual
+   break. */
+.section-divider-21r {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--border) 20%,
+    var(--border) 80%,
+    transparent 100%
+  );
+  margin: 1.5rem 0;
+  border: 0;
+}
+
+/* --- 8. help-callout-21r — info callout for docs/resources views ---------- */
+/* Apply to tip/note/info callout boxes. Renders with a 3px primary-tinted
+   left border, a faint primary background tint, and asymmetric rounded
+   corners (no rounding on the left edge so the accent border sits flush). */
+.help-callout-21r {
+  border-left: 3px solid color-mix(in oklch, var(--primary) 60%, transparent);
+  background: color-mix(in oklch, var(--primary) 5%, transparent);
+  border-radius: 0 0.5rem 0.5rem 0;
+  padding: 0.75rem 1rem;
+  font-size: 0.8125rem;
+}
+
+/* --- 9. toolbar-21r — wrapping flex toolbar for filter/action rows -------- */
+/* Apply to rows of filter chips or action buttons. Renders as a flex-wrap
+   container with a muted-tinted background, hairline border, small padding,
+   and rounded corners. Composes with existing flex utility classes. */
+.toolbar-21r {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  background: color-mix(in oklch, var(--muted) 40%, transparent);
+  border: 1px solid color-mix(in oklch, var(--border) 50%, transparent);
+}
+
+/* --- 10. link-arrow-21r — anchor with hover gap-expansion arrow effect ---- */
+/* Apply to inline anchors (typically with an icon + text). On hover, the gap
+   between children expands from 0.25rem to 0.5rem and the text underlines. */
+.link-arrow-21r {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  transition: gap 200ms ease;
+}
+.link-arrow-21r:hover {
+  gap: 0.5rem;
+  text-decoration: underline;
+}
+
+/* --- 11. grid-auto-fit-21r — responsive auto-fill grid -------------------- */
+/* Apply to grid containers that should auto-flow children into columns of at
+   least 18rem width. Replaces explicit `sm:grid-cols-2 lg:grid-cols-3` with
+   a single fluid rule that scales from 1 column on narrow viewports up to as
+   many as fit. */
+.grid-auto-fit-21r {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 0.75rem;
+}
+
+/* --- 12. focus-ring-21r — accessible focus-visible ring ------------------ */
+/* Apply to focusable elements (buttons, links, inputs) that need a stronger
+   accessible focus indicator. The base clears the default outline; the
+   :focus-visible pseudo paints a 2px ring-color outline with a 2px offset
+   and a small corner radius. Also supports :focus-within so wrapper elements
+   containing focusable children (e.g. a JSON editor wrapper) get the ring
+   when the inner child receives focus. */
+.focus-ring-21r {
+  outline: none;
+}
+.focus-ring-21r:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+}
+.focus-ring-21r:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+}
+
+/* --- prefers-reduced-motion — disable all Task 21-r animations ------------- */
+@media (prefers-reduced-motion: reduce) {
+  .view-hero-21r,
+  .card-hover-21r,
+  .card-hover-21r:hover,
+  .status-dot-21r,
+  .status-dot-21r.is-running,
+  .link-arrow-21r,
+  .link-arrow-21r:hover,
+  .focus-ring-21r,
+  .focus-ring-21r:focus-visible,
+  .focus-ring-21r:focus-within {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

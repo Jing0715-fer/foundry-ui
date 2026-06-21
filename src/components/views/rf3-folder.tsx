@@ -496,7 +496,7 @@ export function Rf3Folder() {
       {/* Header hero card */}
       <Card className="overflow-hidden border-none bg-gradient-to-br from-cyan-500/95 via-cyan-600 to-cyan-700 text-white shadow-lg">
         <div className="relative bg-grid">
-          <div className="relative flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="view-hero-21r relative flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
             <div className="flex items-start gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/15 backdrop-blur">
                 <Boxes className="h-5 w-5" />
@@ -825,7 +825,7 @@ export function Rf3Folder() {
                   />
                   <p className="text-[11px] text-muted-foreground">
                     The CIF may include{' '}
-                    <code className="font-mono">_msa_paths_by_chain_id.&lt;chain&gt;</code>{' '}
+                    <code className="code-chip-21r font-mono">_msa_paths_by_chain_id.&lt;chain&gt;</code>{' '}
                     headers to attach MSAs.
                   </p>
                 </div>
@@ -851,7 +851,7 @@ export function Rf3Folder() {
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2">
+              <div className="toolbar-21r flex items-center justify-end gap-2">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button

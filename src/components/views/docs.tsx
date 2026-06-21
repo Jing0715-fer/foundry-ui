@@ -83,6 +83,8 @@ export function DocsView() {
         </CardContent>
       </Card>
 
+      <hr className="section-divider-21r" aria-hidden="true" />
+
       <Tabs defaultValue="cli">
         <TabsList>
           <TabsTrigger value="cli"><Terminal className="mr-1.5 h-3.5 w-3.5" />CLI reference</TabsTrigger>
@@ -197,10 +199,10 @@ export function DocsView() {
 foundry list-installed`}
                 </pre>
               </div>
-              <div className="rounded-md border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
+              <div className="help-callout-21r rounded-md border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
                 <strong className="text-foreground">Note:</strong> This UI simulates CLI execution. In a real deployment,
-                these endpoints would shell out to <code className="font-mono">foundry</code>, <code className="font-mono">rfd3</code>,{' '}
-                <code className="font-mono">rf3</code>, and <code className="font-mono">mpnn</code>.
+                these endpoints would shell out to <code className="font-mono code-chip-21r">foundry</code>, <code className="font-mono code-chip-21r">rfd3</code>,{' '}
+                <code className="font-mono code-chip-21r">rf3</code>, and <code className="font-mono code-chip-21r">mpnn</code>.
               </div>
             </CardContent>
           </Card>

@@ -297,7 +297,7 @@ export function ModelsView() {
                     <h3 className="text-sm font-semibold">{model.name}</h3>
                     <Badge variant="outline" className="text-[10px]">{model.category}</Badge>
                   </div>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="stat-pill-21r text-[11px] text-muted-foreground">
                     {items.filter((c) => c.installed).length}/{items.length} installed
                   </span>
                 </div>
@@ -305,7 +305,7 @@ export function ModelsView() {
                   {items.map((c) => {
                     const isInstalling = installing[c.name];
                     return (
-                      <Card key={c.id} className={cn('card-hover-lift flex flex-col', c.installed && 'border-primary/30')}>
+                      <Card key={c.id} className={cn('card-hover-21r card-hover-lift flex flex-col', c.installed && 'border-primary/30')}>
                         <CardHeader className="pb-2">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
@@ -335,7 +335,7 @@ export function ModelsView() {
                               >
                                 <span className="inline-flex">
                                   <Badge variant="outline" className="gap-1">
-                                    <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                                    <span className="status-dot-21r is-queued h-1.5 w-1.5 rounded-full bg-muted-foreground" />
                                     Available
                                   </Badge>
                                 </span>

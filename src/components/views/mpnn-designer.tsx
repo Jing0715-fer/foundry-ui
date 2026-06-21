@@ -585,7 +585,7 @@ export function MpnnDesigner() {
       {/* Header hero card with model selector */}
       <Card className={cn('overflow-hidden border-none text-white shadow-lg', `bg-gradient-to-br ${accent.gradient}`)}>
         <div className="relative bg-grid">
-          <div className="relative flex flex-col gap-4 p-5 sm:p-6">
+          <div className="view-hero-21r relative flex flex-col gap-4 p-5 sm:p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/15 backdrop-blur">
@@ -1119,7 +1119,7 @@ export function MpnnDesigner() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex flex-wrap gap-2">
+              <div className="toolbar-21r flex flex-wrap gap-2">
                 {OVERRIDE_CHIPS.map((chip) => {
                   const active = isOverrideActive(overrides, chip.key);
                   return (
@@ -1342,7 +1342,7 @@ function ModelBlurb({ modelType }: { modelType: ModelType }) {
               variant="outline"
               className="border-white/30 bg-white/10 text-white"
             >
-              <code className="font-mono text-[10px]">{m.cliCommand}</code>
+              <code className="code-chip-21r font-mono text-[10px]">{m.cliCommand}</code>
             </Badge>
           </div>
           <p className="mt-0.5 text-[11px] text-white/85">{m.tagline}</p>

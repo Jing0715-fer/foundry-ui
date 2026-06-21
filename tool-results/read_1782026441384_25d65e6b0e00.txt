@@ -1,0 +1,2002 @@
+     1→'use client';
+     2→
+     3→import * as React from 'react';
+     4→import {
+     5→  ArrowLeftRight,
+     6→  Trophy,
+     7→  Download,
+     8→  Trash2,
+     9→  Clock,
+    10→  FileText,
+    11→  CheckCircle2,
+    12→  Target,
+    13→  Radar as RadarIcon,
+    14→  Sparkles,
+    15→  BarChart3,
+    16→  Info,
+    17→  Layers,
+    18→  GitCompare,
+    19→  Copy,
+    20→  Plus,
+    21→  Minus,
+    22→  RefreshCw,
+    23→  FileJson,
+    24→  AlertTriangle,
+    25→  Terminal,
+    26→  FlaskConical,
+    27→} from 'lucide-react';
+    28→import { useJobs } from '@/components/shared/hooks';
+    29→import { useAppStore } from '@/lib/store';
+    30→import type { Job } from '@/lib/types';
+    31→import { Button } from '@/components/ui/button';
+    32→import { Badge } from '@/components/ui/badge';
+    33→import {
+    34→  Card,
+    35→  CardContent,
+    36→  CardHeader,
+    37→  CardTitle,
+    38→  CardDescription,
+    39→} from '@/components/ui/card';
+    40→import { Checkbox } from '@/components/ui/checkbox';
+    41→import {
+    42→  Table,
+    43→  TableBody,
+    44→  TableCell,
+    45→  TableHead,
+    46→  TableHeader,
+    47→  TableRow,
+    48→} from '@/components/ui/table';
+    49→import {
+    50→  ModelTypeBadge,
+    51→  StatusBadge,
+    52→  EmptyState,
+    53→  SectionTitle,
+    54→} from '@/components/shared/ui';
+    55→import { MiniBarChart } from '@/components/charts';
+    56→import { cn } from '@/lib/utils';
+    57→import { toast } from 'sonner';
+    58→import {
+    59→  Tooltip as ShadTooltip,
+    60→  TooltipTrigger as ShadTooltipTrigger,
+    61→  TooltipContent as ShadTooltipContent,
+    62→} from '@/components/ui/tooltip';
+    63→import { useConfirmDestructive } from '@/hooks/use-confirm-destructive';
+    64→import { SmartTooltip } from '@/components/ui/smart-tooltip';
+    65→import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+    66→
+    67→// ---------------------------------------------------------------------------
+    68→// Constants & helpers
+    69→// ---------------------------------------------------------------------------
+    70→
+    71→/** Per-job radar / chart colors. cycled from the chart-1..5 theme tokens. */
+    72→const CHART_COLORS = [
+    73→  'var(--chart-1)',
+    74→  'var(--chart-2)',
+    75→  'var(--chart-3)',
+    76→  'var(--chart-4)',
+    77→  'var(--chart-5)',
+    78→];
+    79→
+    80→const MAX_SELECTION = 3;
+    81→
+    82→/**
+    83→ * Metrics where a *lower* value is better. Matching is fuzzy on lowercased
+    84→ * substrings so "Clash rate", "Mean RMSD", "Final loss" all classify correctly.
+    85→ */
+    86→const LOWER_BETTER_KEYS = [
+    87→  'clash',
+    88→  'rmsd',
+    89→  'energy',
+    90→  'runtime',
+    91→  'duration',
+    92→  'loss',
+    93→  'error',
+    94→  'pae',
+    95→  'time',
+    96→  'cdp',
+    97→];
+    98→
+    99→function isLowerBetter(label: string): boolean {
+   100→  const l = label.toLowerCase();
+   101→  return LOWER_BETTER_KEYS.some((k) => l.includes(k));
+   102→}
+   103→
+   104→/** Extract the first numeric value from a metric string like "82.4" or "32%". */
+   105→function parseMetricNumber(value: string): number | null {
+   106→  if (!value) return null;
+   107→  const m = value.match(/-?\d+(\.\d+)?/);
+   108→  if (!m) return null;
+   109→  const n = parseFloat(m[0]);
+   110→  return Number.isFinite(n) ? n : null;
+   111→}
+   112→
+   113→function formatBytes(n: number): string {
+   114→  if (n < 1024) return `${n} B`;
+   115→  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+   116→  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+   117→  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+   118→}
+   119→
+   120→function formatDuration(s: number): string {
+   121→  if (!Number.isFinite(s) || s <= 0) return '—';
+   122→  if (s < 60) return `${s.toFixed(1)}s`;
+   123→  const m = Math.floor(s / 60);
+   124→  const sec = Math.round(s - m * 60);
+   125→  return `${m}m ${sec}s`;
+   126→}
+   127→
+   128→/**
+   129→ * A group of metrics across selected jobs that fuzzy-match to the same
+   130→ * normalized key (e.g. "Mean pLDDT" and "Mean pLDDT (RF3 self-fold)"
+   131→ * collapse into a single group).
+   132→ */
+   133→interface MetricGroup {
+   134→  /** Canonical display label (parenthetical stripped from the first contributing job). */
+   135→  canonicalLabel: string;
+   136→  /** Normalized key used for grouping (lowercase, no punctuation, no parentheticals). */
+   137→  normalized: string;
+   138→  /** jobId → original metric entry from that job (only jobs that have this metric). */
+   139→  entries: Record<string, { label: string; value: string; hint?: string }>;
+   140→}
+   141→
+   142→/**
+   143→ * Normalize a metric label for fuzzy matching:
+   144→ *   - lowercase
+   145→ *   - strip parenthetical suffixes (e.g. "Mean pLDDT (RF3 self-fold)" → "meanplddt")
+   146→ *   - drop non-alphanumeric chars (so "pLDDT", "p_LDDT", "pLDDT:" all unify)
+   147→ */
+   148→function normalizeMetricLabel(label: string): string {
+   149→  return label
+   150→    .toLowerCase()
+   151→    .replace(/\s*\([^)]*\)\s*/g, ' ')
+   152→    .replace(/[^a-z0-9]+/g, '')
+   153→    .trim();
+   154→}
+   155→
+   156→/**
+   157→ * Canonicalize a metric label for display: strip a trailing parenthetical
+   158→ * suffix only (preserve case and word spacing). e.g.
+   159→ * "Mean pLDDT (RF3 self-fold)" → "Mean pLDDT".
+   160→ */
+   161→function canonicalizeMetricLabel(label: string): string {
+   162→  return label.replace(/\s*\([^)]*\)\s*$/g, '').trim();
+   163→}
+   164→
+   165→/**
+   166→ * Build fuzzy-matched metric groups across all selected jobs. Groups with
+   167→ * fewer than 2 contributing jobs are filtered out — they can't be compared
+   168→ * and would clutter the table. Insertion order is preserved (group order
+   169→ * follows the order metrics first appear across the jobs array).
+   170→ */
+   171→function buildMetricGroups(jobs: Job[]): MetricGroup[] {
+   172→  const groups = new Map<string, MetricGroup>();
+   173→  jobs.forEach((job) => {
+   174→    const metrics = job.result?.metrics ?? [];
+   175→    metrics.forEach((m) => {
+   176→      const norm = normalizeMetricLabel(m.label);
+   177→      let group = groups.get(norm);
+   178→      if (!group) {
+   179→        group = {
+   180→          canonicalLabel: canonicalizeMetricLabel(m.label),
+   181→          normalized: norm,
+   182→          entries: {},
+   183→        };
+   184→        groups.set(norm, group);
+   185→      }
+   186→      // First-write-wins for canonical label — preserves the first job's
+   187→      // wording (minus parenthetical) so the displayed label is stable.
+   188→      if (!group.entries[job.id]) {
+   189→        group.entries[job.id] = { label: m.label, value: m.value, hint: m.hint };
+   190→      }
+   191→    });
+   192→  });
+   193→  return Array.from(groups.values()).filter(
+   194→    (g) => Object.keys(g.entries).length >= 2,
+   195→  );
+   196→}
+   197→
+   198→function getGroupMetricNumber(job: Job, group: MetricGroup): number | null {
+   199→  const entry = group.entries[job.id];
+   200→  return entry ? parseMetricNumber(entry.value) : null;
+   201→}
+   202→
+   203→function getGroupMetricDisplay(job: Job, group: MetricGroup): string {
+   204→  return group.entries[job.id]?.value ?? '—';
+   205→}
+   206→
+   207→/** Returns the index of the "best" job for a given metric group (or -1 if no data). */
+   208→function findBestIndexForGroup(jobs: Job[], group: MetricGroup): number {
+   209→  const lower = isLowerBetter(group.canonicalLabel);
+   210→  let bestIdx = -1;
+   211→  let bestVal: number | null = null;
+   212→  jobs.forEach((job, i) => {
+   213→    const v = getGroupMetricNumber(job, group);
+   214→    if (v === null || !Number.isFinite(v)) return;
+   215→    if (bestVal === null) {
+   216→      bestVal = v;
+   217→      bestIdx = i;
+   218→    } else if (lower ? v < bestVal : v > bestVal) {
+   219→      bestVal = v;
+   220→      bestIdx = i;
+   221→    }
+   222→  });
+   223→  return bestIdx;
+   224→}
+   225→
+   226→/** Total size of all output files for a job (bytes). */
+   227→function totalOutputBytes(job: Job): number {
+   228→  return (job.result?.outputFiles ?? []).reduce((s, f) => s + f.sizeBytes, 0);
+   229→}
+   230→
+   231→/** Distinct file kinds for a job. */
+   232→function outputKinds(job: Job): string[] {
+   233→  const set = new Set((job.result?.outputFiles ?? []).map((f) => f.kind));
+   234→  return Array.from(set);
+   235→}
+   236→
+   237→// ---------------------------------------------------------------------------
+   238→// Job diff helpers (inputPayload JSON + cliArgs key=value)
+   239→// ---------------------------------------------------------------------------
+   240→
+   241→type JsonValue =
+   242→  | string
+   243→  | number
+   244→  | boolean
+   245→  | null
+   246→  | JsonValue[]
+   247→  | { [key: string]: JsonValue };
+   248→
+   249→type DiffStatus = 'same' | 'added' | 'removed' | 'changed';
+   250→
+   251→interface DiffRow {
+   252→  path: string;
+   253→  values: (JsonValue | undefined)[];
+   254→  status: DiffStatus;
+   255→}
+   256→
+   257→interface DiffSummary {
+   258→  added: number;
+   259→  removed: number;
+   260→  changed: number;
+   261→  same: number;
+   262→}
+   263→
+   264→interface JsonParseResult {
+   265→  ok: boolean;
+   266→  value?: JsonValue;
+   267→  error?: string;
+   268→  raw: string;
+   269→}
+   270→
+   271→/** Visualization mode shown as the top-of-panel tab toggle. */
+   272→type CompareViewMode = 'metrics' | 'radar' | 'diff';
+   273→
+   274→/** Parse a JSON string. Returns ok=false with the raw input on failure. */
+   275→function parseJson(raw: string): JsonParseResult {
+   276→  const text = (raw ?? '').trim();
+   277→  if (!text) return { ok: true, value: null, raw };
+   278→  try {
+   279→    return { ok: true, value: JSON.parse(text) as JsonValue, raw };
+   280→  } catch (e) {
+   281→    return { ok: false, error: (e as Error).message, raw };
+   282→  }
+   283→}
+   284→
+   285→/**
+   286→ * Parse "key=value key=value" style CLI args into a key→value map.
+   287→ * Splits on whitespace (including newlines) and respects simple single /
+   288→ * double quoted values. Bare flags (no `=`) are stored as `key → ""`.
+   289→ */
+   290→function parseCliArgs(raw: string): Record<string, string> {
+   291→  const result: Record<string, string> = {};
+   292→  if (!raw) return result;
+   293→  const tokens = raw.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+   294→  for (const tok of tokens) {
+   295→    const t = tok.replace(/^["']|["']$/g, '');
+   296→    const eq = t.indexOf('=');
+   297→    if (eq > 0) {
+   298→      const key = t.slice(0, eq);
+   299→      const val = t.slice(eq + 1).replace(/^["']|["']$/g, '');
+   300→      result[key] = val;
+   301→    } else if (t) {
+   302→      result[t] = '';
+   303→    }
+   304→  }
+   305→  return result;
+   306→}
+   307→
+   308→/** Recursively collect every dotted path in a JSON value. The root path is ''. */
+   309→function collectJsonPaths(value: JsonValue, prefix: string, paths: Set<string>): void {
+   310→  paths.add(prefix);
+   311→  if (Array.isArray(value)) {
+   312→    value.forEach((v, i) => {
+   313→      collectJsonPaths(v, prefix ? `${prefix}.${i}` : `${i}`, paths);
+   314→    });
+   315→  } else if (value !== null && typeof value === 'object') {
+   316→    for (const k of Object.keys(value)) {
+   317→      collectJsonPaths((value as Record<string, JsonValue>)[k], prefix ? `${prefix}.${k}` : k, paths);
+   318→    }
+   319→  }
+   320→}
+   321→
+   322→/** Resolve a dotted path against a JSON value. Returns undefined if not present. */
+   323→function getJsonPath(value: JsonValue | undefined, path: string): JsonValue | undefined {
+   324→  if (path === '') return value;
+   325→  let cur: JsonValue | undefined = value;
+   326→  for (const part of path.split('.')) {
+   327→    if (cur === null || cur === undefined) return undefined;
+   328→    if (Array.isArray(cur)) {
+   329→      const idx = parseInt(part, 10);
+   330→      if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length) return undefined;
+   331→      cur = cur[idx];
+   332→    } else if (typeof cur === 'object') {
+   333→      cur = (cur as Record<string, JsonValue>)[part];
+   334→    } else {
+   335→      return undefined;
+   336→    }
+   337→  }
+   338→  return cur;
+   339→}
+   340→
+   341→/** Compact stringification of a JSON value for diff display. */
+   342→function stringifyJsonValue(v: JsonValue | undefined): string {
+   343→  if (v === undefined) return '';
+   344→  if (v === null) return 'null';
+   345→  if (typeof v === 'string') return JSON.stringify(v);
+   346→  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+   347→  return JSON.stringify(v);
+   348→}
+   349→
+   350→/** Numeric-aware sort for dotted paths: a.b.2 < a.b.10, a.b < a.b.c. */
+   351→function comparePaths(a: string, b: string): number {
+   352→  const pa = a.split('.');
+   353→  const pb = b.split('.');
+   354→  const n = Math.min(pa.length, pb.length);
+   355→  for (let i = 0; i < n; i++) {
+   356→    const ai = pa[i];
+   357→    const bi = pb[i];
+   358→    const aNum = /^\d+$/.test(ai);
+   359→    const bNum = /^\d+$/.test(bi);
+   360→    if (aNum && bNum) {
+   361→      const cmp = parseInt(ai, 10) - parseInt(bi, 10);
+   362→      if (cmp !== 0) return cmp;
+   363→    } else {
+   364→      const cmp = ai.localeCompare(bi);
+   365→      if (cmp !== 0) return cmp;
+   366→    }
+   367→  }
+   368→  return pa.length - pb.length;
+   369→}
+   370→
+   371→/**
+   372→ * Build diff rows across N parsed JSON payloads (one per job; undefined for
+   373→ * jobs whose payload failed to parse). For 2 jobs, missing-in-A / present-in-B
+   374→ * rows are tagged `removed` and the inverse `added` (conventional A → B diff
+   375→ * direction). For 3 jobs, missing-from-any-job rows are tagged `changed`
+   376→ * (since "added/removed" is ambiguous beyond 2-way).
+   377→ */
+   378→function buildDiff(values: (JsonValue | undefined)[]): DiffRow[] {
+   379→  const allPaths = new Set<string>();
+   380→  values.forEach((v) => {
+   381→    if (v !== undefined) collectJsonPaths(v, '', allPaths);
+   382→  });
+   383→
+   384→  // Drop the root path ('') when there are other paths — root-level "the whole
+   385→  // object changed" rows are too noisy. Keep it only if it's the only path
+   386→  // (e.g. the payload is a bare primitive).
+   387→  const hasNonRoot = Array.from(allPaths).some((p) => p !== '');
+   388→  const paths = (hasNonRoot
+   389→    ? Array.from(allPaths).filter((p) => p !== '')
+   390→    : Array.from(allPaths)
+   391→  ).sort(comparePaths);
+   392→
+   393→  return paths.map((path) => {
+   394→    const rowValues = values.map((v) => getJsonPath(v, path));
+   395→    const defined = rowValues.filter((v) => v !== undefined);
+   396→    const presence = rowValues.map((v) => v !== undefined);
+   397→
+   398→    let status: DiffStatus;
+   399→    if (defined.length === 0) {
+   400→      status = 'same';
+   401→    } else if (defined.length < rowValues.length) {
+   402→      if (values.length === 2) {
+   403→        if (presence[0] && !presence[1]) status = 'removed';
+   404→        else if (!presence[0] && presence[1]) status = 'added';
+   405→        else status = 'changed';
+   406→      } else {
+   407→        status = 'changed';
+   408→      }
+   409→    } else {
+   410→      const first = JSON.stringify(defined[0]);
+   411→      status = defined.every((v) => JSON.stringify(v) === first) ? 'same' : 'changed';
+   412→    }
+   413→
+   414→    return { path, values: rowValues, status };
+   415→  });
+   416→}
+   417→
+   418→function summarizeDiff(rows: DiffRow[]): DiffSummary {
+   419→  const s: DiffSummary = { added: 0, removed: 0, changed: 0, same: 0 };
+   420→  rows.forEach((r) => {
+   421→    s[r.status]++;
+   422→  });
+   423→  return s;
+   424→}
+   425→
+   426→interface DiffData {
+   427→  payloadParses: { job: Job; parse: JsonParseResult }[];
+   428→  argParses: { job: Job; args: Record<string, string> }[];
+   429→  payloadRows: DiffRow[];
+   430→  payloadSummary: DiffSummary;
+   431→  argRows: DiffRow[];
+   432→  argSummary: DiffSummary;
+   433→  exportObject: {
+   434→    generatedAt: string;
+   435→    jobs: { id: string; title: string; modelType: string }[];
+   436→    inputPayload: {
+   437→      summary: DiffSummary;
+   438→      parseErrors: { jobId: string; jobTitle: string; error: string }[];
+   439→      rows: { path: string; status: DiffStatus; values: unknown[] }[];
+   440→    };
+   441→    cliArgs: {
+   442→      summary: DiffSummary;
+   443→      rows: { path: string; status: DiffStatus; values: unknown[] }[];
+   444→    };
+   445→  };
+   446→}
+   447→
+   448→/** Compute the full diff data (rows, summaries, and JSON export object) for the given jobs. */
+   449→function computeDiffData(jobs: Job[]): DiffData {
+   450→  const payloadParses = jobs.map((j) => ({ job: j, parse: parseJson(j.inputPayload) }));
+   451→  const argParses = jobs.map((j) => ({ job: j, args: parseCliArgs(j.cliArgs) }));
+   452→
+   453→  const payloadValues = payloadParses.map((p) => (p.parse.ok ? p.parse.value : undefined));
+   454→  const payloadRows = buildDiff(payloadValues);
+   455→  const payloadSummary = summarizeDiff(payloadRows);
+   456→
+   457→  const argValues: (JsonValue | undefined)[] = argParses.map((p) => {
+   458→    const obj: Record<string, JsonValue> = {};
+   459→    Object.entries(p.args).forEach(([k, v]) => {
+   460→      obj[k] = v;
+   461→    });
+   462→    return obj;
+   463→  });
+   464→  const argRows = buildDiff(argValues);
+   465→  const argSummary = summarizeDiff(argRows);
+   466→
+   467→  const exportObject: DiffData['exportObject'] = {
+   468→    generatedAt: new Date().toISOString(),
+   469→    jobs: jobs.map((j) => ({ id: j.id, title: j.title, modelType: j.modelType })),
+   470→    inputPayload: {
+   471→      summary: payloadSummary,
+   472→      parseErrors: payloadParses
+   473→        .filter((p) => !p.parse.ok)
+   474→        .map((p) => ({ jobId: p.job.id, jobTitle: p.job.title, error: p.parse.error ?? 'unknown' })),
+   475→      rows: payloadRows.map((r) => ({
+   476→        path: r.path || '(root)',
+   477→        status: r.status,
+   478→        values: r.values.map((v) => (v === undefined ? null : v)),
+   479→      })),
+   480→    },
+   481→    cliArgs: {
+   482→      summary: argSummary,
+   483→      rows: argRows.map((r) => ({
+   484→        path: r.path || '(root)',
+   485→        status: r.status,
+   486→        values: r.values.map((v) => (v === undefined ? null : v)),
+   487→      })),
+   488→    },
+   489→  };
+   490→
+   491→  return {
+   492→    payloadParses,
+   493→    argParses,
+   494→    payloadRows,
+   495→    payloadSummary,
+   496→    argRows,
+   497→    argSummary,
+   498→    exportObject,
+   499→  };
+   500→}
+   501→
+   502→// ---------------------------------------------------------------------------
+   503→// Radar chart (custom SVG, no external deps)
+   504→// ---------------------------------------------------------------------------
+   505→
+   506→interface RadarStat {
+   507→  label: string;
+   508→  min: number;
+   509→  max: number;
+   510→  span: number;
+   511→  hasData: boolean;
+   512→  lower: boolean;
+   513→}
+   514→
+   515→function RadarChart({ jobs, groups }: { jobs: Job[]; groups: MetricGroup[] }) {
+   516→  const size = 340;
+   517→  const cx = size / 2;
+   518→  const cy = size / 2;
+   519→  const radius = 116;
+   520→  const n = groups.length;
+   521→
+   522→  if (n < 3) {
+   523→    return (
+   524→      <div className="flex h-48 flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
+   525→        <RadarIcon className="h-6 w-6 opacity-50" />
+   526→        Need at least 3 comparable metrics to draw a radar chart.
+   527→        <span className="text-[10px]">
+   528→          (Currently {n} shared metric group{n === 1 ? '' : 's'} across selected jobs.)
+   529→        </span>
+   530→      </div>
+   531→    );
+   532→  }
+   533→
+   534→  // Per-axis min/max stats
+   535→  const stats: RadarStat[] = groups.map((group) => {
+   536→    const values = jobs
+   537→      .map((j) => getGroupMetricNumber(j, group))
+   538→      .filter((v): v is number => v !== null && Number.isFinite(v));
+   539→    if (values.length === 0) {
+   540→      return { label: group.canonicalLabel, min: 0, max: 1, span: 1, hasData: false, lower: isLowerBetter(group.canonicalLabel) };
+   541→    }
+   542→    const min = Math.min(...values);
+   543→    const max = Math.max(...values);
+   544→    return { label: group.canonicalLabel, min, max, span: max - min || 1, hasData: true, lower: isLowerBetter(group.canonicalLabel) };
+   545→  });
+   546→
+   547→  // Per-job normalized polygon points
+   548→  const jobPolygons = jobs.map((job, jobIdx) => {
+   549→    const points = groups.map((group, i) => {
+   550→      const v = getGroupMetricNumber(job, group);
+   551→      const stat = stats[i];
+   552→      let normalized: number;
+   553→      if (v === null || !Number.isFinite(v) || !stat.hasData) {
+   554→        normalized = 0;
+   555→      } else if (stat.lower) {
+   556→        normalized = (stat.max - v) / stat.span;
+   557→      } else {
+   558→        normalized = (v - stat.min) / stat.span;
+   559→      }
+   560→      normalized = Math.max(0, Math.min(1, normalized));
+   561→      const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
+   562→      // Slight base offset (5% of radius) so zero-values stay visible
+   563→      const r = (normalized * 0.95 + 0.05) * radius;
+   564→      return {
+   565→        x: cx + Math.cos(angle) * r,
+   566→        y: cy + Math.sin(angle) * r,
+   567→        angle,
+   568→      };
+   569→    });
+   570→    return { job, points };
+   571→  });
+   572→
+   573→  // Vertex positions at the outer ring (for axis labels)
+   574→  const vertexPositions = groups.map((_, i) => {
+   575→    const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
+   576→    return {
+   577→      x: cx + Math.cos(angle) * radius,
+   578→      y: cy + Math.sin(angle) * radius,
+   579→      angle,
+   580→    };
+   581→  });
+   582→
+   583→  const rings = [0.25, 0.5, 0.75, 1.0];
+   584→
+   585→  return (
+   586→    <div className="flex flex-col items-center gap-3">
+   587→      <svg
+   588→        width={size}
+   589→        height={size}
+   590→        viewBox={`0 0 ${size} ${size}`}
+   591→        className="max-w-full"
+   592→        role="img"
+   593→        aria-label={`Radar chart comparing ${jobs.length} jobs across ${n} metric groups: ${groups.map((g) => g.canonicalLabel).join(', ')}.`}
+   594→      >
+   595→        {/* Concentric grid rings */}
+   596→        {rings.map((r) => {
+   597→          const ringRadius = r * radius;
+   598→          const ringPoints = groups
+   599→            .map((_, i) => {
+   600→              const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
+   601→              const x = cx + Math.cos(angle) * ringRadius;
+   602→              const y = cy + Math.sin(angle) * ringRadius;
+   603→              return `${x.toFixed(2)},${y.toFixed(2)}`;
+   604→            })
+   605→            .join(' ');
+   606→          return (
+   607→            <polygon
+   608→              key={`ring-${r}`}
+   609→              points={ringPoints}
+   610→              fill="none"
+   611→              stroke="var(--border)"
+   612→              strokeWidth={0.6}
+   613→              strokeDasharray={r === 1 ? undefined : '2 3'}
+   614→            />
+   615→          );
+   616→        })}
+   617→
+   618→        {/* Axis lines */}
+   619→        {groups.map((group, i) => {
+   620→          const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
+   621→          const x2 = cx + Math.cos(angle) * radius;
+   622→          const y2 = cy + Math.sin(angle) * radius;
+   623→          return (
+   624→            <line
+   625→              key={`axis-${group.normalized}-${i}`}
+   626→              x1={cx}
+   627→              y1={cy}
+   628→              x2={x2}
+   629→              y2={y2}
+   630→              stroke="var(--border)"
+   631→              strokeWidth={0.5}
+   632→            />
+   633→          );
+   634→        })}
+   635→
+   636→        {/* Job polygons */}
+   637→        {jobPolygons.map(({ job, points }, jobIdx) => {
+   638→          const color = CHART_COLORS[jobIdx % CHART_COLORS.length];
+   639→          const polyPoints = points
+   640→            .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`)
+   641→            .join(' ');
+   642→          return (
+   643→            <g key={`poly-${job.id}`}>
+   644→              <polygon
+   645→                points={polyPoints}
+   646→                fill={color}
+   647→                fillOpacity={0.13}
+   648→                stroke={color}
+   649→                strokeWidth={1.8}
+   650→                strokeLinejoin="round"
+   651→              />
+   652→              {points.map((p, i) => (
+   653→                <circle
+   654→                  key={`pt-${job.id}-${i}`}
+   655→                  cx={p.x}
+   656→                  cy={p.y}
+   657→                  r={3}
+   658→                  fill={color}
+   659→                  stroke="var(--background)"
+   660→                  strokeWidth={0.8}
+   661→                />
+   662→              ))}
+   663→            </g>
+   664→          );
+   665→        })}
+   666→
+   667→        {/* Center dot */}
+   668→        <circle cx={cx} cy={cy} r={1.5} fill="var(--muted-foreground)" />
+   669→
+   670→        {/* Ring-level labels (25 / 50 / 75 / 100) */}
+   671→        {rings.map((r) => (
+   672→          <text
+   673→            key={`rlab-${r}`}
+   674→            x={cx + 3}
+   675→            y={cy - r * radius + 3}
+   676→            fontSize="8"
+   677→            fill="var(--muted-foreground)"
+   678→            className="font-mono"
+   679→          >
+   680→            {Math.round(r * 100)}
+   681→          </text>
+   682→        ))}
+   683→
+   684→        {/* Axis labels (canonical metric names) */}
+   685→        {groups.map((group, i) => {
+   686→          const v = vertexPositions[i];
+   687→          const labelDist = radius + 16;
+   688→          const lx = cx + Math.cos(v.angle) * labelDist;
+   689→          const ly = cy + Math.sin(v.angle) * labelDist;
+   690→          const cosA = Math.cos(v.angle);
+   691→          let anchor: 'start' | 'middle' | 'end' = 'middle';
+   692→          if (cosA > 0.3) anchor = 'start';
+   693→          else if (cosA < -0.3) anchor = 'end';
+   694→          const label = group.canonicalLabel;
+   695→          return (
+   696→            <text
+   697→              key={`alab-${group.normalized}-${i}`}
+   698→              x={lx}
+   699→              y={ly}
+   700→              fontSize="10"
+   701→              fill="var(--foreground)"
+   702→              textAnchor={anchor}
+   703→              dominantBaseline="middle"
+   704→              className="font-medium"
+   705→            >
+   706→              {label.length > 16 ? label.slice(0, 15) + '…' : label}
+   707→            </text>
+   708→          );
+   709→        })}
+   710→      </svg>
+   711→
+   712→      {/* Legend */}
+   713→      <div className="flex flex-wrap items-center justify-center gap-3">
+   714→        {jobs.map((job, i) => (
+   715→          <div key={job.id} className="flex items-center gap-1.5 text-[11px]">
+   716→            <span
+   717→              className="inline-block h-2.5 w-2.5 rounded-sm"
+   718→              style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }}
+   719→              aria-hidden
+   720→            />
+   721→            <span className="font-medium">{job.title}</span>
+   722→          </div>
+   723→        ))}
+   724→      </div>
+   725→    </div>
+   726→  );
+   727→}
+   728→
+   729→// ---------------------------------------------------------------------------
+   730→// Markdown export
+   731→// ---------------------------------------------------------------------------
+   732→
+   733→function buildMarkdown(jobs: Job[]): string {
+   734→  const lines: string[] = [];
+   735→  const now = new Date();
+   736→  lines.push(`# Foundry Job Comparison`);
+   737→  lines.push('');
+   738→  lines.push(`Generated: ${now.toISOString()}`);
+   739→  lines.push(`Jobs compared: ${jobs.length}`);
+   740→  lines.push('');
+   741→
+   742→  lines.push('## Selected Jobs');
+   743→  lines.push('');
+   744→  lines.push('| # | Title | Model | Status | Duration | Created |');
+   745→  lines.push('|---|-------|-------|--------|----------|---------|');
+   746→  jobs.forEach((j, i) => {
+   747→    lines.push(
+   748→      `| ${i + 1} | ${escapeMd(j.title)} | ${j.modelType} | ${j.status} | ${formatDuration(
+   749→        j.result?.durationSec ?? 0,
+   750→      )} | ${j.createdAt} |`,
+   751→    );
+   752→  });
+   753→  lines.push('');
+   754→
+   755→  const groups = buildMetricGroups(jobs);
+   756→  if (groups.length > 0) {
+   757→    lines.push('## Metrics');
+   758→    lines.push('');
+   759→    lines.push(`| Metric | ${jobs.map((_, i) => `Job ${i + 1}`).join(' | ')} |`);
+   760→    lines.push(`|--------|${jobs.map(() => '------').join('|')}|`);
+   761→    groups.forEach((group) => {
+   762→      const bestIdx = findBestIndexForGroup(jobs, group);
+   763→      const cells = jobs.map((job, i) => {
+   764→        const display = getGroupMetricDisplay(job, group);
+   765→        return i === bestIdx ? `**${display}** ⭐` : display;
+   766→      });
+   767→      lines.push(`| ${group.canonicalLabel} | ${cells.join(' | ')} |`);
+   768→    });
+   769→    lines.push('');
+   770→  }
+   771→
+   772→  lines.push('## Output Files');
+   773→  lines.push('');
+   774→  lines.push('| # | Title | Files | Total Size | Kinds |');
+   775→  lines.push('|---|-------|-------|------------|-------|');
+   776→  jobs.forEach((j, i) => {
+   777→    lines.push(
+   778→      `| ${i + 1} | ${escapeMd(j.title)} | ${j.result?.outputFiles.length ?? 0} | ${formatBytes(
+   779→        totalOutputBytes(j),
+   780→      )} | ${outputKinds(j).join(', ') || '—'} |`,
+   781→    );
+   782→  });
+   783→  lines.push('');
+   784→
+   785→  lines.push('## Duration');
+   786→  lines.push('');
+   787→  lines.push('| # | Title | Duration (s) |');
+   788→  lines.push('|---|-------|-------------|');
+   789→  const fastestIdx = jobs.reduce(
+   790→    (best, j, i, arr) =>
+   791→      (j.result?.durationSec ?? Infinity) < (arr[best].result?.durationSec ?? Infinity)
+   792→        ? i
+   793→        : best,
+   794→    0,
+   795→  );
+   796→  jobs.forEach((j, i) => {
+   797→    const dur = j.result?.durationSec ?? 0;
+   798→    lines.push(
+   799→      `| ${i + 1} | ${escapeMd(j.title)} | ${dur.toFixed(2)}${i === fastestIdx ? ' ⭐ fastest' : ''} |`,
+   800→    );
+   801→  });
+   802→  lines.push('');
+   803→  lines.push('_Best values marked with ⭐. Higher = better for pLDDT/pTM; lower = better for clash rate/RMSD._');
+   804→
+   805→  return lines.join('\n');
+   806→}
+   807→
+   808→function escapeMd(s: string): string {
+   809→  return s.replace(/\|/g, '\\|');
+   810→}
+   811→
+   812→// ---------------------------------------------------------------------------
+   813→// Main view
+   814→// ---------------------------------------------------------------------------
+   815→
+   816→export function CompareView() {
+   817→  const jobsQ = useJobs();
+   818→  const setActiveView = useAppStore((s) => s.setActiveView);
+   819→  const jobs = jobsQ.data ?? [];
+   820→  const completed = jobs.filter((j) => j.status === 'completed' && j.result);
+   821→
+   822→  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+   823→
+   824→  // Task 15-e — wire `confirmDestructive` preference into the Clear-selection
+   825→  // action. With 0–1 jobs selected clearing is trivial (no confirmation); with
+   826→  // 2+ selected jobs and confirmDestructive on, ask the user first.
+   827→  const { confirm: confirmDestructive, dialog: confirmDestructiveDialog } =
+   828→    useConfirmDestructive();
+   829→
+   830→  // Clamp selection if jobs disappear after refresh
+   831→  React.useEffect(() => {
+   832→    setSelectedIds((prev) => {
+   833→      const valid = prev.filter((id) => completed.some((j) => j.id === id));
+   834→      return valid.length !== prev.length ? valid : prev;
+   835→    });
+   836→  }, [completed]);
+   837→
+   838→  const toggleJob = (id: string) => {
+   839→    setSelectedIds((prev) => {
+   840→      if (prev.includes(id)) return prev.filter((x) => x !== id);
+   841→      if (prev.length >= MAX_SELECTION) {
+   842→        toast.warning(`You can compare up to ${MAX_SELECTION} jobs at once.`);
+   843→        return prev;
+   844→      }
+   845→      return [...prev, id];
+   846→    });
+   847→  };
+   848→
+   849→  const clearSelection = () => {
+   850→    if (selectedIds.length >= 2) {
+   851→      confirmDestructive(
+   852→        () => {
+   853→          setSelectedIds([]);
+   854→          toast.info('Selection cleared');
+   855→        },
+   856→        {
+   857→          title: 'Clear job selection?',
+   858→          description: `You currently have ${selectedIds.length} jobs selected for comparison. Clearing will deselect all of them — you can re-pick them from the list afterwards.`,
+   859→          confirmText: 'Clear selection',
+   860→          cancelText: 'Keep selection',
+   861→        },
+   862→      );
+   863→      return;
+   864→    }
+   865→    setSelectedIds([]);
+   866→    toast.info('Selection cleared');
+   867→  };
+   868→
+   869→  // Task 19-a — preset "Load demo comparison" button. Selects the first
+   870→  // MAX_SELECTION (3) completed jobs so a new user can see the side-by-side
+   871→  // comparison immediately without hunting for checkboxes. The picker card
+   872→  // header renders the button (visible whenever the picker is shown).
+   873→  const handleLoadDemo = () => {
+   874→    if (completed.length === 0) {
+   875→      toast.error('No completed jobs available to compare.');
+   876→      return;
+   877→    }
+   878→    const demo = completed.slice(0, MAX_SELECTION);
+   879→    setSelectedIds(demo.map((j) => j.id));
+   880→    const n = demo.length;
+   881→    toast.success(
+   882→      n === 3
+   883→        ? 'Loaded 3 demo jobs for comparison'
+   884→        : `Loaded ${n} demo job${n === 1 ? '' : 's'} for comparison`,
+   885→    );
+   886→  };
+   887→
+   888→  const selected = selectedIds
+   889→    .map((id) => completed.find((j) => j.id === id))
+   890→    .filter((j): j is Job => !!j);
+   891→
+   892→  const groups = buildMetricGroups(selected);
+   893→  const canCompare = selected.length >= 2;
+   894→
+   895→  // Visualization tab: Metrics | Radar | Diff. Defaults to 'metrics' but
+   896→  // auto-switches to 'diff' when only one job is selected (metrics & radar
+   897→  // need ≥2 jobs to be meaningful).
+   898→  const [viewMode, setViewMode] = React.useState<CompareViewMode>('metrics');
+   899→  React.useEffect(() => {
+   900→    if (selected.length < 2 && viewMode !== 'diff') {
+   901→      setViewMode('diff');
+   902→    }
+   903→  }, [selected.length, viewMode]);
+   904→
+   905→  // Memoized diff data — only recomputes when the selection changes. Used both
+   906→  // by the DiffView component and the "Copy as JSON" button in the tab bar.
+   907→  const diffData = React.useMemo(
+   908→    () => (selected.length >= 1 ? computeDiffData(selected) : null),
+   909→    [selected],
+   910→  );
+   911→
+   912→  const copyDiffJson = async () => {
+   913→    if (!diffData) {
+   914→      toast.error('Select at least 1 job to copy a diff.');
+   915→      return;
+   916→    }
+   917→    const text = JSON.stringify(diffData.exportObject, null, 2);
+   918→    try {
+   919→      if (navigator.clipboard?.writeText) {
+   920→        await navigator.clipboard.writeText(text);
+   921→        toast.success('Diff copied to clipboard as JSON', {
+   922→          description: `${selected.length} job${selected.length === 1 ? '' : 's'} · ${text.length} chars`,
+   923→        });
+   924→      } else {
+   925→        throw new Error('Clipboard API unavailable');
+   926→      }
+   927→    } catch {
+   928→      // Fallback: download as .json file
+   929→      const blob = new Blob([text], { type: 'application/json' });
+   930→      const url = URL.createObjectURL(blob);
+   931→      const a = document.createElement('a');
+   932→      a.href = url;
+   933→      a.download = `foundry-job-diff-${Date.now()}.json`;
+   934→      a.click();
+   935→      URL.revokeObjectURL(url);
+   936→      toast.success('Diff JSON file downloaded', {
+   937→        description: 'Clipboard was unavailable — downloaded as .json instead.',
+   938→      });
+   939→    }
+   940→  };
+   941→
+   942→  const exportMarkdown = async () => {
+   943→    if (selected.length < 2) {
+   944→      toast.error('Select at least 2 jobs to export a comparison.');
+   945→      return;
+   946→    }
+   947→    const md = buildMarkdown(selected);
+   948→    try {
+   949→      if (navigator.clipboard?.writeText) {
+   950→        await navigator.clipboard.writeText(md);
+   951→        toast.success('Comparison markdown copied to clipboard', {
+   952→          description: `${selected.length} jobs · ${md.length} chars`,
+   953→        });
+   954→      } else {
+   955→        throw new Error('Clipboard API unavailable');
+   956→      }
+   957→    } catch {
+   958→      // Fallback: download as .md file
+   959→      const blob = new Blob([md], { type: 'text/markdown' });
+   960→      const url = URL.createObjectURL(blob);
+   961→      const a = document.createElement('a');
+   962→      a.href = url;
+   963→      a.download = `foundry-comparison-${Date.now()}.md`;
+   964→      a.click();
+   965→      URL.revokeObjectURL(url);
+   966→      toast.success('Markdown file downloaded', {
+   967→        description: 'Clipboard was unavailable — downloaded as .md instead.',
+   968→      });
+   969→    }
+   970→  };
+   971→
+   972→  // Empty state: not enough completed jobs
+   973→  if (completed.length < 2) {
+   974→    return (
+   975→      <div className="animate-fade-in-up space-y-6">
+   976→        <CompareHeader
+   977→          selectedCount={0}
+   978→          onExport={exportMarkdown}
+   979→          onClear={clearSelection}
+   980→          canExport={false}
+   981→        />
+   982→        <EmptyState
+   983→          icon={ArrowLeftRight}
+   984→          title="Not enough completed jobs to compare"
+   985→          description={`You need at least 2 completed jobs with results. Currently you have ${completed.length}. Run more designs from the RFD3, RF3 or MPNN designers.`}
+   986→          action={
+   987→            <div className="flex flex-wrap gap-2">
+   988→              <Button size="sm" onClick={() => setActiveView('rfd3')}>
+   989→                <Sparkles className="mr-1.5 h-3.5 w-3.5" /> Design with RFD3
+   990→              </Button>
+   991→              <Button size="sm" variant="outline" onClick={() => setActiveView('jobs')}>
+   992→                View all jobs
+   993→              </Button>
+   994→            </div>
+   995→          }
+   996→        />
+   997→        {confirmDestructiveDialog}
+   998→      </div>
+   999→    );
+  1000→  }
+  1001→
+  1002→  return (
+  1003→    <div className="animate-fade-in-up space-y-6">
+  1004→      <CompareHeader
+  1005→        selectedCount={selected.length}
+  1006→        onExport={exportMarkdown}
+  1007→        onClear={clearSelection}
+  1008→        canExport={canCompare}
+  1009→      />
+  1010→
+  1011→      {/* Job picker */}
+  1012→      <Card>
+  1013→        <CardHeader>
+  1014→          <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+  1015→            <Layers className="h-4 w-4 text-primary" />
+  1016→            Select jobs to compare
+  1017→            <span className="badge-soft-16e">
+  1018→              {selected.length}/{MAX_SELECTION}
+  1019→            </span>
+  1020→            <Button
+  1021→              type="button"
+  1022→              size="sm"
+  1023→              variant="ghost"
+  1024→              className="badge-glow-19r ml-auto h-7 gap-1.5 px-2 text-xs btn-press-16e"
+  1025→              onClick={handleLoadDemo}
+  1026→              disabled={completed.length < 2}
+  1027→              aria-label="Load demo comparison — pick the first 3 completed jobs"
+  1028→              title="Pick the first 3 completed jobs to preview the comparison view"
+  1029→            >
+  1030→              <FlaskConical className="h-3.5 w-3.5" />
+  1031→              Load demo comparison
+  1032→            </Button>
+  1033→          </CardTitle>
+  1034→          <CardDescription className="text-xs">
+  1035→            Pick 2–3 completed jobs. Metric labels are matched fuzzily (case-insensitive,
+  1036→            parenthetical suffixes stripped) so e.g. “Mean pLDDT” and “Mean pLDDT (RF3 self-fold)”
+  1037→            are compared as the same metric.
+  1038→          </CardDescription>
+  1039→        </CardHeader>
+  1040→        <CardContent>
+  1041→          <ul className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3" aria-label="Completed jobs list">
+  1042→            {completed.map((job) => {
+  1043→              const checked = selectedIds.includes(job.id);
+  1044→              const disabled = !checked && selected.length >= MAX_SELECTION;
+  1045→              return (
+  1046→                <li key={job.id}>
+  1047→                  <label
+  1048→                    className={cn(
+  1049→                      'flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 transition-colors',
+  1050→                      checked
+  1051→                        ? 'border-primary/40 bg-primary/5'
+  1052→                        : 'border-border bg-card hover:bg-accent/50',
+  1053→                      disabled && 'cursor-not-allowed opacity-50 hover:bg-card',
+  1054→                    )}
+  1055→                  >
+  1056→                    <Checkbox
+  1057→                      checked={checked}
+  1058→                      disabled={disabled}
+  1059→                      onCheckedChange={() => toggleJob(job.id)}
+  1060→                      aria-label={`Select job ${job.title} for comparison`}
+  1061→                      className="mt-0.5"
+  1062→                    />
+  1063→                    <div className="min-w-0 flex-1">
+  1064→                      <div className="flex items-center gap-1.5">
+  1065→                        <ModelTypeBadge modelType={job.modelType} />
+  1066→                        <StatusBadge status={job.status} />
+  1067→                      </div>
+  1068→                      <div className="mt-1 truncate text-sm font-medium">{job.title}</div>
+  1069→                      <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+  1070→                        <Clock className="h-3 w-3" />
+  1071→                        {formatDuration(job.result?.durationSec ?? 0)}
+  1072→                        <span>·</span>
+  1073→                        <span>{job.result?.metrics.length ?? 0} metrics</span>
+  1074→                      </div>
+  1075→                    </div>
+  1076→                  </label>
+  1077→                </li>
+  1078→              );
+  1079→            })}
+  1080→          </ul>
+  1081→        </CardContent>
+  1082→      </Card>
+  1083→
+  1084→      {/* Empty state: no jobs selected */}
+  1085→      {selected.length === 0 ? (
+  1086→        <EmptyState
+  1087→          icon={Target}
+  1088→          title="Select 1 or more jobs to begin"
+  1089→          description="Check boxes above to pick the jobs you want to compare. Pick 2–3 for the Metrics or Radar view, or just 1 to inspect its inputPayload and cliArgs in the Diff view."
+  1090→        />
+  1091→      ) : (
+  1092→        <>
+  1093→          {/* Side-by-side summary cards */}
+  1094→          <div>
+  1095→            <SectionTitle
+  1096→              title="Summary"
+  1097→              subtitle="One card per selected job — key facts at a glance."
+  1098→            />
+  1099→            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 stagger-children">
+  1100→              {selected.map((job, i) => (
+  1101→                <JobSummaryCard key={job.id} job={job} accent={CHART_COLORS[i % CHART_COLORS.length]} />
+  1102→              ))}
+  1103→            </div>
+  1104→          </div>
+  1105→
+  1106→          {/* Visualization tab toggle: Metrics | Radar | Diff */}
+  1107→          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card/50 p-1.5">
+  1108→            <ToggleGroup
+  1109→              type="single"
+  1110→              value={viewMode}
+  1111→              onValueChange={(v) => {
+  1112→                if (v === 'metrics' || v === 'radar' || v === 'diff') {
+  1113→                  setViewMode(v);
+  1114→                }
+  1115→              }}
+  1116→              variant="outline"
+  1117→              size="sm"
+  1118→              aria-label="Comparison visualization mode"
+  1119→            >
+  1120→              <ToggleGroupItem value="metrics" aria-label="Metrics comparison table" className={cn('tab-underline-16e', viewMode === 'metrics' && 'tab-active-glow-20r')}>
+  1121→                <BarChart3 className="mr-1.5 h-3.5 w-3.5" />
+  1122→                Metrics
+  1123→              </ToggleGroupItem>
+  1124→              <ToggleGroupItem value="radar" aria-label="Radar chart" className={cn('tab-underline-16e', viewMode === 'radar' && 'tab-active-glow-20r')}>
+  1125→                <RadarIcon className="mr-1.5 h-3.5 w-3.5" />
+  1126→                Radar
+  1127→              </ToggleGroupItem>
+  1128→              <ToggleGroupItem value="diff" aria-label="JSON diff of inputPayload and cliArgs" className={cn('tab-underline-16e', viewMode === 'diff' && 'tab-active-glow-20r')}>
+  1129→                <GitCompare className="mr-1.5 h-3.5 w-3.5" />
+  1130→                Diff
+  1131→              </ToggleGroupItem>
+  1132→            </ToggleGroup>
+  1133→            {viewMode === 'diff' && diffData && (
+  1134→              <Button size="sm" variant="outline" onClick={copyDiffJson} className="copy-button-20r">
+  1135→                <Copy className="mr-1.5 h-3.5 w-3.5" />
+  1136→                Copy as JSON
+  1137→              </Button>
+  1138→            )}
+  1139→          </div>
+  1140→
+  1141→          {/* Conditional content based on the selected visualization tab */}
+  1142→          {viewMode === 'diff' ? (
+  1143→            diffData && <DiffView jobs={selected} data={diffData} />
+  1144→          ) : selected.length < 2 ? (
+  1145→            <EmptyState
+  1146→              icon={Target}
+  1147→              title={`Select 2 or more jobs for the ${viewMode === 'metrics' ? 'Metrics' : 'Radar'} view`}
+  1148→              description="The Metrics and Radar views compare values across multiple jobs, so they need at least 2 jobs. Switch to the Diff tab to inspect this single job's inputPayload and cliArgs as a JSON tree."
+  1149→            />
+  1150→          ) : viewMode === 'radar' ? (
+  1151→            <Card>
+  1152→              <CardHeader>
+  1153→                <CardTitle className="flex items-center gap-2 text-sm">
+  1154→                  <RadarIcon className="h-4 w-4 text-primary" />
+  1155→                  Radar — normalized metrics
+  1156→                </CardTitle>
+  1157→                <CardDescription className="text-xs">
+  1158→                  Each axis scaled 0–1 across selected jobs. Larger polygon = better overall.
+  1159→                </CardDescription>
+  1160→              </CardHeader>
+  1161→              <CardContent className="flex justify-center pt-4">
+  1162→                <RadarChart jobs={selected} groups={groups} />
+  1163→              </CardContent>
+  1164→            </Card>
+  1165→          ) : (
+  1166→            <>
+  1167→          {/* Metric comparison table */}
+  1168→          <Card>
+  1169→            <CardHeader>
+  1170→              <CardTitle className="flex items-center gap-2 text-sm">
+  1171→                <Trophy className="h-4 w-4 text-primary" />
+  1172→                Metric comparison
+  1173→                  <SmartTooltip
+  1174→                    content={
+  1175→                      <span>
+  1176→                        <span className="font-medium">Fuzzy metric matching</span>
+  1177→                        <br />
+  1178→                        Labels are normalised (lowercased, parenthetical suffixes stripped,
+  1179→                        non-alphanumeric chars removed) and then grouped. So “Mean pLDDT” and
+  1180→                        “Mean pLDDT (RF3 self-fold)” collapse into one comparison row. The
+  1181→                        canonical label shown is the first job’s wording minus the parenthetical.
+  1182→                        Groups with fewer than 2 contributing jobs are hidden.
+  1183→                      </span>
+  1184→                    }
+  1185→                    contentClassName="tooltip-content-14e"
+  1186→                  >
+  1187→                    <button
+  1188→                      type="button"
+  1189→                      aria-label="How metric matching works"
+  1190→                      className="section-title-info-14e focus-ring-14e rounded-sm"
+  1191→                    >
+  1192→                      <Info className="h-3.5 w-3.5" />
+  1193→                    </button>
+  1194→                  </SmartTooltip>
+  1195→                </CardTitle>
+  1196→                <CardDescription className="text-xs">
+  1197→                  Best value per row is highlighted. Hover the trophy to see why.
+  1198→                </CardDescription>
+  1199→              </CardHeader>
+  1200→              <CardContent>
+  1201→                {groups.length === 0 ? (
+  1202→                  <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
+  1203→                    No comparable metrics found across selected jobs (even with fuzzy matching).
+  1204→                  </div>
+  1205→                ) : (
+  1206→                  <div className="max-h-[420px] overflow-auto rounded-md border">
+  1207→                    <Table>
+  1208→                      <TableHeader className="sticky top-0 z-10 bg-card">
+  1209→                        <TableRow>
+  1210→                          <TableHead className="min-w-[140px] text-xs uppercase tracking-wider">
+  1211→                            Metric
+  1212→                          </TableHead>
+  1213→                          {selected.map((job, i) => (
+  1214→                            <TableHead key={job.id} className="text-xs">
+  1215→                              <div className="flex items-center gap-1.5">
+  1216→                                <span
+  1217→                                  className="inline-block h-2 w-2 rounded-sm"
+  1218→                                  style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }}
+  1219→                                  aria-hidden
+  1220→                                />
+  1221→                                <span className="truncate font-medium" title={job.title}>
+  1222→                                  {job.title}
+  1223→                                </span>
+  1224→                              </div>
+  1225→                              <div className="mt-0.5 text-[9px] font-normal uppercase text-muted-foreground">
+  1226→                                {job.modelType}
+  1227→                              </div>
+  1228→                            </TableHead>
+  1229→                          ))}
+  1230→                        </TableRow>
+  1231→                      </TableHeader>
+  1232→                      <TableBody>
+  1233→                        {groups.map((group, rowIdx) => {
+  1234→                          const bestIdx = findBestIndexForGroup(selected, group);
+  1235→                          const lower = isLowerBetter(group.canonicalLabel);
+  1236→                          // Does any job have a variant label (i.e. an
+  1237→                          // original label that differs from the canonical)?
+  1238→                          const hasVariant = selected.some((job) => {
+  1239→                            const e = group.entries[job.id];
+  1240→                            return e && e.label !== group.canonicalLabel;
+  1241→                          });
+  1242→                          return (
+  1243→                            <TableRow
+  1244→                              key={group.normalized}
+  1245→                              className={cn(rowIdx % 2 === 1 && 'bg-muted/30')}
+  1246→                            >
+  1247→                              <TableCell className="text-xs font-medium">
+  1248→                                <ShadTooltip
+  1249→                                  open={hasVariant ? undefined : false}
+  1250→                                >
+  1251→                                  <ShadTooltipTrigger asChild>
+  1252→                                    <span className="inline-flex items-center gap-1">
+  1253→                                      <span className="compare-canonical-label-14e">
+  1254→                                        {group.canonicalLabel}
+  1255→                                      </span>
+  1256→                                      {hasVariant && (
+  1257→                                        <span
+  1258→                                          className="compare-variant-chip-14e"
+  1259→                                          aria-label="Fuzzy-matched across jobs — hover to see per-job labels"
+  1260→                                        >
+  1261→                                          ~
+  1262→                                        </span>
+  1263→                                      )}
+  1264→                                      <span
+  1265→                                        className="ml-0.5 text-[9px] uppercase text-muted-foreground"
+  1266→                                        title={lower ? 'lower = better' : 'higher = better'}
+  1267→                                      >
+  1268→                                        {lower ? '↓' : '↑'}
+  1269→                                      </span>
+  1270→                                    </span>
+  1271→                                  </ShadTooltipTrigger>
+  1272→                                  {hasVariant && (
+  1273→                                    <ShadTooltipContent className="tooltip-card-16e tooltip-content-14e">
+  1274→                                      <span className="font-medium">Per-job original labels</span>
+  1275→                                      <ul className="mt-1 space-y-0.5">
+  1276→                                        {selected.map((job) => {
+  1277→                                          const e = group.entries[job.id];
+  1278→                                          return (
+  1279→                                            <li key={job.id} className="font-mono text-[10px]">
+  1280→                                              • {e?.label ?? '—'}
+  1281→                                            </li>
+  1282→                                          );
+  1283→                                        })}
+  1284→                                      </ul>
+  1285→                                    </ShadTooltipContent>
+  1286→                                  )}
+  1287→                                </ShadTooltip>
+  1288→                              </TableCell>
+  1289→                              {selected.map((job, j) => {
+  1290→                                const isBest = j === bestIdx;
+  1291→                                return (
+  1292→                                  <TableCell
+  1293→                                    key={job.id}
+  1294→                                    className={cn(
+  1295→                                      'font-mono text-xs tabular-nums',
+  1296→                                      isBest &&
+  1297→                                        'bg-emerald-500/15 font-semibold text-emerald-700 dark:text-emerald-300',
+  1298→                                    )}
+  1299→                                  >
+  1300→                                    <span className="inline-flex items-center gap-1">
+  1301→                                      {getGroupMetricDisplay(job, group)}
+  1302→                                      {isBest && (
+  1303→                                        <Trophy
+  1304→                                          className="h-3 w-3 text-emerald-600 dark:text-emerald-400"
+  1305→                                          aria-label="best value"
+  1306→                                        />
+  1307→                                      )}
+  1308→                                    </span>
+  1309→                                  </TableCell>
+  1310→                                );
+  1311→                              })}
+  1312→                            </TableRow>
+  1313→                          );
+  1314→                        })}
+  1315→                      </TableBody>
+  1316→                    </Table>
+  1317→                  </div>
+  1318→                )}
+  1319→              </CardContent>
+  1320→            </Card>
+  1321→
+  1322→          {/* Bar chart + duration */}
+  1323→          <div className="grid gap-4 lg:grid-cols-2">
+  1324→            <Card>
+  1325→              <CardHeader>
+  1326→                <CardTitle className="flex items-center gap-2 text-sm">
+  1327→                  <BarChart3 className="h-4 w-4 text-primary" />
+  1328→                  Key metric bars
+  1329→                </CardTitle>
+  1330→                <CardDescription className="text-xs">
+  1331→                  Side-by-side bars per metric, grouped by job.
+  1332→                </CardDescription>
+  1333→              </CardHeader>
+  1334→              <CardContent>
+  1335→                <KeyMetricsBars jobs={selected} groups={groups} />
+  1336→              </CardContent>
+  1337→            </Card>
+  1338→
+  1339→            <Card>
+  1340→              <CardHeader>
+  1341→                <CardTitle className="flex items-center gap-2 text-sm">
+  1342→                  <Clock className="h-4 w-4 text-primary" />
+  1343→                  Duration comparison
+  1344→                </CardTitle>
+  1345→                <CardDescription className="text-xs">
+  1346→                  Fastest job is highlighted in emerald.
+  1347→                </CardDescription>
+  1348→              </CardHeader>
+  1349→              <CardContent>
+  1350→                <DurationBars jobs={selected} />
+  1351→              </CardContent>
+  1352→            </Card>
+  1353→          </div>
+  1354→
+  1355→          {/* Output files comparison */}
+  1356→          <Card>
+  1357→            <CardHeader>
+  1358→              <CardTitle className="flex items-center gap-2 text-sm">
+  1359→                <FileText className="h-4 w-4 text-primary" />
+  1360→                Output files
+  1361→              </CardTitle>
+  1362→              <CardDescription className="text-xs">
+  1363→                File counts, total size and kinds per job.
+  1364→              </CardDescription>
+  1365→            </CardHeader>
+  1366→            <CardContent>
+  1367→              <div className="overflow-auto rounded-md border">
+  1368→                <Table>
+  1369→                  <TableHeader className="sticky top-0 bg-card">
+  1370→                    <TableRow>
+  1371→                      <TableHead className="text-xs uppercase tracking-wider">Job</TableHead>
+  1372→                      <TableHead className="text-xs uppercase tracking-wider">Files</TableHead>
+  1373→                      <TableHead className="text-xs uppercase tracking-wider">Total size</TableHead>
+  1374→                      <TableHead className="text-xs uppercase tracking-wider">Kinds</TableHead>
+  1375→                    </TableRow>
+  1376→                  </TableHeader>
+  1377→                  <TableBody>
+  1378→                    {selected.map((job, i) => {
+  1379→                      const files = job.result?.outputFiles ?? [];
+  1380→                      const total = totalOutputBytes(job);
+  1381→                      const kinds = outputKinds(job);
+  1382→                      return (
+  1383→                        <TableRow key={job.id} className={cn(i % 2 === 1 && 'bg-muted/30')}>
+  1384→                          <TableCell className="text-xs">
+  1385→                            <div className="flex items-center gap-1.5">
+  1386→                              <span
+  1387→                                className="inline-block h-2 w-2 rounded-sm"
+  1388→                                style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }}
+  1389→                                aria-hidden
+  1390→                              />
+  1391→                              <span className="truncate font-medium" title={job.title}>
+  1392→                                {job.title}
+  1393→                              </span>
+  1394→                            </div>
+  1395→                            <div className="text-[9px] uppercase text-muted-foreground">
+  1396→                              {job.modelType}
+  1397→                            </div>
+  1398→                          </TableCell>
+  1399→                          <TableCell className="font-mono text-xs tabular-nums">
+  1400→                            {files.length}
+  1401→                          </TableCell>
+  1402→                          <TableCell className="font-mono text-xs tabular-nums">
+  1403→                            {formatBytes(total)}
+  1404→                          </TableCell>
+  1405→                          <TableCell>
+  1406→                            <div className="flex flex-wrap gap-1">
+  1407→                              {kinds.length === 0 ? (
+  1408→                                <span className="text-[10px] text-muted-foreground">—</span>
+  1409→                              ) : (
+  1410→                                kinds.map((k) => (
+  1411→                                  <Badge key={k} variant="outline" className="text-[9px] uppercase">
+  1412→                                    {k}
+  1413→                                  </Badge>
+  1414→                                ))
+  1415→                              )}
+  1416→                            </div>
+  1417→                          </TableCell>
+  1418→                        </TableRow>
+  1419→                      );
+  1420→                    })}
+  1421→                  </TableBody>
+  1422→                </Table>
+  1423→              </div>
+  1424→            </CardContent>
+  1425→          </Card>
+  1426→
+  1427→          {/* Footer note */}
+  1428→          <div className="flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2.5 text-[11px] text-muted-foreground">
+  1429→            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+  1430→            <p>
+  1431→              <span className="font-medium text-foreground">Best-value detection</span> assumes{' '}
+  1432→              <span className="font-medium">higher = better</span> for pLDDT, pTM, recovery, accuracy, sample count,
+  1433→              and <span className="font-medium">lower = better</span> for clash rate, RMSD, energy, runtime, loss and
+  1434→              error metrics.{' '}
+  1435→              <span className="font-medium text-foreground">Fuzzy metric matching:</span> labels are
+  1436→              normalised (lowercased, parenthetical suffixes stripped, non-alphanumeric chars removed)
+  1437→              and then grouped across jobs — so &ldquo;Mean pLDDT&rdquo; and &ldquo;Mean pLDDT (RF3
+  1438→              self-fold)&rdquo; are compared as the same metric. Rows where only one job has data are
+  1439→              hidden. Radar axes are min-max normalized across the selected jobs only — comparisons
+  1440→              are not absolute.
+  1441→            </p>
+  1442→          </div>
+  1443→            </>
+  1444→          )}
+  1445→        </>
+  1446→      )}
+  1447→      {confirmDestructiveDialog}
+  1448→    </div>
+  1449→  );
+  1450→}
+  1451→
+  1452→// ---------------------------------------------------------------------------
+  1453→// Sub-components
+  1454→// ---------------------------------------------------------------------------
+  1455→
+  1456→function CompareHeader({
+  1457→  selectedCount,
+  1458→  onExport,
+  1459→  onClear,
+  1460→  canExport,
+  1461→}: {
+  1462→  selectedCount: number;
+  1463→  onExport: () => void;
+  1464→  onClear: () => void;
+  1465→  canExport: boolean;
+  1466→}) {
+  1467→  return (
+  1468→    <div className="flex flex-wrap items-end justify-between gap-3">
+  1469→      <div>
+  1470→        <h1 className="gradient-text-16e flex items-center gap-2 text-xl font-semibold tracking-tight">
+  1471→          <ArrowLeftRight className="h-5 w-5 text-primary" />
+  1472→          Compare Jobs
+  1473→        </h1>
+  1474→        <p className="mt-1 text-xs text-muted-foreground">
+  1475→          Pick 2–3 completed jobs and view them side-by-side: metric tables, radar chart, durations and output files.
+  1476→        </p>
+  1477→      </div>
+  1478→      <div className="flex flex-wrap items-center gap-1.5">
+  1479→        <Button
+  1480→          size="sm"
+  1481→          variant="outline"
+  1482→          onClick={onExport}
+  1483→          disabled={!canExport}
+  1484→          className="btn-press-16e"
+  1485→          aria-label="Export comparison as markdown to clipboard"
+  1486→        >
+  1487→          <Download className="mr-1.5 h-3.5 w-3.5" />
+  1488→          Export Markdown
+  1489→        </Button>
+  1490→        <Button
+  1491→          size="sm"
+  1492→          variant="ghost"
+  1493→          onClick={onClear}
+  1494→          disabled={selectedCount === 0}
+  1495→          className="btn-press-16e text-destructive hover:bg-destructive/10"
+  1496→          aria-label="Clear job selection"
+  1497→        >
+  1498→          <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+  1499→          Clear
+  1500→        </Button>
+  1501→      </div>
+  1502→    </div>
+  1503→  );
+  1504→}
+  1505→
+  1506→function JobSummaryCard({ job, accent }: { job: Job; accent: string }) {
+  1507→  const r = job.result;
+  1508→  const keyMetric = r?.metrics[0];
+  1509→  return (
+  1510→    <Card className="card-glow-16e card-hover-lift hover-lift-card-19r card-sheen-19r relative overflow-hidden">
+  1511→      <div
+  1512→        className="absolute inset-x-0 top-0 h-1"
+  1513→        style={{ backgroundColor: accent }}
+  1514→        aria-hidden
+  1515→      />
+  1516→      <CardHeader>
+  1517→        <div className="flex items-center justify-between gap-2">
+  1518→          <ModelTypeBadge modelType={job.modelType} />
+  1519→          <StatusBadge status={job.status} />
+  1520→        </div>
+  1521→        <CardTitle className="mt-1.5 truncate text-sm" title={job.title}>
+  1522→          {job.title}
+  1523→        </CardTitle>
+  1524→        <CardDescription className="truncate font-mono text-[10px]" title={job.outDir}>
+  1525→          {job.outDir}
+  1526→        </CardDescription>
+  1527→      </CardHeader>
+  1528→      <CardContent className="space-y-2">
+  1529→        <div className="grid grid-cols-2 gap-2 text-xs">
+  1530→          <div className="rounded-md border bg-muted/30 p-2">
+  1531→            <div className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-muted-foreground">
+  1532→              <Clock className="h-3 w-3" /> Duration
+  1533→            </div>
+  1534→            <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
+  1535→              {formatDuration(r?.durationSec ?? 0)}
+  1536→            </div>
+  1537→          </div>
+  1538→          <div className="rounded-md border bg-muted/30 p-2">
+  1539→            <div className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-muted-foreground">
+  1540→              <FileText className="h-3 w-3" /> Files
+  1541→            </div>
+  1542→            <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
+  1543→              {r?.outputFiles.length ?? 0}
+  1544→            </div>
+  1545→          </div>
+  1546→        </div>
+  1547→        {keyMetric && (
+  1548→          <div className="rounded-md border bg-primary/5 p-2">
+  1549→            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">
+  1550→              {keyMetric.label}
+  1551→            </div>
+  1552→            <div className="metric-value-20r mt-0.5 font-mono text-lg">
+  1553→              {keyMetric.value}
+  1554→            </div>
+  1555→            {keyMetric.hint && (
+  1556→              <div className="text-[10px] text-muted-foreground">{keyMetric.hint}</div>
+  1557→            )}
+  1558→          </div>
+  1559→        )}
+  1560→        <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+  1561→          <span className="flex items-center gap-1">
+  1562→            <CheckCircle2 className="h-3 w-3" />
+  1563→            {new Date(job.completedAt ?? job.createdAt).toLocaleDateString()}
+  1564→          </span>
+  1565→          {typeof r?.sampleCount === 'number' && <span>{r.sampleCount} samples</span>}
+  1566→        </div>
+  1567→      </CardContent>
+  1568→    </Card>
+  1569→  );
+  1570→}
+  1571→
+  1572→function KeyMetricsBars({ jobs, groups }: { jobs: Job[]; groups: MetricGroup[] }) {
+  1573→  // Pick the most important numeric metric groups — up to 4 with the highest
+  1574→  // absolute spread across jobs. A group is "numeric" only if every job has
+  1575→  // a finite numeric value for it.
+  1576→  const numericGroups = groups.filter((group) =>
+  1577→    jobs.every((j) => {
+  1578→      const v = getGroupMetricNumber(j, group);
+  1579→      return v !== null && Number.isFinite(v);
+  1580→    }),
+  1581→  );
+  1582→
+  1583→  if (numericGroups.length === 0) {
+  1584→    return (
+  1585→      <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
+  1586→        No numeric metrics shared across selected jobs.
+  1587→      </div>
+  1588→    );
+  1589→  }
+  1590→
+  1591→  // Rank by relative spread (max - min) / max(|max|, |min|, 1)
+  1592→  const ranked = numericGroups
+  1593→    .map((group) => {
+  1594→      const values = jobs.map((j) => getGroupMetricNumber(j, group) ?? 0);
+  1595→      const min = Math.min(...values);
+  1596→      const max = Math.max(...values);
+  1597→      const denom = Math.max(Math.abs(max), Math.abs(min), 1);
+  1598→      return { group, score: (max - min) / denom };
+  1599→    })
+  1600→    .sort((a, b) => b.score - a.score)
+  1601→    .slice(0, 4)
+  1602→    .map((x) => x.group);
+  1603→
+  1604→  return (
+  1605→    <div className="space-y-4">
+  1606→      {ranked.map((group) => {
+  1607→        const data = jobs.map((job, i) => {
+  1608→          const v = getGroupMetricNumber(job, group) ?? 0;
+  1609→          return {
+  1610→            label: `J${i + 1}`,
+  1611→            value: v,
+  1612→            color: CHART_COLORS[i % CHART_COLORS.length],
+  1613→          };
+  1614→        });
+  1615→        const lower = isLowerBetter(group.canonicalLabel);
+  1616→        const bestIdx = findBestIndexForGroup(jobs, group);
+  1617→        return (
+  1618→          <div key={group.normalized}>
+  1619→            <div className="mb-1 flex items-center justify-between text-[11px]">
+  1620→              <span className="font-medium">
+  1621→                {group.canonicalLabel}{' '}
+  1622→                <span className="text-[9px] uppercase text-muted-foreground">
+  1623→                  {lower ? '(↓ lower better)' : '(↑ higher better)'}
+  1624→                </span>
+  1625→              </span>
+  1626→              <span className="text-muted-foreground">
+  1627→                {lower ? 'min' : 'max'}:{' '}
+  1628→                <span className="font-mono">
+  1629→                  {(() => {
+  1630→                    const vals = jobs.map((j) => getGroupMetricNumber(j, group) ?? 0);
+  1631→                    return (lower ? Math.min(...vals) : Math.max(...vals)).toFixed(2);
+  1632→                  })()}
+  1633→                </span>
+  1634→              </span>
+  1635→            </div>
+  1636→            <MiniBarChart
+  1637→              data={data}
+  1638→              height={70}
+  1639→              formatValue={(v) => v.toFixed(2)}
+  1640→            />
+  1641→            {bestIdx >= 0 && (
+  1642→              <div className="mt-1 text-[10px] text-emerald-700 dark:text-emerald-400">
+  1643→                <Trophy className="mr-1 inline h-3 w-3" />
+  1644→                Job {bestIdx + 1} leads on {group.canonicalLabel}
+  1645→              </div>
+  1646→            )}
+  1647→          </div>
+  1648→        );
+  1649→      })}
+  1650→    </div>
+  1651→  );
+  1652→}
+  1653→
+  1654→function DurationBars({ jobs }: { jobs: Job[] }) {
+  1655→  const durations = jobs.map((j) => j.result?.durationSec ?? 0);
+  1656→  const max = Math.max(...durations, 1);
+  1657→  const fastestIdx = durations.reduce((best, d, i, arr) => (d < arr[best] ? i : best), 0);
+  1658→
+  1659→  return (
+  1660→    <div className="space-y-2.5">
+  1661→      {jobs.map((job, i) => {
+  1662→        const dur = durations[i];
+  1663→        const isFastest = i === fastestIdx;
+  1664→        const pct = Math.max(4, (dur / max) * 100);
+  1665→        return (
+  1666→          <div key={job.id}>
+  1667→            <div className="mb-1 flex items-center justify-between text-[11px]">
+  1668→              <span className="flex items-center gap-1.5 truncate">
+  1669→                <span
+  1670→                  className="inline-block h-2 w-2 rounded-sm"
+  1671→                  style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }}
+  1672→                  aria-hidden
+  1673→                />
+  1674→                <span className="truncate font-medium" title={job.title}>
+  1675→                  {job.title}
+  1676→                </span>
+  1677→                {isFastest && (
+  1678→                  <Badge
+  1679→                    variant="outline"
+  1680→                    className="border-emerald-500/30 bg-emerald-500/10 text-[9px] text-emerald-700 dark:text-emerald-400"
+  1681→                  >
+  1682→                    <Trophy className="mr-0.5 h-2.5 w-2.5" /> fastest
+  1683→                  </Badge>
+  1684→                )}
+  1685→              </span>
+  1686→              <span className="font-mono tabular-nums">{formatDuration(dur)}</span>
+  1687→            </div>
+  1688→            <div className="h-3 w-full overflow-hidden rounded-full bg-muted">
+  1689→              <div
+  1690→                className={cn(
+  1691→                  'h-full rounded-full transition-all duration-500',
+  1692→                  isFastest
+  1693→                    ? 'bg-emerald-500'
+  1694→                    : 'bg-primary/60',
+  1695→                )}
+  1696→                style={{ width: `${pct}%` }}
+  1697→              />
+  1698→            </div>
+  1699→          </div>
+  1700→        );
+  1701→      })}
+  1702→    </div>
+  1703→  );
+  1704→}
+  1705→
+  1706→// ---------------------------------------------------------------------------
+  1707→// Diff view (inputPayload JSON + cliArgs key=value)
+  1708→// ---------------------------------------------------------------------------
+  1709→
+  1710→/** Compact inline legend explaining the diff row colors and icons. */
+  1711→function DiffLegend() {
+  1712→  return (
+  1713→    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-md border bg-muted/30 px-3 py-2 text-[11px]">
+  1714→      <span className="font-medium text-foreground">Legend:</span>
+  1715→      <span className="inline-flex items-center gap-1.5">
+  1716→        <span className="inline-block h-3 w-3 rounded-sm bg-emerald-500/30" aria-hidden />
+  1717→        <Plus className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+  1718→        <span>added (only in later job)</span>
+  1719→      </span>
+  1720→      <span className="inline-flex items-center gap-1.5">
+  1721→        <span className="inline-block h-3 w-3 rounded-sm bg-rose-500/30" aria-hidden />
+  1722→        <Minus className="h-3 w-3 text-rose-600 dark:text-rose-400" />
+  1723→        <span>removed (only in earlier job)</span>
+  1724→      </span>
+  1725→      <span className="inline-flex items-center gap-1.5">
+  1726→        <span className="inline-block h-3 w-3 rounded-sm bg-amber-500/30" aria-hidden />
+  1727→        <RefreshCw className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+  1728→        <span>changed (different values)</span>
+  1729→      </span>
+  1730→      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+  1731→        <span className="inline-block h-3 w-3 rounded-sm border" aria-hidden />
+  1732→        <span className="font-mono">=</span>
+  1733→        <span>unchanged</span>
+  1734→      </span>
+  1735→    </div>
+  1736→  );
+  1737→}
+  1738→
+  1739→interface DiffTableProps {
+  1740→  title: string;
+  1741→  description: string;
+  1742→  jobs: Job[];
+  1743→  rows: DiffRow[];
+  1744→  summary: DiffSummary;
+  1745→  parseErrors: { job: Job; error: string; raw: string }[];
+  1746→}
+  1747→
+  1748→/** A single diff table — either inputPayload or cliArgs. Renders a header with summary counts and a scrollable table of paths × job-values. */
+  1749→function DiffTable({ title, description, jobs, rows, summary, parseErrors }: DiffTableProps) {
+  1750→  return (
+  1751→    <Card>
+  1752→      <CardHeader>
+  1753→        <CardTitle className="flex items-center gap-2 text-sm">
+  1754→          <FileJson className="h-4 w-4 text-primary" />
+  1755→          {title}
+  1756→        </CardTitle>
+  1757→        <CardDescription className="flex flex-col gap-2 text-xs">
+  1758→          <span>{description}</span>
+  1759→          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+  1760→            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+  1761→              <Plus className="h-3 w-3" />
+  1762→              {summary.added} added
+  1763→            </span>
+  1764→            <span className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400">
+  1765→              <Minus className="h-3 w-3" />
+  1766→              {summary.removed} removed
+  1767→            </span>
+  1768→            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+  1769→              <RefreshCw className="h-3 w-3" />
+  1770→              {summary.changed} changed
+  1771→            </span>
+  1772→            <span className="inline-flex items-center gap-1 text-muted-foreground">
+  1773→              <span className="font-mono">=</span>
+  1774→              {summary.same} unchanged
+  1775→            </span>
+  1776→          </span>
+  1777→        </CardDescription>
+  1778→      </CardHeader>
+  1779→      <CardContent className="space-y-3">
+  1780→        {parseErrors.length > 0 && (
+  1781→          <div className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+  1782→            <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+  1783→              <AlertTriangle className="h-3.5 w-3.5" />
+  1784→              {parseErrors.length} job{parseErrors.length === 1 ? '' : 's'} failed JSON parse —
+  1785→              shown as raw text below
+  1786→            </div>
+  1787→            <ul className="space-y-1">
+  1788→              {parseErrors.map(({ job, error, raw }) => (
+  1789→                <li key={job.id} className="space-y-0.5">
+  1790→                  <div className="font-mono text-[10px] text-amber-900 dark:text-amber-100">
+  1791→                    <span className="font-medium">{job.title}</span>: {error}
+  1792→                  </div>
+  1793→                  <pre className="max-h-24 overflow-auto rounded border border-amber-500/30 bg-amber-500/5 p-1.5 font-mono text-[10px] text-amber-900 dark:text-amber-100">
+  1794→                    {raw.slice(0, 400)}
+  1795→                    {raw.length > 400 ? `… (${raw.length - 400} more chars truncated)` : ''}
+  1796→                  </pre>
+  1797→                </li>
+  1798→              ))}
+  1799→            </ul>
+  1800→          </div>
+  1801→        )}
+  1802→        <div className="max-h-[480px] overflow-auto rounded-md border">
+  1803→          <Table>
+  1804→            <TableHeader className="sticky top-0 z-10 bg-card">
+  1805→              <TableRow>
+  1806→                <TableHead className="min-w-[180px] text-xs uppercase tracking-wider">Path</TableHead>
+  1807→                {jobs.map((job, i) => (
+  1808→                  <TableHead key={job.id} className="min-w-[140px] text-xs">
+  1809→                    <div className="flex items-center gap-1.5">
+  1810→                      <span
+  1811→                        className="inline-block h-2 w-2 rounded-sm"
+  1812→                        style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }}
+  1813→                        aria-hidden
+  1814→                      />
+  1815→                      <span className="truncate font-medium" title={job.title}>
+  1816→                        {job.title}
+  1817→                      </span>
+  1818→                    </div>
+  1819→                    <div className="mt-0.5 text-[9px] font-normal uppercase text-muted-foreground">
+  1820→                      {job.modelType}
+  1821→                    </div>
+  1822→                  </TableHead>
+  1823→                ))}
+  1824→              </TableRow>
+  1825→            </TableHeader>
+  1826→            <TableBody>
+  1827→              {rows.length === 0 ? (
+  1828→                <TableRow>
+  1829→                  <TableCell
+  1830→                    colSpan={jobs.length + 1}
+  1831→                    className="h-24 text-center text-xs text-muted-foreground"
+  1832→                  >
+  1833→                    No fields to compare.
+  1834→                  </TableCell>
+  1835→                </TableRow>
+  1836→              ) : (
+  1837→                rows.map((row, idx) => (
+  1838→                  <DiffRowView
+  1839→                    key={`${row.path}-${idx}`}
+  1840→                    row={row}
+  1841→                    jobCount={jobs.length}
+  1842→                  />
+  1843→                ))
+  1844→              )}
+  1845→            </TableBody>
+  1846→          </Table>
+  1847→        </div>
+  1848→      </CardContent>
+  1849→    </Card>
+  1850→  );
+  1851→}
+  1852→
+  1853→/** A single row in the diff table. Color-coded by status with monospace values. */
+  1854→function DiffRowView({ row, jobCount }: { row: DiffRow; jobCount: number }) {
+  1855→  const bgClass =
+  1856→    row.status === 'added'
+  1857→      ? 'bg-emerald-500/10 hover:bg-emerald-500/15'
+  1858→      : row.status === 'removed'
+  1859→        ? 'bg-rose-500/10 hover:bg-rose-500/15'
+  1860→        : row.status === 'changed'
+  1861→          ? 'bg-amber-500/10 hover:bg-amber-500/15'
+  1862→          : 'hover:bg-accent/40';
+  1863→
+  1864→  const statusIcon =
+  1865→    row.status === 'added' ? (
+  1866→      <Plus className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-label="added" />
+  1867→    ) : row.status === 'removed' ? (
+  1868→      <Minus className="h-3 w-3 text-rose-600 dark:text-rose-400" aria-label="removed" />
+  1869→    ) : row.status === 'changed' ? (
+  1870→      <RefreshCw className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-label="changed" />
+  1871→    ) : (
+  1872→      <span className="font-mono text-[10px] text-muted-foreground/60" aria-label="unchanged">
+  1873→        =
+  1874→      </span>
+  1875→    );
+  1876→
+  1877→  return (
+  1878→    <TableRow className={cn('transition-colors', bgClass)}>
+  1879→      <TableCell className="text-xs">
+  1880→        <span className="inline-flex items-center gap-1.5">
+  1881→          <span className="inline-flex w-3 shrink-0 justify-center">{statusIcon}</span>
+  1882→          <span
+  1883→            className="truncate font-mono text-[11px]"
+  1884→            title={row.path || '(root)'}
+  1885→          >
+  1886→            {row.path || '(root)'}
+  1887→          </span>
+  1888→        </span>
+  1889→      </TableCell>
+  1890→      {row.values.map((v, i) => (
+  1891→        <TableCell key={i} className="break-all font-mono text-[11px]">
+  1892→          {v === undefined ? (
+  1893→            <span className="italic text-muted-foreground/40">—</span>
+  1894→          ) : (
+  1895→            <span
+  1896→              className={cn(
+  1897→                row.status === 'added' &&
+  1898→                  jobCount === 2 &&
+  1899→                  i === 1 &&
+  1900→                  'font-medium text-emerald-800 dark:text-emerald-200',
+  1901→                row.status === 'removed' &&
+  1902→                  jobCount === 2 &&
+  1903→                  i === 0 &&
+  1904→                  'font-medium text-rose-800 dark:text-rose-200 line-through',
+  1905→                row.status === 'changed' && 'text-amber-900 dark:text-amber-100',
+  1906→              )}
+  1907→            >
+  1908→              {stringifyJsonValue(v)}
+  1909→            </span>
+  1910→          )}
+  1911→        </TableCell>
+  1912→      ))}
+  1913→    </TableRow>
+  1914→  );
+  1915→}
+  1916→
+  1917→/** Single-job view: just shows the inputPayload as a JSON tree and cliArgs as a key/value table. */
+  1918→function SingleJobDiff({
+  1919→  job,
+  1920→  payloadParse,
+  1921→  args,
+  1922→}: {
+  1923→  job: Job;
+  1924→  payloadParse: JsonParseResult;
+  1925→  args: Record<string, string>;
+  1926→}) {
+  1927→  const argEntries = Object.entries(args);
+  1928→  return (
+  1929→    <div className="grid gap-4 lg:grid-cols-2">
+  1930→      <Card>
+  1931→        <CardHeader>
+  1932→          <CardTitle className="flex items-center gap-2 text-sm">
+  1933→            <FileJson className="h-4 w-4 text-primary" />
+  1934→            inputPayload
+  1935→            {!payloadParse.ok && (
+  1936→              <Badge
+  1937→                variant="outline"
+  1938→                className="border-amber-500/40 bg-amber-500/10 text-[9px] text-amber-700 dark:text-amber-300"
+  1939→              >
+  1940→                <AlertTriangle className="mr-1 h-2.5 w-2.5" />
+  1941→                parse failed
+  1942→              </Badge>
+  1943→            )}
+  1944→          </CardTitle>
+  1945→          <CardDescription className="text-xs">
+  1946→            Raw payload submitted with <span className="font-mono">{job.title}</span>.
+  1947→          </CardDescription>
+  1948→        </CardHeader>
+  1949→        <CardContent>
+  1950→          {payloadParse.ok ? (
+  1951→            <pre className="max-h-[480px] overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed">
+  1952→              {JSON.stringify(payloadParse.value, null, 2)}
+  1953→            </pre>
+  1954→          ) : (
+  1955→            <pre className="max-h-[480px] overflow-auto rounded-md border border-amber-500/40 bg-amber-500/5 p-3 font-mono text-[11px] leading-relaxed text-amber-900 dark:text-amber-100">
+  1956→              {payloadParse.raw}
+  1957→            </pre>
+  1958→          )}
+  1959→        </CardContent>
+  1960→      </Card>
+  1961→
+  1962→      <Card>
+  1963→        <CardHeader>
+  1964→          <CardTitle className="flex items-center gap-2 text-sm">
+  1965→            <Terminal className="h-4 w-4 text-primary" />
+  1966→            cliArgs
+  1967→            <Badge variant="secondary" className="text-[9px]">
+  1968→              {argEntries.length} key{argEntries.length === 1 ? '' : 's'}
+  1969→            </Badge>
+  1970→          </CardTitle>
+  1971→          <CardDescription className="text-xs">
+  1972→            Hydra-style <span className="font-mono">key=value</span> overrides parsed from the CLI
+  1973→            string. Bare flags are shown as <span className="italic">flag</span>.
+  1974→          </CardDescription>
+  1975→        </CardHeader>
+  1976→        <CardContent>
+  1977→          {argEntries.length === 0 ? (
+  1978→            <div className="flex h-24 items-center justify-center text-xs text-muted-foreground">
+  1979→              No CLI args.
+  1980→            </div>
+  1981→          ) : (
+  1982→            <div className="max-h-[480px] overflow-auto rounded-md border">
+  1983→              <Table>
+  1984→                <TableHeader className="sticky top-0 bg-card">
+  1985→                  <TableRow>
+  1986→                    <TableHead className="text-xs uppercase tracking-wider">Key</TableHead>
+  1987→                    <TableHead className="text-xs uppercase tracking-wider">Value</TableHead>
+  1988→                  </TableRow>
+  1989→                </TableHeader>
+  1990→                <TableBody>
+  1991→                  {argEntries.map(([k, v], i) => (
+  1992→                    <TableRow key={k} className={cn(i % 2 === 1 && 'bg-muted/30')}>
+  1993→                      <TableCell className="font-mono text-[11px] font-medium">{k}</TableCell>
+  1994→                      <TableCell className="font-mono text-[11px]">
+  1995→                        {v ? (
+  1996→                          v
+  1997→                        ) : (
+  1998→                          <span className="italic text-muted-foreground">flag</span>
+  1999→                        )}
+  2000→                      </TableCell>
+
+[showing lines 1-2000 of 2055; use offset=2001 with limit to continue reading]

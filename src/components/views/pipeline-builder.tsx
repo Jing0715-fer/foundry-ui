@@ -54,6 +54,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useConfirmDestructive } from '@/hooks/use-confirm-destructive';
+import { Switch } from '@/components/ui/switch';
+import { jobsApi } from '@/lib/api';
+import { useAppStore } from '@/lib/store';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -69,6 +72,12 @@ export interface PipelineStage {
   cliArgs: string;
   summary: string;
   status: StageStatus;
+  /** Optional output directory override. When empty, the API assigns one. */
+  outDir?: string;
+  /** Set when this stage successfully created a Job row via POST /api/jobs. */
+  createdJobId?: string;
+  /** Set when the run failed at this stage — used to render a red ring. */
+  runError?: boolean;
 }
 
 export interface PipelineSpec {
@@ -484,8 +493,9 @@ function StageCard({
     <article
       className={cn(
         'card-glow-16e relative flex w-[260px] flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow',
-        stage.status === 'running' && 'shadow-md ring-2 ring-primary/40',
-        stage.status === 'done' && 'border-emerald-500/40',
+        stage.runError && 'border-destructive/50 ring-2 ring-destructive/30',
+        !stage.runError && stage.status === 'running' && 'shadow-md ring-2 ring-primary/40',
+        !stage.runError && stage.status === 'done' && 'border-emerald-500/40',
       )}
     >
       {/* Left edge gradient stripe */}
@@ -845,7 +855,12 @@ export function PipelineBuilderView() {
   const [importOpen, setImportOpen] = React.useState(false);
   const [running, setRunning] = React.useState(false);
   const [currentRunStage, setCurrentRunStage] = React.useState<number>(-1);
+  const [autoStart, setAutoStart] = React.useState(true);
   const timersRef = React.useRef<ReturnType<typeof setTimeout>[]>([]);
+  // Abort flag for in-flight async work — set by handleResetRun / handleClearAll
+  // and by the error path of handleRun so that pending tStart/tEnd callbacks
+  // and post-await setPipeline calls short-circuit cleanly.
+  const runAbortedRef = React.useRef(false);
 
   // Task 15-e — wire `confirmDestructive` preference into the Clear-all action.
   // The dialog is rendered once and reused for every clear attempt.
@@ -958,6 +973,7 @@ export function PipelineBuilderView() {
 
   const handleClearAll = React.useCallback(() => {
     confirmDestructive(() => {
+      runAbortedRef.current = true;
       setPipeline(emptyPipeline());
       setCurrentRunStage(-1);
       setRunning(false);
@@ -987,10 +1003,15 @@ export function PipelineBuilderView() {
       toast.error(`Could not load "${name}"`);
       return;
     }
-    // Reset statuses on load
+    // Reset statuses on load (also drop any stale createdJobId / runError).
     setPipeline({
       ...spec,
-      stages: spec.stages.map((s) => ({ ...s, status: 'configured' })),
+      stages: spec.stages.map((s) => ({
+        ...s,
+        status: 'configured' as StageStatus,
+        createdJobId: undefined,
+        runError: false,
+      })),
       updatedAt: nowIso(),
     });
     setCurrentRunStage(-1);
@@ -1006,7 +1027,12 @@ export function PipelineBuilderView() {
   const handleExport = React.useCallback(async () => {
     const spec: PipelineSpec = {
       ...pipeline,
-      stages: pipeline.stages.map((s) => ({ ...s, status: 'configured' as StageStatus })),
+      stages: pipeline.stages.map((s) => ({
+        ...s,
+        status: 'configured' as StageStatus,
+        createdJobId: undefined,
+        runError: false,
+      })),
       updatedAt: nowIso(),
     };
     const text = JSON.stringify(spec, null, 2);
@@ -1031,7 +1057,11 @@ export function PipelineBuilderView() {
     });
   }, []);
 
-  // --- Simulated run ---
+  // --- Real run — creates actual Job rows via POST /api/jobs ---
+  // Each stage is started on a 2s stagger. With autoStart ON, each created
+  // job is also POSTed to /api/jobs/[id]/run so the simulated CLI kicks off
+  // immediately. With autoStart OFF, jobs are left in 'queued' state for the
+  // user to start manually from the Jobs view.
   const handleRun = React.useCallback(() => {
     if (pipeline.stages.length === 0) {
       toast.error('Add at least one stage before running.');
@@ -1039,21 +1069,39 @@ export function PipelineBuilderView() {
     }
     if (running) return;
 
-    // Reset all stages to 'configured' then run sequentially.
+    runAbortedRef.current = false;
     setRunning(true);
     setCurrentRunStage(0);
 
+    // Reset all stages to 'configured' and clear any prior createdJobId/runError.
     setPipeline((p) => ({
       ...p,
-      stages: p.stages.map((s) => ({ ...s, status: 'configured' as StageStatus })),
+      stages: p.stages.map((s) => ({
+        ...s,
+        status: 'configured' as StageStatus,
+        createdJobId: undefined,
+        runError: false,
+      })),
     }));
 
     const stages = pipeline.stages;
     const stepDelay = 2000;
+    // Capture autoStart at click time so the description in the final toast
+    // reflects the user's intent at the moment they started the run.
+    const autoStartAtStart = autoStart;
 
-    stages.forEach((_, i) => {
-      // Mark stage i as running
-      const tStart = setTimeout(() => {
+    const abort = () => {
+      runAbortedRef.current = true;
+      timersRef.current.forEach((t) => clearTimeout(t));
+      timersRef.current = [];
+      setRunning(false);
+    };
+
+    stages.forEach((stage, i) => {
+      // At time i * stepDelay: flip stage i to 'running' and POST /api/jobs.
+      const tStart = setTimeout(async () => {
+        if (runAbortedRef.current) return;
+
         setPipeline((p) => ({
           ...p,
           stages: p.stages.map((s, idx) =>
@@ -1061,37 +1109,102 @@ export function PipelineBuilderView() {
           ),
         }));
         setCurrentRunStage(i);
+
+        try {
+          const created = await jobsApi.create({
+            modelType: stage.modelType,
+            title: stage.title,
+            inputPayload: stage.inputPayload,
+            cliArgs: stage.cliArgs,
+            outDir: stage.outDir ?? '',
+          });
+
+          if (runAbortedRef.current) return;
+
+          // Persist the new job id back onto the stage.
+          setPipeline((p) => ({
+            ...p,
+            stages: p.stages.map((s, idx) =>
+              idx === i ? { ...s, createdJobId: created.id } : s,
+            ),
+          }));
+
+          if (autoStartAtStart) {
+            try {
+              await jobsApi.run(created.id);
+            } catch (err) {
+              // Auto-start failure is non-fatal — the job is still queued
+              // in the database and the user can start it manually.
+              console.warn(
+                `Pipeline stage ${i + 1} auto-start failed (job ${created.id})`,
+                err,
+              );
+            }
+          }
+        } catch (err) {
+          if (runAbortedRef.current) return;
+          const msg = err instanceof Error ? err.message : String(err);
+          toast.error(`Stage ${i + 1} failed to start`, {
+            description: `${stage.title}: ${msg}`,
+          });
+          // Leave the stage in 'running' state but mark it with runError so
+          // the card renders a red ring. Halt the rest of the pipeline.
+          setPipeline((p) => ({
+            ...p,
+            stages: p.stages.map((s, idx) =>
+              idx === i ? { ...s, runError: true } : s,
+            ),
+          }));
+          abort();
+        }
       }, i * stepDelay);
       timersRef.current.push(tStart);
 
-      // Mark stage i as done after stepDelay
+      // At time (i + 1) * stepDelay: flip stage i to 'done' (unless it errored).
       const tEnd = setTimeout(() => {
+        if (runAbortedRef.current) return;
         setPipeline((p) => ({
           ...p,
           stages: p.stages.map((s, idx) =>
-            idx === i ? { ...s, status: 'done' as StageStatus } : s,
+            idx === i && !s.runError
+              ? { ...s, status: 'done' as StageStatus }
+              : s,
           ),
         }));
         if (i === stages.length - 1) {
           setCurrentRunStage(-1);
           setRunning(false);
-          toast.success('Pipeline run complete (simulated)', {
-            description: `${stages.length} stage${stages.length > 1 ? 's' : ''} finished successfully.`,
+          // Bump the global refresh tick so any mounted listeners (sidebar
+          // badges, Jobs view if open in another tab) re-fetch promptly.
+          useAppStore.getState().bumpRefresh();
+          const plural = stages.length === 1 ? '' : 's';
+          toast.success('Pipeline run started', {
+            description: `Created ${stages.length} job${plural} in the Jobs queue.${autoStartAtStart ? ' All started automatically.' : ' Jobs are queued — start them from the Jobs view.'}`,
+            action: {
+              label: 'View jobs',
+              onClick: () => useAppStore.getState().setActiveView('jobs'),
+            },
           });
         }
       }, (i + 1) * stepDelay);
       timersRef.current.push(tEnd);
     });
-  }, [pipeline, running]);
+  }, [pipeline, running, autoStart]);
 
   const handleResetRun = React.useCallback(() => {
+    runAbortedRef.current = true;
     timersRef.current.forEach((t) => clearTimeout(t));
     timersRef.current = [];
     setRunning(false);
     setCurrentRunStage(-1);
     setPipeline((p) => ({
       ...p,
-      stages: p.stages.map((s) => ({ ...s, status: 'configured' as StageStatus })),
+      stages: p.stages.map((s) => ({
+        ...s,
+        status: 'configured' as StageStatus,
+        createdJobId: undefined,
+        runError: false,
+      })),
     }));
     toast.success('Run reset');
   }, []);
@@ -1288,7 +1401,7 @@ export function PipelineBuilderView() {
       <section className="rounded-xl border bg-card/60 p-4 shadow-sm sm:p-6">
         <SectionTitle
           title="Canvas"
-          subtitle="Add stages, configure each, then run the simulated pipeline."
+          subtitle="Add stages, configure each, then run the pipeline to create jobs in the queue."
           right={
             <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
               Drag horizontally on desktop
@@ -1368,7 +1481,7 @@ export function PipelineBuilderView() {
       <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
         <SectionTitle
           title="Execution"
-          subtitle="Simulate running the pipeline end-to-end. No real models are invoked."
+          subtitle="Run the pipeline end-to-end. Each stage creates a real job in the Jobs queue."
         />
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -1378,8 +1491,23 @@ export function PipelineBuilderView() {
             size="lg"
           >
             <Play className="h-4 w-4" />
-            {running ? 'Running…' : 'Run pipeline (simulated)'}
+            {running ? 'Running…' : 'Run pipeline'}
           </Button>
+          <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-2.5 py-1.5">
+            <Switch
+              id="auto-start-toggle"
+              checked={autoStart}
+              onCheckedChange={setAutoStart}
+              disabled={running}
+              aria-label="Auto-start each job after creating it"
+            />
+            <Label
+              htmlFor="auto-start-toggle"
+              className="cursor-pointer text-[11px] font-medium"
+            >
+              Auto-start each job
+            </Label>
+          </div>
           <Button
             variant="outline"
             onClick={handleResetRun}
@@ -1440,6 +1568,7 @@ export function PipelineBuilderView() {
                 status: s.status,
                 inputPayload: s.inputPayload,
                 cliArgs: s.cliArgs,
+                createdJobId: s.createdJobId,
               })),
             },
             null,

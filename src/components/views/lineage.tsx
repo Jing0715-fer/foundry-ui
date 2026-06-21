@@ -1742,7 +1742,7 @@ function SectionHeader({
   };
 
   return (
-    <div className="glass-strong sticky top-0 z-30 -mx-1 rounded-lg border px-3 py-2.5 shadow-sm">
+    <div className="glass-strong view-hero-21r sticky top-0 z-30 -mx-1 rounded-lg border px-3 py-2.5 shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
         {/* Title + count badge */}
         <div className="flex items-center gap-2">
@@ -2003,7 +2003,7 @@ function NeighborRow({ job, onClick }: { job: Job; onClick: () => void }) {
       <button
         type="button"
         onClick={onClick}
-        className="flex w-full items-center gap-1.5 rounded-md border bg-background/60 px-2 py-1 text-left text-[11px] transition-colors hover:bg-accent"
+        className="card-hover-21r flex w-full items-center gap-1.5 rounded-md border bg-background/60 px-2 py-1 text-left text-[11px] transition-colors hover:bg-accent"
       >
         <span
           className="h-1.5 w-1.5 shrink-0 rounded-full"

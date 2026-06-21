@@ -18,7 +18,8 @@ export type AppView =
   | 'analytics'
   | 'lineage'
   | 'templates'
-  | 'resources';
+  | 'resources'
+  | 'jobdiff';
 
 /** Cross-view template hand-off payload. Set by the Templates gallery, consumed
  *  by the matching designer (rfd3 / rf3 / mpnn) on mount. */
