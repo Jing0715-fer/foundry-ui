@@ -32,6 +32,7 @@ import { useAppStore } from '@/lib/store';
 import type { ModelType, MpnnWeightVariant, Preset } from '@/lib/types';
 import { JsonEditor } from '@/components/json-editor';
 import { ModelTypeBadge, SectionTitle } from '@/components/shared/ui';
+import { RecentModelJobs } from '@/components/shared/recent-model-jobs';
 import {
   Card,
   CardContent,
@@ -584,11 +585,17 @@ export function MpnnDesigner() {
   return (
     <div className="space-y-6">
       {/* Header hero card with model selector */}
-      <Card className={cn('overflow-hidden border-none text-white shadow-lg', `bg-gradient-to-br ${accent.gradient}`)}>
+      <Card className={cn('relative overflow-hidden border-none py-0 gap-0 text-white shadow-lg', `bg-gradient-to-br ${accent.gradient}`)}>
         {/* Round 25-main — removed the `bg-grid` overlay per user feedback;
             the graph-paper texture competed with the title text. */}
+        {/* Round 26-main — `py-0 gap-0` overrides Card default `py-6 gap-6`
+            so the inner content fills the full gradient height with no bare
+            strips. Dropped `view-hero-21r` (its border-bottom was the
+            "white border" shorter than the gradient frame). */}
+        {/* Round 26-r — slow drifting radial highlight for a "live" feel. */}
+        <div className="hero-shimmer-26r" aria-hidden />
         <div className="relative">
-          <div className="view-hero-21r relative flex flex-col gap-4 p-5 sm:p-6">
+          <div className="relative flex flex-col gap-4 p-5 sm:p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/15 backdrop-blur">
@@ -654,6 +661,13 @@ export function MpnnDesigner() {
           </div>
         </div>
       </Card>
+
+      {/* Round 26-main — inline "Recent MPNN jobs" panel (covers all 3 MPNN
+          variants: protein_mpnn, ligand_mpnn, soluble_mpnn). */}
+      <RecentModelJobs
+        modelTypes={['protein_mpnn', 'ligand_mpnn', 'soluble_mpnn']}
+        modelLabel="MPNN"
+      />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         {/* Left column */}

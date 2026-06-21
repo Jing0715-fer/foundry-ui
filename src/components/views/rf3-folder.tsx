@@ -33,6 +33,7 @@ import { useAppStore } from '@/lib/store';
 import type { Preset } from '@/lib/types';
 import { JsonEditor } from '@/components/json-editor';
 import { ModelTypeBadge, SectionTitle } from '@/components/shared/ui';
+import { RecentModelJobs } from '@/components/shared/recent-model-jobs';
 import {
   Card,
   CardContent,
@@ -495,12 +496,23 @@ export function Rf3Folder() {
   return (
     <div className="space-y-6">
       {/* Header hero card */}
-      <Card className="overflow-hidden border-none bg-gradient-to-br from-cyan-500/95 via-cyan-600 to-cyan-700 text-white shadow-lg">
+      <Card className="relative overflow-hidden border-none bg-gradient-to-br from-cyan-500/95 via-cyan-600 to-cyan-700 py-0 gap-0 text-white shadow-lg">
         {/* Round 25-main — removed the `bg-grid` overlay per user feedback;
             the graph-paper texture competed with the title text. The gradient
             alone provides enough visual depth. */}
+        {/* Round 26-main — override the Card default `py-6 gap-6` with
+            `py-0 gap-0` so the inner content's own `p-5 sm:p-6` padding
+            controls the hero height. Previously the Card's 48px vertical
+            padding created bare gradient strips above/below the
+            `view-hero-21r` border-bottom, making the "white border" appear
+            shorter than the colored background. Also dropped the
+            `view-hero-21r` class from the inner div — its hairline
+            border-bottom + primary-tint bg are redundant inside a vivid
+            gradient Card. */}
+        {/* Round 26-r — slow drifting radial highlight for a "live" feel. */}
+        <div className="hero-shimmer-26r" aria-hidden />
         <div className="relative">
-          <div className="view-hero-21r relative flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="relative flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
             <div className="flex items-start gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/15 backdrop-blur">
                 <Boxes className="h-5 w-5" />
@@ -545,6 +557,11 @@ export function Rf3Folder() {
           </div>
         </div>
       </Card>
+
+      {/* Round 26-main — inline "Recent RF3 jobs" panel. Collapsible, shows
+          the 3 most recent rf3 jobs with status + relative time + click to
+          jump into the Jobs view with that job pre-selected. */}
+      <RecentModelJobs modelTypes={['rf3']} modelLabel="RF3" />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         {/* Left column */}

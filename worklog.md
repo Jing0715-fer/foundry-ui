@@ -4947,3 +4947,170 @@ Stage Summary:
   is needed.
 - Total project views: still 16 (no new view this round — pure UX fix
   for the 3 model designers + Overview hero).
+
+---
+Task ID: 26-main
+Agent: main (round 26)
+Task: User-reported bug — "RF3 and MPNN white border height is less than the
+colored background frame" — plus mandatory feature/styling additions per
+web-dev-review instructions.
+
+User feedback (this round):
+1. RosettaFold3 (RF3) hero: the white border frame's height is less than the
+   colored gradient background frame, causing display issues.
+2. MPNN Inverse Folder hero: same issue.
+(RFD3 Designer was not mentioned but had the identical structural bug.)
+
+Work Log — Bug investigation:
+- Read worklog.md (Round 25 fully documented). Confirmed dev server running
+  on localhost:3000 (21.0.3.174:3000 still unreachable — sandbox limitation).
+- Used agent-browser to measure the RF3 hero card geometry:
+  * Card height: 151px, inner `.view-hero-21r` height: 103px.
+  * Card computed `paddingTop: 24px, paddingBottom: 24px` (from shadcn Card
+    default `py-6` class).
+  * `topGap: 24px, bottomGap: 24px` — 48px of bare gradient above+below
+    the inner content.
+- Root cause identified: TWO compounding issues:
+  (a) shadcn `Card` component default classes include `py-6 gap-6` (24px
+      vertical padding + 24px gap between children). Our gradient hero
+      Cards overrode `border` and `bg` but NOT `py-6 gap-6`, so 48px of
+      bare gradient strip sat above and below the inner content.
+  (b) The inner `<div className="view-hero-21r ...">` class adds
+      `border-bottom: 1px solid color-mix(in oklch, var(--border) 50%, ...)`
+      (a hairline "white border") at the bottom of the inner content area.
+      Combined with (a), this border sat 24px ABOVE the Card's bottom edge,
+      creating the visible "white border shorter than colored background"
+      defect the user reported.
+- Measured RFD3 hero: same `topGap: 24px, bottomGap: 24px` — same bug, just
+  less visually obvious because RFD3's hero is taller (includes Tabs).
+
+Work Log — Bug fix (3 files):
+- src/components/views/rf3-folder.tsx:
+  * Added `py-0 gap-0` to the Card className to override the default
+    `py-6 gap-6`. The inner content's own `p-5 sm:p-6` now controls all
+    vertical padding, so the gradient fills the full Card height.
+  * Removed `view-hero-21r` from the inner div className (its hairline
+    border-bottom + primary-tint bg are redundant inside a vivid gradient
+    Card and were the source of the "white border"). Kept the utility
+    classes (`relative flex flex-col gap-3 p-5 sm:flex-row ...`).
+- src/components/views/mpnn-designer.tsx: same fix (`py-0 gap-0` + drop
+  `view-hero-21r`).
+- src/components/views/rfd3-designer.tsx: same fix for consistency, even
+  though the user only mentioned RF3 + MPNN.
+- Post-fix measurement (all 3 heroes): `topGap: 0, bottomGap: 0` — inner
+  content now fills the full gradient Card with no bare strips.
+
+Work Log — New feature: RecentModelJobs panel (Round 26-main):
+- Created src/components/shared/recent-model-jobs.tsx — a reusable
+  collapsible "Recent {Model} jobs" panel that surfaces the 3 most recent
+  jobs for the active model family directly below each designer hero.
+  * Props: `modelTypes: ModelType[]` (RFD3 → ['rfd3','rfd3na'];
+    RF3 → ['rf3']; MPNN → ['protein_mpnn','ligand_mpnn','soluble_mpnn'])
+    and `modelLabel: string` for the header text.
+  * Uses the existing `useJobs()` hook + sorts newest-first + slices to 3.
+  * Each row: StatusBadge + title + relative time ("3h ago") + hover-revealed
+    ExternalLink icon. Whole row is clickable.
+  * Click → `setPendingJobId(job.id)` + `setActiveView('jobs')`. The Jobs
+    view's existing `pendingJobId` consumption (line 219-225 of jobs.tsx)
+    auto-selects the clicked job and opens its detail panel.
+  * Collapsible: expanded by default when there are jobs, collapsed when
+    empty. Re-expands automatically if the first job is run from this
+    designer (transitions from 0 → 1 jobs).
+  * Empty state: muted dashed-border hint "No {Model} jobs yet — compose a
+    job below and hit Run."
+  * "View all jobs" ghost button at the bottom-right for bulk navigation.
+- Wired into all 3 model designers (RF3, MPNN, RFD3) — inserted between the
+  hero Card and the main grid `<div className="grid gap-6 lg:grid-cols-...">`.
+
+Work Log — Styling polish: hero shimmer + new -26r CSS utilities:
+- Added 4 new `-26r` CSS utility classes to src/app/globals.css (lines
+  3311-3391):
+  * `recent-jobs-card-26r` — tighter padding + faint top accent line in
+    the model family color (linear-gradient from primary 40% to transparent).
+  * `recent-jobs-row-26r` — hover treatment with a 2px primary-colored
+    left accent bar that slides in (scaleY 0 → 1) on hover + faint bg tint.
+  * `recent-jobs-empty-26r` — muted dashed-border empty state styling.
+  * `hero-shimmer-26r` — slow-drifting radial highlight overlay for the
+    gradient hero Cards. 9s ease-in-out infinite animation,
+    `mix-blend-mode: overlay`, `pointer-events: none`. Respects
+    `prefers-reduced-motion: reduce` (animation disabled).
+- Added `<div className="hero-shimmer-26r" aria-hidden />` inside all 3
+  hero Cards (RF3, MPNN, RFD3) for a subtle "live" feel.
+- Added `relative` to all 3 hero Card classNames so the absolute-positioned
+  shimmer overlay is contained within the Card bounds (initial attempt had
+  the shimmer escaping to the page wrapper because Card default has no
+  `position: relative`).
+- Updated the existing `@media (prefers-reduced-motion: reduce)` block to
+  include `recent-jobs-row-26r` so its hover transitions are also disabled
+  for users who prefer reduced motion.
+
+Work Log — CSS dev-server recompile issue + resolution:
+- After editing globals.css, the new `-26r` rules were NOT served to the
+  browser (verified via `document.styleSheets` inspection — 0 rules
+  containing "hero-shimmer-26r" or "recent-jobs-card-26r").
+- Root cause: Next.js 16 dev server's CSS file watcher did not detect the
+  initial file write (known issue in some sandboxed environments).
+- Fix: made a trivial content edit (added "(force recompile trigger)"
+  comment to the section header) which triggered the watcher to recompile.
+  After reload, all 4 `-26r` rules were present in the compiled stylesheet.
+- Verified: `getComputedStyle(shimmer).backgroundImage` now returns the
+  radial-gradient, `.hero-shimmer-26r` rule found in cssRules.
+
+Verification:
+- `bun run lint` — PASS (0 errors, 0 warnings).
+- `bunx tsc --noEmit` — 0 new errors in the 4 edited files (3 pre-existing
+  out-of-scope errors unchanged).
+- dev server log: clean, only `GET /api/jobs 200` polling.
+- agent-browser end-to-end verification:
+  * Bug fix: measured all 3 heroes — `topGap: 0, bottomGap: 0` (was 24/24).
+    VLM confirms "no visible white hairline border inside the gradient" for
+    RF3, MPNN, and RFD3.
+  * RecentModelJobs: panel renders on all 3 designer pages with correct
+    model-scoped job filtering (RFD3 shows rfd3/rfd3na jobs; RF3 shows rf3
+    jobs; MPNN shows protein_mpnn/ligand_mpnn/soluble_mpnn jobs). Count
+    badge matches row count. Empty-state hint shows when no jobs.
+  * Click interaction: clicking a recent-job row navigates from the
+    designer to the Jobs view, auto-selects the clicked job via the
+    `pendingJobId` store hand-off, and opens the job detail panel. VLM
+    confirms "job selected/highlighted in the jobs list" + "job detail
+    panel (showing logs, tabs, etc.) is visible".
+  * hero-shimmer-26r: confirmed contained within Card bounds
+    (`shimmerHeight === cardHeight === 276.5px` for RFD3). Animation
+    `hero-shimmer-drift-26r` is the computed `animationName`.
+  * Console: no runtime errors, no hydration warnings.
+
+Stage Summary:
+- User-reported white-border bug FIXED in all 3 model designer heroes
+  (RF3, MPNN, RFD3). Root cause was the combination of shadcn Card's
+  default `py-6 gap-6` padding + the `view-hero-21r` class's hairline
+  border-bottom. Fix: override with `py-0 gap-0` + drop `view-hero-21r`.
+- NEW FEATURE: `RecentModelJobs` collapsible panel on all 3 designer pages,
+  giving users inline visibility into their 3 most recent model-scoped
+  jobs with one-click jump-to-Jobs-view-and-select.
+- NEW STYLING: 4 new `-26r` CSS utilities + animated `hero-shimmer-26r`
+  overlay on all 3 gradient heroes for a subtle "live" feel.
+- Files changed (5):
+  * src/components/views/rf3-folder.tsx (hero Card fix + shimmer +
+    RecentModelJobs)
+  * src/components/views/mpnn-designer.tsx (same)
+  * src/components/views/rfd3-designer.tsx (same)
+  * src/components/shared/recent-model-jobs.tsx (NEW — 165 lines)
+  * src/app/globals.css (+84 lines: 4 new `-26r` utilities + reduced-motion
+    additions)
+- Total project views: still 16 (no new view — feature added inline to 3
+  existing designer views).
+- Pre-existing 15-min webDevReview cron job (job_id 222397, created Round
+  25) will pick up these changes on its next tick.
+
+Recommended next-phase priorities:
+1. The `view-hero-21r` class is still used by OTHER non-gradient headers
+   (Jobs, Templates, Analytics, etc. per Round 21 docs). Those usages are
+   fine — the class was designed for plain headers. Only the 3 gradient
+   hero Cards needed it removed. No action needed unless a similar
+   height-mismatch appears elsewhere.
+2. The `RecentModelJobs` panel could be enhanced with per-row actions
+   (re-run, duplicate) in a future round — currently it's click-to-view
+   only.
+3. The `hero-shimmer-26r` animation could be made theme-aware (different
+   blend mode for dark vs light theme) if the current `overlay` blend
+   looks too strong in dark mode.

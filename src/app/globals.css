@@ -3299,9 +3299,94 @@ body.tooltips-disabled [data-radix-tooltip] {
   .hover-glow-24r,
   .hover-glow-24r:hover,
   .focus-ring-soft-24r,
-  .focus-ring-soft-24r:focus-visible {
+  .focus-ring-soft-24r:focus-visible,
+  .recent-jobs-row-26r,
+  .recent-jobs-row-26r:hover {
     animation: none !important;
     transition: none !important;
     transform: none !important;
+  }
+}
+
+/* ===========================================================================
+   Round 26-r — Recent-model-jobs panel + hero shimmer styling
+   (force recompile trigger)
+   =========================================================================== */
+
+/* --- 1. recent-jobs-card-26r — subtle elevated card for the inline recent
+   jobs panel shown below each model designer hero. Lower-key than a normal
+   Card: tighter padding, faint top accent line in the model family color. */
+.recent-jobs-card-26r {
+  position: relative;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+.recent-jobs-card-26r::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--primary) 40%, transparent) 0%,
+    transparent 70%
+  );
+  pointer-events: none;
+}
+
+/* --- 2. recent-jobs-row-26r — hover treatment for each job row. Adds a
+   subtle left accent bar that slides in on hover + a faint bg tint. */
+.recent-jobs-row-26r {
+  position: relative;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.recent-jobs-row-26r::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%) scaleY(0);
+  height: 60%;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--primary);
+  transition: transform 150ms ease;
+}
+.recent-jobs-row-26r:hover::before {
+  transform: translateY(-50%) scaleY(1);
+}
+
+/* --- 3. recent-jobs-empty-26r — muted dashed-border empty state. */
+.recent-jobs-empty-26r {
+  border-color: color-mix(in oklch, var(--border) 70%, transparent);
+  background: color-mix(in oklch, var(--muted) 30%, transparent);
+}
+
+/* --- 4. hero-shimmer-26r — slow-moving radial highlight that gives the
+   gradient hero cards a "live" feel without being distracting. Applied
+   as an overlay div inside the hero. Pointer-events:none so it never
+   blocks clicks. */
+.hero-shimmer-26r {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 30% 50%,
+    color-mix(in oklch, white 18%, transparent) 0%,
+    transparent 50%
+  );
+  background-size: 200% 200%;
+  background-position: 0% 0%;
+  animation: hero-shimmer-drift-26r 9s ease-in-out infinite;
+  mix-blend-mode: overlay;
+}
+@keyframes hero-shimmer-drift-26r {
+  0%, 100% { background-position: 0% 0%; }
+  50%      { background-position: 100% 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-shimmer-26r {
+    animation: none !important;
+    background-position: 0% 0% !important;
   }
 }

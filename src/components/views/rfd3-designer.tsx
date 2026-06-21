@@ -30,6 +30,7 @@ import { useAppStore } from '@/lib/store';
 import type { ModelType, Preset } from '@/lib/types';
 import { JsonEditor } from '@/components/json-editor';
 import { CategoryBadge, ModelTypeBadge, SectionTitle } from '@/components/shared/ui';
+import { RecentModelJobs } from '@/components/shared/recent-model-jobs';
 import {
   Card,
   CardContent,
@@ -352,9 +353,15 @@ export function Rfd3Designer() {
           gradient hero matching the RF3 / MPNN designers so all three model
           pages share the same title-area format. Includes a "Return to
           Overview" button for symmetric navigation. */}
-      <Card className="overflow-hidden border-none bg-gradient-to-br from-emerald-500/95 via-emerald-600 to-emerald-700 text-white shadow-lg">
+      {/* Round 26-main — `py-0 gap-0` overrides Card default `py-6 gap-6` so
+          the inner content fills the full gradient height with no bare
+          strips. Dropped `view-hero-21r` (its border-bottom was the "white
+          border" shorter than the gradient frame). */}
+      {/* Round 26-r — slow drifting radial highlight for a "live" feel. */}
+      <Card className="relative overflow-hidden border-none bg-gradient-to-br from-emerald-500/95 via-emerald-600 to-emerald-700 py-0 gap-0 text-white shadow-lg">
+        <div className="hero-shimmer-26r" aria-hidden />
         <div className="relative">
-          <div className="view-hero-21r relative flex flex-col gap-4 p-5 sm:p-6">
+          <div className="relative flex flex-col gap-4 p-5 sm:p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/15 backdrop-blur">
@@ -443,6 +450,10 @@ export function Rfd3Designer() {
           </div>
         </div>
       </Card>
+
+      {/* Round 26-main — inline "Recent RFD3 jobs" panel (covers both rfd3
+          and rfd3na model types). */}
+      <RecentModelJobs modelTypes={['rfd3', 'rfd3na']} modelLabel="RFD3" />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         {/* Left column: editor + overrides + run */}
