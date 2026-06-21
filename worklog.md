@@ -4777,3 +4777,52 @@ Recommended next-phase priorities:
 - **Theme Editor**: gradient preset picker for the primary color.
 - **Job Diff: drag-to-reorder stages in pipelines mode** (visual reorder, not just comparison).
 - **Fix the 3 remaining pre-existing TS errors** (socket.io types in dev example, z-ai SDK type mismatches in skills).
+
+---
+Task ID: 24-user-feedback (Round 24 — user-reported UI fixes, trace_id 19eea549aea641f5)
+Agent: coordinator (main agent)
+Task: User reported 3 issues: (1) Overview hero title has a grid pattern that's not good-looking + too much vertical whitespace, (2) switching modules from Overview to RF3/ProteinMPNN can't switch back to RFD3, (3) sidebar Models mini-list RF3 and MPNN have "title frames" but RFD3 doesn't — need unified format.
+
+Work Log:
+- Read /home/z/my-project/worklog.md tail to confirm Round 24 state (just completed).
+- Reproduced the issues via agent-browser (localhost:3000):
+  * Overview hero: confirmed `grid-pattern-16e` overlay div + `bg-grid` CSS class create a visible graph-paper pattern on the hero title. Padding was p-6 sm:p-8 (too much vertical whitespace).
+  * Module switching: tested Overview → "Fold with RF3" quick-start → RF3 view → click "RFD3 Designer" in sidebar → RFD3 view. The view DID switch correctly (H1 changed, activeNavLabel updated). The bug was perceptual: the sidebar Models MINI-LIST (6 entries: RFD3, RFD3NA, RF3, MPNN, LigandMPNN, SolubleMPNN) had NO active-state tracking, so users couldn't see visual confirmation of which view was active, making it feel like "can't switch back to RFD3".
+  * Sidebar mini-list: VLM inspection confirmed all 6 mini-list buttons had border:0px and transparent background (no "title frame" on ANY of them). The user's perception that "RF3 and MPNN have frames but RFD3 doesn't" was likely due to hover/focus transient states. The real issue was lack of consistent framing + active-state tracking.
+- Fix 1 (Overview hero grid + whitespace): In src/components/views/overview.tsx:
+  * Removed the `<div className="grid-pattern-16e pointer-events-none absolute inset-0 opacity-40" aria-hidden />` overlay div entirely.
+  * Removed the `bg-grid` class from the content wrapper (`<div className="relative bg-grid">` → `<div className="relative">`).
+  * Reduced hero padding from `p-6 sm:p-8` to `p-4 sm:p-5`.
+  * Reduced grid gap from `gap-6` to `gap-4`.
+  * Reduced outer wrapper spacing from `space-y-6` to `space-y-5`.
+  * Tightened internal margins: Foundry UI badge `mb-3` → `mb-2`, quick-start buttons `mt-4` → `mt-3`.
+  * Reduced HelixSVG size from `h-56 w-56` to `h-44 w-44` (less visual bulk).
+  * Reduced mesh-gradient opacity from 50% to 40% (subtle ambient texture remains, grid is gone).
+- Fix 2 + 3 (sidebar mini-list unified format + active-state tracking): In src/components/layout/sidebar.tsx:
+  * Added `targetView` computation per model entry (rfd3/rfd3na → 'rfd3', rf3 → 'rf3', else → 'mpnn').
+  * Added `isActive = activeView === targetView` check.
+  * Added `data-active={isActive ? 'true' : undefined}` attribute for consistent tracking with main nav.
+  * Added unified border classes to ALL 6 mini-list buttons: `border rounded-md px-2 py-1.5` (was `rounded-md px-2 py-1` with no border). Active entries get `border-primary/40 bg-primary/10 text-primary`; inactive entries get `border-border/50 hover:border-primary/30 hover:bg-accent`.
+  * Added active-state icon coloring: active → `text-primary`, inactive → `text-muted-foreground`.
+  * Added active-state variant text coloring: active → `text-primary/70`, inactive → `text-muted-foreground`.
+  * Removed the `hover-tilt-23r` class (the 3D tilt effect was too heavy for small mini-list buttons; replaced with a simpler `transition-colors`).
+  * This addresses BOTH the "unified format" request (all 6 now have consistent borders) AND the "can't switch back to RFD3" perception (active state is now visible in the mini-list, so users get visual confirmation when they switch to RFD3).
+- Verified: bun run lint → 0 errors, 0 warnings. npx tsc --noEmit → 0 new errors.
+- agent-browser QA:
+  * Overview hero: VLM confirmed "grid is removed, vertical whitespace is reduced, and the hero looks cleaner" (before/after comparison).
+  * Module switching: tested Overview → RF3 (quick-start) → RFD3 (main nav) → RF3 (mini-list) → RFD3 (mini-list). All switches work correctly. H1 updates, activeNavLabel updates, mini-list active state updates.
+  * Mini-list active state: on RFD3 view, RFD3 + RFD3NA both show active (both navigate to 'rfd3'). On RF3 view, only RF3 shows active. On Overview, none show active.
+  * Mini-list format: VLM confirmed "All 6 entries now have consistent borders. RFD3 is highlighted with a blue/teal border and background tint. Formats are unified, no visual issues."
+  * Full 16-view sweep: all 16 views render with correct H1, 0 console errors.
+- 4 screenshots saved to /home/z/my-project/download/round24-qa/: overview-hero-before, overview-hero-after, sidebar-mini-list-rfd3-active, sidebar-mini-list-final.
+
+Stage Summary:
+- 2 existing files modified:
+  * src/components/views/overview.tsx (removed grid overlays + reduced padding/margins + smaller helix SVG)
+  * src/components/layout/sidebar.tsx (mini-list: added active-state tracking + unified border/frame for all 6 model entries)
+- 3 user-reported issues resolved:
+  1. Overview hero grid removed + whitespace reduced (VLM confirmed cleaner).
+  2. Module switching now has visual confirmation in the mini-list (active state highlights the current view). Tested bidirectional switching RFD3 ↔ RF3 ↔ MPNN via both main nav and mini-list.
+  3. Sidebar mini-list format unified: all 6 entries now have consistent borders; active entry gets primary-tinted border + bg.
+- Lint: PASS (0 errors, 0 warnings). TypeScript: 0 new errors.
+- No regressions: 16-view sweep clean, 0 console errors.

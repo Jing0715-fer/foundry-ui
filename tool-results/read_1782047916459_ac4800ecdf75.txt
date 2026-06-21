@@ -1,0 +1,801 @@
+     1→'use client';
+     2→
+     3→import * as React from 'react';
+     4→import Link from 'next/link';
+     5→import {
+     6→  Activity,
+     7→  AlertCircle,
+     8→  ArrowRight,
+     9→  Atom,
+    10→  Beaker,
+    11→  Boxes,
+    12→  CheckCircle2,
+    13→  Clock,
+    14→  Dna,
+    15→  Download,
+    16→  FlaskConical,
+    17→  ListChecks,
+    18→  PlayCircle,
+    19→  Sparkles,
+    20→  Star,
+    21→  Workflow,
+    22→  XCircle,
+    23→  Zap,
+    24→} from 'lucide-react';
+    25→import { useAppStore, type AppView } from '@/lib/store';
+    26→import { useJobs, useCheckpoints } from '@/components/shared/hooks';
+    27→import {
+    28→  MODELS,
+    29→  type JobTemplate,
+    30→} from '@/lib/foundry-data';
+    31→import { usePreferences } from '@/hooks/use-preferences';
+    32→import type { DefaultModel } from '@/lib/preferences';
+    33→import {
+    34→  useFavoriteTemplates,
+    35→} from '@/hooks/use-template-usage';
+    36→import type { ModelType } from '@/lib/types';
+    37→import {
+    38→  Card,
+    39→  CardContent,
+    40→  CardDescription,
+    41→  CardHeader,
+    42→  CardTitle,
+    43→  CardFooter,
+    44→} from '@/components/ui/card';
+    45→import { Button } from '@/components/ui/button';
+    46→import { Badge } from '@/components/ui/badge';
+    47→import { Progress } from '@/components/ui/progress';
+    48→import {
+    49→  ModelIcon,
+    50→  ModelTypeBadge,
+    51→  Stat,
+    52→  StatusBadge,
+    53→  SectionTitle,
+    54→  CategoryBadge,
+    55→  EmptyState,
+    56→} from '@/components/shared/ui';
+    57→import { SmartRecommendations } from '@/components/smart-recommendations';
+    58→import { RecentTemplatesRow } from '@/components/recent-templates-row';
+    59→import { cn } from '@/lib/utils';
+    60→
+    61→const MODEL_ICON_NAMES: Record<string, string> = {
+    62→  Atom: 'Atom',
+    63→  Dna: 'Dna',
+    64→  Boxes: 'Boxes',
+    65→  Workflow: 'Workflow',
+    66→  Beaker: 'Beaker',
+    67→  FlaskConical: 'FlaskConical',
+    68→};
+    69→
+    70→/**
+    71→ * Quick-start button descriptor used in the hero. `primary` controls the
+    72→ * prominent white-background variant; only the first button in the array is
+    73→ * primary. The first entry is always the user's `defaultModel` preference
+    74→ * (Task 15-e), so the preferred designer is one click away.
+    75→ */
+    76→interface QuickStartAction {
+    77→  key: DefaultModel;
+    78→  label: string;
+    79→  icon: React.ComponentType<{ className?: string }>;
+    80→  view: 'rfd3' | 'rf3' | 'mpnn';
+    81→}
+    82→
+    83→const QUICK_STARTS: Record<DefaultModel, QuickStartAction> = {
+    84→  rfd3: { key: 'rfd3', label: 'Design with RFD3', icon: Atom, view: 'rfd3' },
+    85→  rf3: { key: 'rf3', label: 'Fold with RF3', icon: Boxes, view: 'rf3' },
+    86→  protein_mpnn: { key: 'protein_mpnn', label: 'Run ProteinMPNN', icon: Workflow, view: 'mpnn' },
+    87→  ligand_mpnn: { key: 'ligand_mpnn', label: 'Run LigandMPNN', icon: Workflow, view: 'mpnn' },
+    88→  soluble_mpnn: { key: 'soluble_mpnn', label: 'Run SolubleMPNN', icon: Workflow, view: 'mpnn' },
+    89→};
+    90→
+    91→// Hero button order when the user's defaultModel is the first entry.
+    92→// We always show RFD3, RF3 and MPNN — the defaultModel just bubbles to front.
+    93→const FALLBACK_ORDER: DefaultModel[] = ['rfd3', 'rf3', 'protein_mpnn'];
+    94→
+    95→/** Build the 3 hero buttons with the user's defaultModel as the first. */
+    96→function buildQuickStarts(defaultModel: DefaultModel): QuickStartAction[] {
+    97→  const seen = new Set<DefaultModel>();
+    98→  const out: QuickStartAction[] = [];
+    99→  // Collapse the three MPNN variants down to one "Run MPNN" entry.
+   100→  const collapseKey = (k: DefaultModel): DefaultModel =>
+   101→    k === 'protein_mpnn' || k === 'ligand_mpnn' || k === 'soluble_mpnn'
+   102→      ? 'protein_mpnn'
+   103→      : k;
+   104→  const push = (k: DefaultModel) => {
+   105→    const c = collapseKey(k);
+   106→    if (seen.has(c)) return;
+   107→    seen.add(c);
+   108→    out.push(QUICK_STARTS[c]);
+   109→  };
+   110→  push(defaultModel);
+   111→  for (const k of FALLBACK_ORDER) push(k);
+   112→  return out.slice(0, 3);
+   113→}
+   114→
+   115→export function OverviewView() {
+   116→  const { setActiveView } = useAppStore();
+   117→  const jobsQ = useJobs();
+   118→  const ckptsQ = useCheckpoints();
+   119→  // Task 15-e — wire `defaultModel` preference into the hero quick-start
+   120→  // buttons so the user's preferred designer is always first (one click away).
+   121→  const defaultModel = usePreferences().defaultModel;
+   122→  const quickStarts = React.useMemo(() => buildQuickStarts(defaultModel), [defaultModel]);
+   123→
+   124→  // Task 16-b — recent + favorite templates. Pulled from the
+   125→  // `foundry:template-usage` localStorage entry; both return [] until the
+   126→  // store hydrates on the client so SSR + first paint match.
+   127→  // `recentTemplates` is consumed by `RecentTemplatesRow` at the bottom of
+   128→  // the page (Task 19-b); `favoriteTemplates` is consumed by
+   129→  // `FavoriteTemplatesSection` (Task 20-a refactor) above the Models grid.
+   130→  const favoriteTemplates = useFavoriteTemplates();
+   131→
+   132→  const jobs = jobsQ.data ?? [];
+   133→  const ckpts = ckptsQ.data ?? [];
+   134→  const installed = ckpts.filter((c) => c.installed);
+   135→  const running = jobs.filter((j) => j.status === 'running');
+   136→  const completed = jobs.filter((j) => j.status === 'completed');
+   137→  const queued = jobs.filter((j) => j.status === 'queued');
+   138→  const recent = jobs.slice(0, 5);
+   139→
+   140→  return (
+   141→    <div className="space-y-6 animate-fade-in-up">
+   142→      {/* Hero */}
+   143→      <Card
+   144→        data-tour="overview-hero"
+   145→        className="hero-spotlight-18r gradient-border-17r ambient-glow-17r ambient-blob-15d noise-overlay-16e relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
+   146→      >
+   147→        {/* Animated mesh-gradient overlay (subtle drifting blobs) */}
+   148→        <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-50" aria-hidden />
+   149→        {/* Task 16-e — subtle grid pattern overlay (graph paper feel) */}
+   150→        <div className="grid-pattern-16e pointer-events-none absolute inset-0 opacity-40" aria-hidden />
+   151→        <div className="relative bg-grid">
+   152→          <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr]">
+   153→            <div>
+   154→              <Badge className="badge-glow-strong-22r mb-3 border-white/20 bg-white/15 text-primary-foreground backdrop-blur">
+   155→                <Sparkles className="mr-1 h-3 w-3" /> Foundry UI
+   156→              </Badge>
+   157→              <h2
+   158→                className="text-shimmer-18r gradient-text-16e text-2xl font-semibold tracking-tight sm:text-3xl"
+   159→                style={{
+   160→                  backgroundImage:
+   161→                    'linear-gradient(135deg, oklch(0.99 0 0), oklch(0.92 0.04 195))',
+   162→                  WebkitBackgroundClip: 'text',
+   163→                  backgroundClip: 'text',
+   164→                  color: 'transparent',
+   165→                }}
+   166→              >
+   167→                Design proteins, fold structures &amp; engineer sequences — all from one workspace.
+   168→              </h2>
+   169→              <p className="mt-2 max-w-2xl text-sm text-primary-foreground/85">
+   170→                An interactive frontend for{' '}
+   171→                <a
+   172→                  href="https://github.com/RosettaCommons/foundry"
+   173→                  target="_blank"
+   174→                  rel="noopener noreferrer"
+   175→                  className="underline underline-offset-2 hover:text-white"
+   176→                >
+   177→                  RosettaCommons/foundry
+   178→                </a>{' '}
+   179→                — drive RFD3, RF3 and the MPNN family through a friendly UI that mirrors the real CLI,
+   180→                with input specs, checkpoint management, live logs, and result exploration.
+   181→              </p>
+   182→              <div className="mt-4 flex flex-wrap gap-2">
+   183→                {quickStarts.map((qs, i) => {
+   184→                  const Icon = qs.icon;
+   185→                  const isPrimary = i === 0;
+   186→                  return (
+   187→                    <Button
+   188→                      key={qs.key}
+   189→                      variant={isPrimary ? 'secondary' : 'outline'}
+   190→                      className={cn(
+   191→                        'btn-halo transition-transform hover:scale-[1.02]',
+   192→                        isPrimary
+   193→                          ? 'bg-white text-primary hover:bg-white/90'
+   194→                          : 'border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground',
+   195→                      )}
+   196→                      onClick={() => setActiveView(qs.view)}
+   197→                      aria-label={qs.label}
+   198→                    >
+   199→                      <Icon className="mr-2 h-4 w-4" />
+   200→                      {qs.label}
+   201→                    </Button>
+   202→                  );
+   203→                })}
+   204→              </div>
+   205→            </div>
+   206→
+   207→            {/* Helix SVG illustration */}
+   208→            <div className="relative hidden items-center justify-center lg:flex">
+   209→              <div className="group relative">
+   210→                <div className="absolute inset-0 rounded-full bg-white/10 blur-2xl transition-opacity group-hover:opacity-80" />
+   211→                <HelixSVG className="relative h-56 w-56 opacity-90 transition-transform duration-700 group-hover:scale-105" />
+   212→              </div>
+   213→            </div>
+   214→          </div>
+   215→        </div>
+   216→      </Card>
+   217→
+   218→      {/* Stats */}
+   219→      <div className="stat-grid-22r grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+   220→        <Stat
+   221→          label="Installed checkpoints"
+   222→          value={installed.length}
+   223→          hint={`of ${ckpts.length} available`}
+   224→          icon={Download}
+   225→          trend={{ value: `${ckpts.length - installed.length} pending`, positive: installed.length > 0 }}
+   226→          className="stat-card-23r hover-lift-card-19r card-sheen-19r"
+   227→        />
+   228→        <Stat
+   229→          label="Running jobs"
+   230→          value={running.length}
+   231→          hint={`${queued.length} queued`}
+   232→          icon={Activity}
+   233→          className="stat-card-23r hover-lift-card-19r card-sheen-19r"
+   234→        />
+   235→        <Stat
+   236→          label="Completed jobs"
+   237→          value={completed.length}
+   238→          icon={CheckCircle2}
+   239→          trend={completed.length > 0 ? { value: 'this session', positive: true } : undefined}
+   240→          className="stat-card-23r hover-lift-card-19r card-sheen-19r"
+   241→        />
+   242→        <Stat
+   243→          label="Avg. pLDDT (sim.)"
+   244→          value={avgPlddt(completed)}
+   245→          hint="across recent RF3 runs"
+   246→          icon={Zap}
+   247→          className="stat-card-23r hover-lift-card-19r card-sheen-19r"
+   248→        />
+   249→      </div>
+   250→
+   251→      {/* Soft gradient divider between major sections */}
+   252→      <hr className="divider-gradient-15d" />
+   253→
+   254→      {/* Activity sparkline strip */}
+   255→      {completed.length > 0 && (
+   256→        <Card className="overflow-hidden">
+   257→          <CardContent className="p-4">
+   258→            <div className="flex flex-wrap items-center justify-between gap-3">
+   259→              <div>
+   260→                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+   261→                  Activity · last {Math.min(completed.length, 12)} jobs
+   262→                </div>
+   263→                <div className="mt-0.5 text-xs text-muted-foreground">
+   264→                  Each bar = one completed/failed job, height = duration (seconds).
+   265→                </div>
+   266→              </div>
+   267→              <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+   268→                <span className="flex items-center gap-1">
+   269→                  <span className="h-2 w-2 rounded-sm bg-emerald-500" /> completed
+   270→                </span>
+   271→                <span className="flex items-center gap-1">
+   272→                  <span className="h-2 w-2 rounded-sm bg-rose-500" /> failed
+   273→                </span>
+   274→                <span className="flex items-center gap-1">
+   275→                  <span className="h-2 w-2 rounded-sm bg-amber-500" /> cancelled
+   276→                </span>
+   277→              </div>
+   278→            </div>
+   279→            <div className="mt-3 flex h-20 items-end gap-1">
+   280→              {completed
+   281→                .concat(jobs.filter((j) => j.status === 'failed' || j.status === 'cancelled'))
+   282→                .slice(0, 24)
+   283→                .map((j) => {
+   284→                  const dur = j.result?.durationSec ?? 1;
+   285→                  const maxDur = 20; // clamp
+   286→                  const h = Math.max(6, Math.min(100, (dur / maxDur) * 100));
+   287→                  const color =
+   288→                    j.status === 'completed'
+   289→                      ? 'bg-emerald-500/80 hover:bg-emerald-500'
+   290→                      : j.status === 'failed'
+   291→                        ? 'bg-rose-500/80 hover:bg-rose-500'
+   292→                        : 'bg-amber-500/80 hover:bg-amber-500';
+   293→                  return (
+   294→                    <button
+   295→                      key={j.id}
+   296→                      onClick={() => {
+   297→                        useAppStore.getState().setPendingJobId(j.id);
+   298→                        setActiveView('jobs');
+   299→                      }}
+   300→                      title={`${j.title} · ${j.status} · ${dur.toFixed(1)}s`}
+   301→                      className={cn(
+   302→                        'flex-1 rounded-t-sm transition-all',
+   303→                        color,
+   304→                      )}
+   305→                      style={{ height: `${h}%` }}
+   306→                    />
+   307→                  );
+   308→                })}
+   309→            </div>
+   310→          </CardContent>
+   311→        </Card>
+   312→      )}
+   313→
+   314→      {/* Favorite Templates section (Task 20-a refactor) — surfaces the
+   315→          templates the user has starred so they can jump back into the
+   316→          Templates view with one click. Previously this was a 4-card "Recent
+   317→          templates" grid + favorites mini-row (Task 16-b); the recents are
+   318→          now shown in the dedicated horizontal RecentTemplatesRow at the
+   319→          bottom of the page (Task 19-b), so this section is now
+   320→          favorites-only to eliminate the duplicate "Recent templates"
+   321→          heading. */}
+   322→      <FavoriteTemplatesSection
+   323→        favoriteTemplates={favoriteTemplates.slice(0, 6)}
+   324→        onBrowseAll={() => setActiveView('templates')}
+   325→      />
+   326→
+   327→      {/* Models grid */}
+   328→      <div>
+   329→        <SectionTitle
+   330→          title="Models"
+   331→          subtitle="Six models across four categories — design, folding, inverse folding & nucleic acids."
+   332→          right={
+   333→            <Button variant="ghost" size="sm" onClick={() => setActiveView('models')}>
+   334→              Manage checkpoints <ArrowRight className="ml-1 h-3.5 w-3.5" />
+   335→            </Button>
+   336→          }
+   337→        />
+   338→        <div
+   339→          data-tour="models-grid"
+   340→          className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 stagger-children"
+   341→        >
+   342→          {MODELS.map((m) => {
+   343→            const ckpt = ckpts.find((c) => c.modelType === m.type);
+   344→            const isInstalled = ckpts.some((c) => c.modelType === m.type && c.installed);
+   345→            return (
+   346→              <Card
+   347→                key={m.type}
+   348→                className="hover-tilt-23r card-glow-16e group relative overflow-hidden card-hover-lift tilt-card"
+   349→              >
+   350→                <CardHeader className="pb-3">
+   351→                  <div className="flex items-start justify-between gap-2">
+   352→                    <div className="flex items-center gap-2.5">
+   353→                      <div
+   354→                        className={cn(
+   355→                          'flex h-10 w-10 items-center justify-center rounded-lg',
+   356→                          `bg-${m.color}-500/10 text-${m.color}-600`,
+   357→                        )}
+   358→                        style={{
+   359→                          backgroundColor: `color-mix(in oklch, var(--chart-1) 12%, transparent)`,
+   360→                          color: 'var(--chart-1)',
+   361→                        }}
+   362→                      >
+   363→                        <ModelIcon name={m.icon} className="h-5 w-5" />
+   364→                      </div>
+   365→                      <div>
+   366→                        <CardTitle className="text-sm">{m.name}</CardTitle>
+   367→                        <CardDescription className="text-[11px]">{m.shortName}</CardDescription>
+   368→                      </div>
+   369→                    </div>
+   370→                    <CategoryBadge category={m.category} />
+   371→                  </div>
+   372→                </CardHeader>
+   373→                <CardContent className="pb-3">
+   374→                  <p className="line-clamp-2 text-xs text-muted-foreground">{m.tagline}</p>
+   375→                </CardContent>
+   376→                <CardFooter className="flex items-center justify-between border-t bg-muted/30 px-4 py-2.5">
+   377→                  <div className="flex items-center gap-2">
+   378→                    <Badge variant={isInstalled ? 'secondary' : 'outline'} className="gap-1">
+   379→                      <span
+   380→                        className={cn(
+   381→                          'h-1.5 w-1.5 rounded-full',
+   382→                          isInstalled ? 'bg-emerald-500' : 'bg-muted-foreground',
+   383→                        )}
+   384→                      />
+   385→                      {isInstalled ? 'Installed' : 'Not installed'}
+   386→                    </Badge>
+   387→                    {m.defaultCheckpointVariant && (
+   388→                      <span className="text-[10px] text-muted-foreground">
+   389→                        default: {m.defaultCheckpointVariant}
+   390→                      </span>
+   391→                    )}
+   392→                  </div>
+   393→                  <Button
+   394→                    variant="ghost"
+   395→                    size="sm"
+   396→                    className="h-7 px-2 text-xs"
+   397→                    onClick={() => {
+   398→                      if (m.type === 'rfd3' || m.type === 'rfd3na') setActiveView('rfd3');
+   399→                      else if (m.type === 'rf3') setActiveView('rf3');
+   400→                      else setActiveView('mpnn');
+   401→                    }}
+   402→                  >
+   403→                    Open <ArrowRight className="ml-1 h-3 w-3" />
+   404→                  </Button>
+   405→                </CardFooter>
+   406→              </Card>
+   407→            );
+   408→          })}
+   409→        </div>
+   410→      </div>
+   411→
+   412→      {/* Soft gradient divider between major sections */}
+   413→      <hr className="divider-gradient-15d" />
+   414→
+   415→      {/* Smart Recommendations widget (Task 18-a) — context-aware next-action
+   416→          cards derived from the user's job history. Renders above the Recent
+   417→          jobs section as a horizontally-scrollable row. */}
+   418→      <SmartRecommendations jobs={jobs ?? []} />
+   419→
+   420→      {/* Recent jobs */}
+   421→      <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
+   422→        <div>
+   423→          <SectionTitle
+   424→            title="Recent jobs"
+   425→            subtitle="Your latest design, folding, and inverse-folding runs."
+   426→            right={
+   427→              <Button variant="ghost" size="sm" onClick={() => setActiveView('jobs')}>
+   428→                View all <ArrowRight className="ml-1 h-3.5 w-3.5" />
+   429→              </Button>
+   430→            }
+   431→          />
+   432→          {recent.length === 0 ? (
+   433→            <EmptyState
+   434→              icon={ListChecks}
+   435→              title="No jobs yet"
+   436→              description="Start by designing a protein with RFD3, folding a sequence with RF3, or running inverse folding with MPNN."
+   437→              action={
+   438→                <Button size="sm" onClick={() => setActiveView('rfd3')}>
+   439→                  <PlayCircle className="mr-1.5 h-4 w-4" /> Start a job
+   440→                </Button>
+   441→              }
+   442→            />
+   443→          ) : (
+   444→            <Card>
+   445→              <CardContent className="divide-y p-0">
+   446→                {recent.map((job) => (
+   447→                  <button
+   448→                    key={job.id}
+   449→                    onClick={() => {
+   450→                      useAppStore.getState().setPendingJobId(job.id);
+   451→                      setActiveView('jobs');
+   452→                    }}
+   453→                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/50 hover-glow-24r"
+   454→                  >
+   455→                    <ModelTypeBadge modelType={job.modelType} />
+   456→                    <div className="min-w-0 flex-1">
+   457→                      <div className="truncate text-sm font-medium">{job.title}</div>
+   458→                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+   459→                        <Clock className="h-3 w-3" />
+   460→                        {new Date(job.createdAt).toLocaleString()}
+   461→                        <span>·</span>
+   462→                        <span className="truncate font-mono">{job.outDir}</span>
+   463→                      </div>
+   464→                    </div>
+   465→                    {job.status === 'running' && (
+   466→                      <div className="hidden w-28 sm:block">
+   467→                        {/* Task 23-c Fix B — wrap Progress so progress-track-22r's
+   468→                          * `> [role="progressbar"]` child selector applies. */}
+   469→                        <div className="progress-track-22r">
+   470→                          <Progress value={job.progress} className="h-1.5" />
+   471→                        </div>
+   472→                      </div>
+   473→                    )}
+   474→                    <StatusBadge status={job.status} progress={job.progress} />
+   475→                  </button>
+   476→                ))}
+   477→              </CardContent>
+   478→            </Card>
+   479→          )}
+   480→        </div>
+   481→
+   482→        {/* Pipeline + System Health column */}
+   483→        <div className="space-y-6">
+   484→          <div>
+   485→            <SectionTitle title="Design pipeline" subtitle="End-to-end recipe" />
+   486→            <Card>
+   487→              <CardContent className="space-y-3 p-4">
+   488→                <PipelineStep
+   489→                  n={1}
+   490→                  icon="Atom"
+   491→                  title="Generate backbone"
+   492→                  model="RFD3"
+   493→                  desc="Diffuse a de novo structure under constraints (binders, enzymes, symmetries)."
+   494→                  onClick={() => setActiveView('rfd3')}
+   495→                />
+   496→                <div className="ml-5 h-4 w-px bg-border" />
+   497→                <PipelineStep
+   498→                  n={2}
+   499→                  icon="Workflow"
+   500→                  title="Design sequence"
+   501→                  model="ProteinMPNN / LigandMPNN"
+   502→                  desc="Inverse-fold the RFD3 backbone to obtain diverse, low-energy sequences."
+   503→                  onClick={() => setActiveView('mpnn')}
+   504→                />
+   505→                <div className="ml-5 h-4 w-px bg-border" />
+   506→                <PipelineStep
+   507→                  n={3}
+   508→                  icon="Boxes"
+   509→                  title="Validate fold"
+   510→                  model="RF3"
+   511→                  desc="Self-fold the designed sequence and check pTM / pLDDT confidence."
+   512→                  onClick={() => setActiveView('rf3')}
+   513→                />
+   514→              </CardContent>
+   515→            </Card>
+   516→          </div>
+   517→
+   518→          <SystemHealthCard installedCount={installed.length} totalCount={ckpts.length} />
+   519→        </div>
+   520→      </div>
+   521→
+   522→      {/* Recent Templates Row (Task 19-b) — horizontally-scrollable row of the
+   523→          5 most recently opened templates. Renders below the Recent jobs +
+   524→          Design pipeline + System Health 2-column grid. Empty state CTA
+   525→          navigates to the Templates view. */}
+   526→      <RecentTemplatesRow />
+   527→    </div>
+   528→  );
+   529→}
+   530→
+   531→// ---------------------------------------------------------------------------
+   532→// Favorite Templates section (Task 20-a refactor of Task 16-b)
+   533→// ---------------------------------------------------------------------------
+   534→
+   535→/**
+   536→ * Favorite Templates section. Renders one of two layouts:
+   537→ *   - If the user has at least one favorite template, show a compact
+   538→ *     horizontal pill-row of favorited templates (icon + title). Clicking a
+   539→ *     favorite navigates to the Templates view (where the user can star /
+   540→ *     unstar or open it in a designer).
+   541→ *   - If the user has no favorites yet, render a single CTA card that
+   542→ *     navigates to the Templates view ("Browse templates →").
+   543→ *
+   544→ * Recents are intentionally NOT shown here — they live in the dedicated
+   545→ * `RecentTemplatesRow` at the bottom of the Overview page (Task 19-b).
+   546→ * Previously (Task 16-b) this section was titled "Recent templates" and
+   547→ * showed a 4-card recents grid + a favorites mini-row; that produced a
+   548→ * duplicate "Recent templates" heading on the page (one here, one on the
+   549→ * horizontal row below). Task 20-a consolidates them by making this
+   550→ * section favorites-only.
+   551→ */
+   552→function FavoriteTemplatesSection({
+   553→  favoriteTemplates,
+   554→  onBrowseAll,
+   555→}: {
+   556→  favoriteTemplates: JobTemplate[];
+   557→  onBrowseAll: () => void;
+   558→}) {
+   559→  const hasFavorites = favoriteTemplates.length > 0;
+   560→
+   561→  return (
+   562→    <div className="space-y-3">
+   563→      <SectionTitle
+   564→        title="Favorite templates"
+   565→        subtitle={
+   566→          hasFavorites
+   567→            ? 'Your starred templates — jump back into the gallery to open one in a designer.'
+   568→            : 'Star templates from the gallery to pin them here for quick access.'
+   569→        }
+   570→        right={
+   571→          <Button variant="ghost" size="sm" onClick={onBrowseAll}>
+   572→            Browse all <ArrowRight className="ml-1 h-3.5 w-3.5" />
+   573→          </Button>
+   574→        }
+   575→      />
+   576→
+   577→      {hasFavorites ? (
+   578→        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 px-3 py-2.5">
+   579→          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+   580→            <Star className="h-3 w-3 fill-amber-400 text-amber-500" /> Favorites
+   581→          </div>
+   582→          {favoriteTemplates.map((t) => (
+   583→            <button
+   584→              key={t.id}
+   585→              type="button"
+   586→              onClick={onBrowseAll}
+   587→              className="favorite-pill-20r btn-press"
+   588→              title={`Open Templates view · ${t.title}`}
+   589→            >
+   590→              <ModelIcon name={t.icon} className="h-3 w-3 text-muted-foreground" />
+   591→              <span className="max-w-[160px] truncate">{t.title}</span>
+   592→            </button>
+   593→          ))}
+   594→        </div>
+   595→      ) : (
+   596→        <Card className="border-dashed bg-card/50">
+   597→          <CardContent className="flex flex-col items-center gap-3 p-6 text-center">
+   598→            <div className="empty-state-icon-20r h-14 w-14 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+   599→              <Star className="h-5 w-5" />
+   600→            </div>
+   601→            <div>
+   602→              <div className="text-sm font-medium">No favorites yet</div>
+   603→              <p className="mt-1 text-xs text-muted-foreground">
+   604→                Star templates from the gallery to pin them here for quick access.
+   605→              </p>
+   606→            </div>
+   607→            <Button size="sm" onClick={onBrowseAll} className="link-arrow-21r">
+   608→              <Sparkles className="mr-1.5 h-3.5 w-3.5" /> Browse templates
+   609→              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+   610→            </Button>
+   611→          </CardContent>
+   612→        </Card>
+   613→      )}
+   614→    </div>
+   615→  );
+   616→}
+   617→
+   618→function SystemHealthCard({
+   619→  installedCount,
+   620→  totalCount,
+   621→}: {
+   622→  installedCount: number;
+   623→  totalCount: number;
+   624→}) {
+   625→  const checkpointDir = useAppStore((s) => s.checkpointDir);
+   626→  // Derive health from installed/total ratio
+   627→  const ratio = totalCount > 0 ? installedCount / totalCount : 0;
+   628→  const status = ratio >= 0.5 ? 'healthy' : ratio > 0 ? 'partial' : 'empty';
+   629→  const statusMeta = {
+   630→    healthy: { label: 'Ready', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300', dot: 'bg-emerald-500' },
+   631→    partial: { label: 'Partial', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300', dot: 'bg-amber-500' },
+   632→    empty: { label: 'Empty', cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300', dot: 'bg-rose-500' },
+   633→  }[status];
+   634→
+   635→  const checks: { label: string; status: 'ok' | 'warn' | 'err'; detail: string }[] = [
+   636→    {
+   637→      label: 'Foundry CLI',
+   638→      status: 'ok',
+   639→      detail: 'simulated · would shell out to foundry/rfd3/rf3/mpnn',
+   640→    },
+   641→    {
+   642→      label: 'Checkpoint dir',
+   643→      status: installedCount > 0 ? 'ok' : 'warn',
+   644→      detail: checkpointDir,
+   645→    },
+   646→    {
+   647→      label: 'Weights installed',
+   648→      status: ratio >= 0.5 ? 'ok' : ratio > 0 ? 'warn' : 'err',
+   649→      detail: `${installedCount} / ${totalCount} ready`,
+   650→    },
+   651→    {
+   652→      label: 'CUDA device',
+   653→      status: 'ok',
+   654→      detail: 'simulated · 1× GPU (NVIDIA)',
+   655→    },
+   656→    {
+   657→      label: 'HBPLUS / PDB mirror',
+   658→      status: 'warn',
+   659→      detail: 'optional · not configured',
+   660→    },
+   661→  ];
+   662→
+   663→  return (
+   664→    <div>
+   665→      <SectionTitle title="System health" subtitle="Pre-flight check" />
+   666→      <Card>
+   667→        <CardContent className="space-y-3 p-4">
+   668→          <div className="focus-ring-soft-24r flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
+   669→            <div className="flex items-center gap-2">
+   670→              <span
+   671→                className={cn(
+   672→                  'h-2 w-2 rounded-full animate-pulse-soft',
+   673→                  status === 'healthy' && 'badge-pulse-15d',
+   674→                  statusMeta.dot,
+   675→                )}
+   676→              />
+   677→              <span className="text-sm font-medium">Foundry runtime</span>
+   678→            </div>
+   679→            <Badge variant="outline" className={cn('gap-1.5 border', statusMeta.cls)}>
+   680→              {statusMeta.label}
+   681→            </Badge>
+   682→          </div>
+   683→          <div className="space-y-1.5">
+   684→            {checks.map((c) => {
+   685→              const icon = c.status === 'ok' ? CheckCircle2 : c.status === 'warn' ? AlertCircle : XCircle;
+   686→              const Icon = icon;
+   687→              const color =
+   688→                c.status === 'ok'
+   689→                  ? 'text-emerald-600 dark:text-emerald-400'
+   690→                  : c.status === 'warn'
+   691→                    ? 'text-amber-600 dark:text-amber-400'
+   692→                    : 'text-rose-600 dark:text-rose-400';
+   693→              return (
+   694→                <div
+   695→                  key={c.label}
+   696→                  className="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-1.5"
+   697→                >
+   698→                  <div className="flex items-center gap-2">
+   699→                    <Icon className={cn('h-3.5 w-3.5', color)} />
+   700→                    <span className="text-xs font-medium">{c.label}</span>
+   701→                  </div>
+   702→                  <span className="truncate text-[10px] text-muted-foreground">{c.detail}</span>
+   703→                </div>
+   704→              );
+   705→            })}
+   706→          </div>
+   707→        </CardContent>
+   708→      </Card>
+   709→    </div>
+   710→  );
+   711→}
+   712→
+   713→function avgPlddt(completed: { result: { metrics: { label: string; value: string }[] } | null }[]): string {
+   714→  const values = completed
+   715→    .map((j) => j.result?.metrics?.find((m) => m.label.toLowerCase().includes('plddt'))?.value)
+   716→    .filter((v): v is string => !!v)
+   717→    .map((v) => parseFloat(v))
+   718→    .filter((n) => !Number.isNaN(n));
+   719→  if (values.length === 0) return '—';
+   720→  return (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1);
+   721→}
+   722→
+   723→function PipelineStep({
+   724→  n,
+   725→  icon,
+   726→  title,
+   727→  model,
+   728→  desc,
+   729→  onClick,
+   730→}: {
+   731→  n: number;
+   732→  icon: string;
+   733→  title: string;
+   734→  model: string;
+   735→  desc: string;
+   736→  onClick: () => void;
+   737→}) {
+   738→  return (
+   739→    <button
+   740→      onClick={onClick}
+   741→      className="group flex w-full items-start gap-3 rounded-lg p-2 text-left transition-colors hover:bg-accent/50 hover-glow hover-glow-24r"
+   742→    >
+   743→      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+   744→        <ModelIcon name={icon} className="h-4 w-4" />
+   745→        <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
+   746→          {n}
+   747→        </span>
+   748→      </div>
+   749→      <div className="min-w-0 flex-1">
+   750→        <div className="flex items-center gap-2">
+   751→          <span className="text-sm font-medium">{title}</span>
+   752→          <Badge variant="outline" className="text-[10px]">{model}</Badge>
+   753→        </div>
+   754→        <p className="mt-0.5 text-[11px] text-muted-foreground">{desc}</p>
+   755→      </div>
+   756→      <ArrowRight className="mt-2 h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+   757→    </button>
+   758→  );
+   759→}
+   760→
+   761→function HelixSVG({ className }: { className?: string }) {
+   762→  // Simple stylized DNA double-helix SVG
+   763→  const strands = Array.from({ length: 18 }, (_, i) => i);
+   764→  return (
+   765→    <svg
+   766→      viewBox="0 0 200 240"
+   767→      className={className}
+   768→      fill="none"
+   769→      stroke="currentColor"
+   770→      strokeWidth="2"
+   771→      strokeLinecap="round"
+   772→    >
+   773→      <path
+   774→        d="M40 10 C 160 40, 40 80, 160 110 C 40 140, 160 180, 40 210"
+   775→        className="opacity-80"
+   776→      />
+   777→      <path
+   778→        d="M160 10 C 40 40, 160 80, 40 110 C 160 140, 40 180, 160 210"
+   779→        className="opacity-50"
+   780→      />
+   781→      {strands.map((i) => {
+   782→        const y = 12 + i * 12;
+   783→        const t = (i / 17) * Math.PI * 2;
+   784→        const x1 = 100 + Math.sin(t) * 55;
+   785→        const x2 = 100 - Math.sin(t) * 55;
+   786→        return (
+   787→          <line
+   788→            key={i}
+   789→            x1={x1}
+   790→            y1={y}
+   791→            x2={x2}
+   792→            y2={y}
+   793→            strokeWidth="1.5"
+   794→            className={i % 3 === 0 ? 'opacity-90' : 'opacity-40'}
+   795→          />
+   796→        );
+   797→      })}
+   798→    </svg>
+   799→  );
+   800→}
+   801→

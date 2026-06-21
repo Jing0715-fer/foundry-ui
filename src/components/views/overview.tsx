@@ -138,20 +138,21 @@ export function OverviewView() {
   const recent = jobs.slice(0, 5);
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
+    <div className="space-y-5 animate-fade-in-up">
       {/* Hero */}
       <Card
         data-tour="overview-hero"
         className="hero-spotlight-18r gradient-border-17r ambient-glow-17r ambient-blob-15d noise-overlay-16e relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg"
       >
         {/* Animated mesh-gradient overlay (subtle drifting blobs) */}
-        <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-50" aria-hidden />
-        {/* Task 16-e — subtle grid pattern overlay (graph paper feel) */}
-        <div className="grid-pattern-16e pointer-events-none absolute inset-0 opacity-40" aria-hidden />
-        <div className="relative bg-grid">
-          <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr]">
+        <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-40" aria-hidden />
+        {/* Grid pattern overlay removed per user feedback (Round 24-main) —
+            the graph-paper feel competed with the title text and added visual
+            noise. The mesh gradient above provides enough ambient texture. */}
+        <div className="relative">
+          <div className="relative grid gap-4 p-4 sm:p-5 lg:grid-cols-[1.4fr_1fr]">
             <div>
-              <Badge className="badge-glow-strong-22r mb-3 border-white/20 bg-white/15 text-primary-foreground backdrop-blur">
+              <Badge className="badge-glow-strong-22r mb-2 border-white/20 bg-white/15 text-primary-foreground backdrop-blur">
                 <Sparkles className="mr-1 h-3 w-3" /> Foundry UI
               </Badge>
               <h2
@@ -179,7 +180,7 @@ export function OverviewView() {
                 — drive RFD3, RF3 and the MPNN family through a friendly UI that mirrors the real CLI,
                 with input specs, checkpoint management, live logs, and result exploration.
               </p>
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div className="mt-3 flex flex-wrap gap-2">
                 {quickStarts.map((qs, i) => {
                   const Icon = qs.icon;
                   const isPrimary = i === 0;
@@ -208,7 +209,7 @@ export function OverviewView() {
             <div className="relative hidden items-center justify-center lg:flex">
               <div className="group relative">
                 <div className="absolute inset-0 rounded-full bg-white/10 blur-2xl transition-opacity group-hover:opacity-80" />
-                <HelixSVG className="relative h-56 w-56 opacity-90 transition-transform duration-700 group-hover:scale-105" />
+                <HelixSVG className="relative h-44 w-44 opacity-90 transition-transform duration-700 group-hover:scale-105" />
               </div>
             </div>
           </div>
