@@ -181,18 +181,21 @@ export function OverviewView() {
                 with input specs, checkpoint management, live logs, and result exploration.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
-                {quickStarts.map((qs, i) => {
+                {quickStarts.map((qs) => {
                   const Icon = qs.icon;
-                  const isPrimary = i === 0;
+                  // Round 25-main — per user request, no quick-start button is
+                  // visually "selected" by default. Previously the first entry
+                  // (the user's defaultModel, typically "Design with RFD3") was
+                  // rendered with a white "primary" background that read as
+                  // pre-selected. All three buttons now share the same neutral
+                  // outline style so the user makes an active choice.
                   return (
                     <Button
                       key={qs.key}
-                      variant={isPrimary ? 'secondary' : 'outline'}
+                      variant="outline"
                       className={cn(
                         'btn-halo transition-transform hover:scale-[1.02]',
-                        isPrimary
-                          ? 'bg-white text-primary hover:bg-white/90'
-                          : 'border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground',
+                        'border-white/30 bg-white/10 text-primary-foreground hover:bg-white/20 hover:text-primary-foreground',
                       )}
                       onClick={() => setActiveView(qs.view)}
                       aria-label={qs.label}

@@ -4826,3 +4826,124 @@ Stage Summary:
   3. Sidebar mini-list format unified: all 6 entries now have consistent borders; active entry gets primary-tinted border + bg.
 - Lint: PASS (0 errors, 0 warnings). TypeScript: 0 new errors.
 - No regressions: 16-view sweep clean, 0 console errors.
+
+---
+Task ID: 25-main
+Agent: main (round 25)
+Task: User-requested UI fixes for the 3 model designer pages + Overview hero.
+
+User feedback (this round):
+1. Remove the graph-paper grid overlay from the RF3 Folder and MPNN Inverse
+   Folder title areas.
+2. Add a "Return to Overview" button to each model designer's title area.
+3. RFD3 Designer needs a proper title/hero area matching the RF3 + MPNN format
+   (it previously had a plain non-gradient Card header), including the
+   "Return to Overview" button.
+4. Overview hero's 3 quick-start buttons must not visually default-select
+   "Design with RFD3" — all 3 should look identical (no "primary" highlight).
+
+Work Log:
+- Read /home/z/my-project/worklog.md (4828 lines, Round 24 fully documented)
+  to understand prior context: the sidebar Models mini-list unified-frame
+  fix from Round 24-main already addressed the "can't switch back to RFD3"
+  navigation bug. Confirmed dev server running, /api/jobs returning 200.
+- Inspected all 4 target files:
+  * src/components/views/overview.tsx — `quickStarts.map` rendered the first
+    entry with `isPrimary = i === 0`, giving it a white "secondary" variant
+    background that read as pre-selected.
+  * src/components/views/rf3-folder.tsx — line 498 `<div className="relative bg-grid">`
+    inside the cyan gradient hero Card; "Read the paper" link was the only
+    header action.
+  * src/components/views/mpnn-designer.tsx — line 587 same `bg-grid` wrapper
+    inside the violet/fuchsia/amber gradient hero (per activeModel accent).
+  * src/components/views/rfd3-designer.tsx — had a plain `overflow-hidden`
+    Card with CardHeader containing a "Designer" Badge + Tabs. No gradient,
+    no "Return to Overview" action, no "Read the paper" link.
+- overview.tsx: removed the `isPrimary` distinction. All 3 quick-start
+  buttons now use the same `outline` variant + `border-white/30 bg-white/10`
+  styling. The `defaultModel` preference still controls the button ORDER
+  (preferred model first), but no button looks visually "selected".
+- rf3-folder.tsx:
+  * Added `ArrowLeft` to the lucide-react import block.
+  * Replaced `<div className="relative bg-grid">` with `<div className="relative">`
+    (removed the grid overlay entirely; gradient alone provides depth).
+  * Wrapped the existing "Read the paper" link and a new "Overview" button
+    (ArrowLeft icon, `useAppStore.getState().setActiveView('overview')`
+    onClick) in a shared `flex shrink-0 flex-wrap items-center gap-2`
+    container so they sit side-by-side and wrap gracefully on narrow widths.
+- mpnn-designer.tsx: same treatment — added `ArrowLeft` import, removed
+  `bg-grid`, added the "Overview" return button next to "Read the paper".
+- rfd3-designer.tsx:
+  * Added `ArrowLeft` and `FileText` to the lucide-react imports.
+  * Added `ModelTypeBadge` to the `@/components/shared/ui` import (was
+    missing — lint caught it on first pass).
+  * Added `const model = getModel(modelType);` near `activeExample` so the
+    hero can read `model.tagline` and `model.paperUrl`.
+  * Replaced the plain `<Card className="overflow-hidden"><CardHeader>…`
+    block with a full gradient hero Card matching RF3/MPNN:
+      - `bg-gradient-to-br from-emerald-500/95 via-emerald-600 to-emerald-700`
+        (emerald = RFD3's brand color, per `MODELS[0].color === 'emerald'`
+        and `ModelTypeBadge` rfd3 styling).
+      - 11×11 icon tile with Atom (RFD3) or Dna (RFD3NA) depending on
+        active modelType, matching MPNN's `ModelTabIcon` pattern.
+      - Title "RFdiffusion3 (RFD3)" + `ModelTypeBadge`.
+      - Tagline paragraph referencing the `rfd3 design` CLI command.
+      - Action cluster: "Overview" return button + "Reset" button (kept
+        the existing Tooltip + resetToExample behavior, restyled to match
+        the white-on-gradient button treatment) + "Read the paper" link
+        (uses `model.paperUrl`).
+      - Tabs (RFD3 / RFD3NA) moved inside the hero with `bg-white/10`
+        TabsList and `data-[state=active]:bg-white data-[state=active]:text-emerald-900`
+        active styling so the active tab reads as a white pill on the
+        emerald gradient.
+- Verification:
+  * `bun run lint` — PASS (0 errors, 0 warnings) after the ModelTypeBadge
+    import fix.
+  * `bunx tsc --noEmit` — 0 new errors in the 4 edited files (3 pre-existing
+    out-of-scope errors in examples/websocket, skills/image-edit,
+    skills/stock-analysis unchanged).
+  * dev server log: clean, only `GET /api/jobs 200` polling, no compile
+    or runtime errors after the edits.
+  * agent-browser end-to-end verification:
+    - Overview: VLM confirms 3 quick-start buttons share identical style,
+      no grid texture in title.
+    - RFD3 Designer: VLM confirms emerald gradient hero, Overview button,
+      Read the paper link, Reset button, RFD3/RFD3NA tabs, no grid.
+    - RF3 Folder: VLM confirms cyan gradient hero, Overview button, Read
+      the paper link, no grid.
+    - MPNN Inverse Folder: VLM confirms violet gradient hero, Overview
+      button, Read the paper link, no grid.
+    - "Return to Overview" button click → successfully navigates back to
+      the Overview hero (verified via `data-tour="overview-hero"` presence
+      and h2 text match).
+    - Regression check: Overview → RF3 → RFD3 navigation still works
+      (the Round 24-main sidebar fix remains intact; emerald hero renders
+      on return).
+    - Console: only Fast Refresh / HMR / React DevTools messages, no
+      runtime errors. Page renders cleanly (VLM "yes" to "renders
+      correctly with no error boundary, no white screen, no hydration
+      crash").
+
+Stage Summary:
+- All 4 user-reported issues resolved in a single main-agent pass (no
+  subagents needed — the changes were tightly scoped to 4 files).
+- 3 model designer pages now share a consistent title-area format:
+  gradient hero Card (emerald/cyan/violet by model family) + icon tile +
+  title + ModelTypeBadge + tagline + action cluster (Overview / Reset or
+  paper link) + model Tabs where applicable. No `bg-grid` overlay anywhere.
+- Overview hero no longer visually pre-selects "Design with RFD3"; the
+  `defaultModel` preference still controls ordering but all 3 buttons look
+  identical so the user makes an active choice.
+- Files changed (4):
+  * src/components/views/overview.tsx (~25 lines in the quick-starts map)
+  * src/components/views/rf3-folder.tsx (~40 lines in the hero Card)
+  * src/components/views/mpnn-designer.tsx (~45 lines in the hero Card)
+  * src/components/views/rfd3-designer.tsx (~95 lines: imports + model
+    var + full hero Card replacement)
+- No new CSS utility classes introduced this round (used existing
+  `view-hero-21r`, `bg-gradient-to-br`, `border-white/30`, `bg-white/10`,
+  `text-white/85`, `focus-visible:ring-white/60` patterns). The next
+  round can introduce `-25r` suffixed utilities if more styling polish
+  is needed.
+- Total project views: still 16 (no new view this round — pure UX fix
+  for the 3 model designers + Overview hero).

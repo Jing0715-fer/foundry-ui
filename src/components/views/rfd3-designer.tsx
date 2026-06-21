@@ -5,11 +5,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
+  ArrowLeft,
   Atom,
   Check,
   Dna,
   ExternalLink,
   FileJson,
+  FileText,
   Info,
   Loader2,
   Play,
@@ -27,7 +29,7 @@ import { useCreateAndRunJob } from '@/components/shared/hooks';
 import { useAppStore } from '@/lib/store';
 import type { ModelType, Preset } from '@/lib/types';
 import { JsonEditor } from '@/components/json-editor';
-import { CategoryBadge, SectionTitle } from '@/components/shared/ui';
+import { CategoryBadge, ModelTypeBadge, SectionTitle } from '@/components/shared/ui';
 import {
   Card,
   CardContent,
@@ -237,6 +239,9 @@ export function Rfd3Designer() {
   const createAndRun = useCreateAndRunJob();
 
   const activeExample = RFD3_EXAMPLES.find((e) => e.id === activeExampleId);
+  // Round 25-main — expose the active model's metadata (tagline + paperUrl)
+  // for the new gradient hero card header.
+  const model = getModel(modelType);
 
   function loadExample(id: string) {
     const ex = RFD3_EXAMPLES.find((e) => e.id === id);
@@ -343,56 +348,100 @@ export function Rfd3Designer() {
 
   return (
     <div className="space-y-6">
-      {/* Model selector */}
-      <Card className="overflow-hidden">
-        <CardHeader className="pb-4">
-          <div className="view-hero-21r mb-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Badge
-                variant="outline"
-                className="gap-1 border-primary/30 bg-primary/10 text-primary"
-              >
-                <Sparkles className="h-3 w-3" /> Designer
-              </Badge>
-              <span className="text-xs text-muted-foreground">
-                Compose &amp; launch diffusion jobs
-              </span>
-            </div>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 text-xs focus-ring-14e"
-                  onClick={resetToExample}
-                  disabled={!activeExample}
-                  aria-label="Reset input payload to the active example"
+      {/* Header hero card — Round 25-main: upgraded from a plain Card to a
+          gradient hero matching the RF3 / MPNN designers so all three model
+          pages share the same title-area format. Includes a "Return to
+          Overview" button for symmetric navigation. */}
+      <Card className="overflow-hidden border-none bg-gradient-to-br from-emerald-500/95 via-emerald-600 to-emerald-700 text-white shadow-lg">
+        <div className="relative">
+          <div className="view-hero-21r relative flex flex-col gap-4 p-5 sm:p-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/15 backdrop-blur">
+                  {modelType === 'rfd3na' ? (
+                    <Dna className="h-5 w-5" />
+                  ) : (
+                    <Atom className="h-5 w-5" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
+                      RFdiffusion3 (RFD3)
+                    </h2>
+                    <ModelTypeBadge modelType={modelType} />
+                  </div>
+                  <p className="mt-0.5 max-w-2xl text-xs text-white/85 sm:text-sm">
+                    {model?.tagline}. Compose a{' '}
+                    <code className="font-mono text-white/90">rfd3 design</code> job with
+                    contigs, inpaint residues, and overrides — mirrors the Foundry CLI.
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {/* Round 25-main — "Return to Overview" button. */}
+                <button
+                  type="button"
+                  onClick={() => useAppStore.getState().setActiveView('overview')}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                  aria-label="Return to Overview"
                 >
-                  <RotateCcw className="mr-1 h-3 w-3" /> Reset
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent className="tooltip-content-14e">
-                Revert the input payload to the active example spec.
-              </TooltipContent>
-            </Tooltip>
+                  <ArrowLeft className="h-3.5 w-3.5" /> Overview
+                </button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={resetToExample}
+                      disabled={!activeExample}
+                      aria-label="Reset input payload to the active example"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Reset
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="tooltip-content-14e">
+                    Revert the input payload to the active example spec.
+                  </TooltipContent>
+                </Tooltip>
+                {model?.paperUrl && (
+                  <a
+                    href={model.paperUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> Read the paper
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            <Tabs value={modelType} onValueChange={handleModelChange}>
+              <TabsList className="bg-white/10 text-white/90 backdrop-blur">
+                <TabsTrigger
+                  value="rfd3"
+                  className="data-[state=active]:bg-white data-[state=active]:text-emerald-900"
+                >
+                  <Atom className="h-3.5 w-3.5" /> RFD3
+                </TabsTrigger>
+                <TabsTrigger
+                  value="rfd3na"
+                  className="data-[state=active]:bg-white data-[state=active]:text-emerald-900"
+                >
+                  <Dna className="h-3.5 w-3.5" /> RFD3NA
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="rfd3" className="mt-3">
+                <ModelBlurb modelType="rfd3" />
+              </TabsContent>
+              <TabsContent value="rfd3na" className="mt-3">
+                <ModelBlurb modelType="rfd3na" />
+              </TabsContent>
+            </Tabs>
           </div>
-          <Tabs value={modelType} onValueChange={handleModelChange}>
-            <TabsList className="grid w-full grid-cols-2 sm:w-auto">
-              <TabsTrigger value="rfd3">
-                <Atom className="h-3.5 w-3.5" /> RFD3
-              </TabsTrigger>
-              <TabsTrigger value="rfd3na">
-                <Dna className="h-3.5 w-3.5" /> RFD3NA
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="rfd3" className="mt-3">
-              <ModelBlurb modelType="rfd3" />
-            </TabsContent>
-            <TabsContent value="rfd3na" className="mt-3">
-              <ModelBlurb modelType="rfd3na" />
-            </TabsContent>
-          </Tabs>
-        </CardHeader>
+        </div>
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">

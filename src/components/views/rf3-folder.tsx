@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
+  ArrowLeft,
   Boxes,
   Check,
   Clock,
@@ -495,7 +496,10 @@ export function Rf3Folder() {
     <div className="space-y-6">
       {/* Header hero card */}
       <Card className="overflow-hidden border-none bg-gradient-to-br from-cyan-500/95 via-cyan-600 to-cyan-700 text-white shadow-lg">
-        <div className="relative bg-grid">
+        {/* Round 25-main — removed the `bg-grid` overlay per user feedback;
+            the graph-paper texture competed with the title text. The gradient
+            alone provides enough visual depth. */}
+        <div className="relative">
           <div className="view-hero-21r relative flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
             <div className="flex items-start gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/15 backdrop-blur">
@@ -515,17 +519,29 @@ export function Rf3Folder() {
                 </p>
               </div>
             </div>
-            {model?.paperUrl && (
-              <a
-                href={model.paperUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {/* Round 25-main — "Return to Overview" button so users can jump
+                  back to the landing hero without using the sidebar. */}
+              <button
+                type="button"
+                onClick={() => useAppStore.getState().setActiveView('overview')}
+                className="inline-flex items-center gap-1.5 rounded-md border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                aria-label="Return to Overview"
               >
-                <FileText className="h-3.5 w-3.5" /> Read the paper
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
+                <ArrowLeft className="h-3.5 w-3.5" /> Overview
+              </button>
+              {model?.paperUrl && (
+                <a
+                  href={model.paperUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
+                >
+                  <FileText className="h-3.5 w-3.5" /> Read the paper
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
           </div>
         </div>
       </Card>
