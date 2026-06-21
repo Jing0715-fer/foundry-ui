@@ -450,7 +450,7 @@ export function TemplatesView() {
                 className={cn(
                   'flex w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors btn-press',
                   favoritesFilter
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                    ? 'tab-active-glow-20r border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
                     : 'border-border bg-card text-muted-foreground hover:bg-accent/40',
                 )}
               >

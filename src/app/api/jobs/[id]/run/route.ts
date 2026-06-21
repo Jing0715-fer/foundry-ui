@@ -25,7 +25,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         job.logs +
         `[${ts()}] Loading checkpoint for ${job.modelType}...\n` +
         `[${ts()}] Foundry env: FOUNDRY_CHECKPOINT_DIRS=~/.foundry/checkpoints\n` +
-        `[${ts()}] CLI: ${buildCli(job.modelType, job.outDir, job.cliArgs)}\n`,
+        `[${ts()}] CLI: ${buildCli(job.modelType as ModelType, job.outDir, job.cliArgs)}\n`,
     },
   });
 

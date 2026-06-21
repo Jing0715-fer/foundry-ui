@@ -15,7 +15,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     data: {
       status: 'cancelled',
       completedAt: new Date(),
-      logs: { append: `[${ts()}] ⏹ Job cancelled by user\n` },
+      logs: `${job.logs}[${ts()}] ⏹ Job cancelled by user\n`,
     },
   });
   return NextResponse.json(parseJob(updated));

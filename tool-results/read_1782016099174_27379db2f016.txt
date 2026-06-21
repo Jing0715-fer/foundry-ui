@@ -1,0 +1,1192 @@
+     1→'use client';
+     2→
+     3→import * as React from 'react';
+     4→import {
+     5→  ArrowDownToLine,
+     6→  CheckCircle2,
+     7→  ChevronDown,
+     8→  Clock,
+     9→  Download,
+    10→  FileJson,
+    11→  FileText,
+    12→  Filter,
+    13→  Loader2,
+    14→  Pin,
+    15→  PinOff,
+    16→  PlayCircle,
+    17→  ScrollText,
+    18→  StopCircle,
+    19→  Tag,
+    20→  Trash2,
+    21→  XCircle,
+    22→  TrendingUp,
+    23→  Activity,
+    24→  Boxes,
+    25→} from 'lucide-react';
+    26→import { useJobs, useJobPolling } from '@/components/shared/hooks';
+    27→import { jobsApi } from '@/lib/api';
+    28→import { useAppStore } from '@/lib/store';
+    29→import type { Job, JobResult, JobStatus, ModelType } from '@/lib/types';
+    30→import { Button } from '@/components/ui/button';
+    31→import { Input } from '@/components/ui/input';
+    32→import { Badge } from '@/components/ui/badge';
+    33→import { Progress } from '@/components/ui/progress';
+    34→import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+    35→import { ScrollArea } from '@/components/ui/scroll-area';
+    36→import {
+    37→  Card,
+    38→  CardContent,
+    39→  CardHeader,
+    40→  CardTitle,
+    41→  CardDescription,
+    42→} from '@/components/ui/card';
+    43→import {
+    44→  Select,
+    45→  SelectContent,
+    46→  SelectItem,
+    47→  SelectTrigger,
+    48→  SelectValue,
+    49→} from '@/components/ui/select';
+    50→import {
+    51→  DropdownMenu,
+    52→  DropdownMenuCheckboxItem,
+    53→  DropdownMenuContent,
+    54→  DropdownMenuItem,
+    55→  DropdownMenuLabel,
+    56→  DropdownMenuSeparator,
+    57→  DropdownMenuTrigger,
+    58→} from '@/components/ui/dropdown-menu';
+    59→import {
+    60→  ModelTypeBadge,
+    61→  StatusBadge,
+    62→  EmptyState,
+    63→  SectionTitle,
+    64→} from '@/components/shared/ui';
+    65→import { JsonEditor } from '@/components/json-editor';
+    66→import { StructureViewer } from '@/components/structure-viewer';
+    67→import { SequenceViewer } from '@/components/sequence-viewer';
+    68→import { Sparkline } from '@/components/charts';
+    69→import { LiveLogStream } from '@/components/live-log-stream';
+    70→import { SAMPLE_CIF } from '@/lib/foundry-data';
+    71→import { JobListSkeleton, LogsSkeleton } from '@/components/skeletons';
+    72→import { NoJobsEmptyState, NoSearchResultsEmptyState } from '@/components/empty-states';
+    73→import { toast } from 'sonner';
+    74→import { useMutation, useQueryClient } from '@tanstack/react-query';
+    75→import { cn } from '@/lib/utils';
+    76→import { useConfirmDestructive } from '@/hooks/use-confirm-destructive';
+    77→import { SavedSearchesBar } from '@/components/saved-searches-bar';
+    78→import {
+    79→  useAppliedSavedSearchNonce,
+    80→  useAppliedSearch,
+    81→} from '@/hooks/use-saved-searches';
+    82→import type { SavedSearchSortDir } from '@/lib/saved-searches';
+    83→import { downloadCSV, downloadJSON, exportFilename } from '@/lib/export-utils';
+    84→import { JobTagsNotes } from '@/components/job-tags-notes';
+    85→import {
+    86→  useAllTags,
+    87→  useJobMetaActions,
+    88→  useJobMetaPinned,
+    89→  useJobMetaStore,
+    90→  usePinnedJobIds,
+    91→} from '@/hooks/use-job-meta';
+    92→
+    93→export function JobsView() {
+    94→  const jobsQ = useJobs();
+    95→  const pendingJobId = useAppStore((s) => s.pendingJobId);
+    96→  const bumpRefresh = useAppStore((s) => s.bumpRefresh);
+    97→  const qc = useQueryClient();
+    98→  // Task 20-a — clear a job's tags/notes meta when the job is deleted so
+    99→  // localStorage doesn't accumulate stale `foundry:job-meta:*` entries.
+   100→  const { clearMeta: clearJobMeta, togglePin: toggleJobPin } = useJobMetaActions();
+   101→
+   102→  // Task 20-b — Tags multi-select filter + per-job pinning.
+   103→  // `selectedTags` is local React state (a Set<string>) because the
+   104→  // filter is transient UI state — it doesn't need to persist across
+   105→  // reloads the way the meta entries themselves do. `allTags` comes
+   106→  // from the zustand store so the dropdown re-renders when tags are
+   107→  // added/removed from any job. `pinnedIds` drives the pinned-first
+   108→  // sort comparator + the per-row visual accent.
+   109→  const allTags = useAllTags();
+   110→  const pinnedIds = usePinnedJobIds();
+   111→  const [selectedTags, setSelectedTags] = React.useState<Set<string>>(() => new Set());
+   112→  const toggleSelectedTag = React.useCallback((tag: string) => {
+   113→    setSelectedTags((prev) => {
+   114→      const next = new Set(prev);
+   115→      if (next.has(tag)) next.delete(tag);
+   116→      else next.add(tag);
+   117→      return next;
+   118→    });
+   119→  }, []);
+   120→  const clearSelectedTags = React.useCallback(() => {
+   121→    setSelectedTags(new Set());
+   122→  }, []);
+   123→
+   124→  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+   125→  const [statusFilter, setStatusFilter] = React.useState<string>('all');
+   126→  const [modelFilter, setModelFilter] = React.useState<string>('all');
+   127→  const [query, setQuery] = React.useState('');
+   128→  // Sort state — surfaced to SavedSearchesBar so a saved smart filter can
+   129→  // restore not just the query/status/model but also the sort. There's no
+   130→  // sort UI in this view (yet); defaults match the API's natural order.
+   131→  const [sortBy, setSortBy] = React.useState<string>('createdAt');
+   132→  const [sortDir, setSortDir] = React.useState<SavedSearchSortDir>('desc');
+   133→
+   134→  // Task 19-a — one-shot cross-view status filter hand-off. Smart
+   135→  // Recommendations (e.g. "Review failed jobs") drops a `jobsStatusFilter`
+   136→  // value into the store before navigating here. We consume it on arrival
+   137→  // (or whenever it changes from null → non-null), apply it to the local
+   138→  // statusFilter state, and immediately clear the store field so it doesn't
+   139→  // re-apply on every render. Mirrors the pendingJobId hand-off pattern.
+   140→  const jobsStatusFilter = useAppStore((s) => s.jobsStatusFilter);
+   141→  const setJobsStatusFilter = useAppStore((s) => s.setJobsStatusFilter);
+   142→  React.useEffect(() => {
+   143→    if (!jobsStatusFilter) return;
+   144→    setStatusFilter(jobsStatusFilter);
+   145→    setJobsStatusFilter(null);
+   146→  }, [jobsStatusFilter, setJobsStatusFilter]);
+   147→
+   148→  // Task 15-a — apply a saved search when the user clicks a chip. The
+   149→  // SavedSearchesBar calls `useApplySavedSearch`, which bumps `appliedNonce`
+   150→  // + stores the search in the saved-searches Zustand store. We watch the
+   151→  // nonce (via a ref) and sync the local filter state on change. The toast
+   152→  // confirmation is fired from the SavedSearchesBar (avoids duplicate toasts).
+   153→  const appliedNonce = useAppliedSavedSearchNonce();
+   154→  const appliedSearch = useAppliedSearch();
+   155→  const lastAppliedNonceRef = React.useRef(appliedNonce);
+   156→  React.useEffect(() => {
+   157→    if (!appliedSearch) return;
+   158→    if (appliedNonce === lastAppliedNonceRef.current) return;
+   159→    lastAppliedNonceRef.current = appliedNonce;
+   160→    setQuery(appliedSearch.query);
+   161→    setStatusFilter(appliedSearch.status);
+   162→    setModelFilter(appliedSearch.modelType);
+   163→    setSortBy(appliedSearch.sortBy);
+   164→    setSortDir(appliedSearch.sortDir);
+   165→  }, [appliedSearch, appliedNonce]);
+   166→
+   167→  const jobs = jobsQ.data ?? [];
+   168→
+   169→  // Auto-select pending job or first job
+   170→  React.useEffect(() => {
+   171→    if (pendingJobId) {
+   172→      setSelectedId(pendingJobId);
+   173→      useAppStore.getState().setPendingJobId(null);
+   174→    } else if (!selectedId && jobs.length > 0) {
+   175→      setSelectedId(jobs[0].id);
+   176→    }
+   177→  }, [pendingJobId, jobs, selectedId]);
+   178→
+   179→  const filtered = jobs.filter((j) => {
+   180→    if (statusFilter !== 'all' && j.status !== statusFilter) return false;
+   181→    if (modelFilter !== 'all' && j.modelType !== modelFilter) return false;
+   182→    if (query) {
+   183→      const q = query.toLowerCase();
+   184→      if (!j.title.toLowerCase().includes(q) && !j.outDir.toLowerCase().includes(q)) return false;
+   185→    }
+   186→    // Task 20-b — tags filter (OR semantics). A job passes if it has ANY
+   187→    // of the selected tags. Empty `selectedTags` means no filtering by
+   188→    // tags (all jobs pass). We read the meta via the store's getState()
+   189→    // rather than `useJobMeta(j.id)` so we don't subscribe each list
+   190→    // row to the store — this filter runs in a useMemo inside the parent
+   191→    // component, and subscribing N rows would cause N re-renders on any
+   192→    // meta mutation.
+   193→    if (selectedTags.size > 0) {
+   194→      const meta = useJobMetaStore.getState().metaByJobId.get(j.id);
+   195→      const jobTags = meta?.tags ?? [];
+   196→      if (jobTags.length === 0) return false;
+   197→      const hasAny = jobTags.some((t) => selectedTags.has(t));
+   198→      if (!hasAny) return false;
+   199→    }
+   200→    return true;
+   201→  });
+   202→
+   203→  // Apply the sort saved alongside the smart filter. Defaults preserve the
+   204→  // API's natural order (createdAt desc) — the list looks identical until a
+   205→  // user applies a saved search with a different sort.
+   206→  //
+   207→  // Task 20-b — pinned jobs always sort first, regardless of the
+   208→  // user's chosen sort key/dir. The pinned comparator is the primary
+   209→  // key; the user's sort applies within each (pinned / unpinned) group.
+   210→  const sorted = React.useMemo(() => {
+   211→    const arr = [...filtered];
+   212→    const dir = sortDir === 'asc' ? 1 : -1;
+   213→    arr.sort((a, b) => {
+   214→      // Pinned-first: pinned jobs (true) sort before unpinned (false).
+   215→      const aPinned = pinnedIds.has(a.id);
+   216→      const bPinned = pinnedIds.has(b.id);
+   217→      if (aPinned !== bPinned) return aPinned ? -1 : 1;
+   218→
+   219→      let av: string | number;
+   220→      let bv: string | number;
+   221→      switch (sortBy) {
+   222→        case 'title':
+   223→          av = a.title.toLowerCase();
+   224→          bv = b.title.toLowerCase();
+   225→          break;
+   226→        case 'status':
+   227→          av = a.status;
+   228→          bv = b.status;
+   229→          break;
+   230→        case 'modelType':
+   231→          av = a.modelType;
+   232→          bv = b.modelType;
+   233→          break;
+   234→        case 'progress':
+   235→          av = a.progress;
+   236→          bv = b.progress;
+   237→          break;
+   238→        case 'updatedAt':
+   239→          av = a.updatedAt;
+   240→          bv = b.updatedAt;
+   241→          break;
+   242→        case 'createdAt':
+   243→        default:
+   244→          av = a.createdAt;
+   245→          bv = b.createdAt;
+   246→          break;
+   247→      }
+   248→      if (av < bv) return -1 * dir;
+   249→      if (av > bv) return 1 * dir;
+   250→      return 0;
+   251→    });
+   252→    return arr;
+   253→  }, [filtered, sortBy, sortDir, pinnedIds]);
+   254→
+   255→  const selected = jobs.find((j) => j.id === selectedId) ?? null;
+   256→
+   257→  const cancelMutation = useMutation({
+   258→    mutationFn: (id: string) => jobsApi.cancel(id),
+   259→    onSuccess: () => {
+   260→      bumpRefresh();
+   261→      qc.invalidateQueries({ queryKey: ['jobs'] });
+   262→      toast.success('Job cancelled');
+   263→    },
+   264→  });
+   265→  const rerunMutation = useMutation({
+   266→    mutationFn: (id: string) => jobsApi.run(id),
+   267→    onSuccess: () => {
+   268→      bumpRefresh();
+   269→      qc.invalidateQueries({ queryKey: ['jobs'] });
+   270→      toast.success('Job re-run started');
+   271→    },
+   272→  });
+   273→  const deleteMutation = useMutation({
+   274→    mutationFn: (id: string) => jobsApi.remove(id),
+   275→    onSuccess: (_data, deletedId) => {
+   276→      // Task 20-a — clean up the deleted job's tags/notes from localStorage
+   277→      // + the in-memory store. Harmless no-op if the job had no meta.
+   278→      clearJobMeta(deletedId);
+   279→      bumpRefresh();
+   280→      qc.invalidateQueries({ queryKey: ['jobs'] });
+   281→      setSelectedId(null);
+   282→      toast.success('Job deleted');
+   283→    },
+   284→  });
+   285→
+   286→  // Task 15-e — wire the `confirmDestructive` preference flag into delete and
+   287→  // cancel operations. The dialog element is rendered at the end of this
+   288→  // component. When the flag is off, `confirm` calls the action immediately.
+   289→  const { confirm: confirmDestructive, dialog: confirmDestructiveDialog } =
+   290→    useConfirmDestructive();
+   291→
+   292→  const handleCancel = () =>
+   293→    confirmDestructive(() => cancelMutation.mutate(selected?.id ?? ''), {
+   294→      title: 'Cancel running job?',
+   295→      description:
+   296→        'The job will be marked as cancelled. This cannot be undone — partial outputs (if any) remain on disk.',
+   297→      confirmText: 'Cancel job',
+   298→      cancelText: 'Keep running',
+   299→    });
+   300→
+   301→  const handleDelete = () =>
+   302→    confirmDestructive(() => deleteMutation.mutate(selected?.id ?? ''), {
+   303→      title: 'Delete this job?',
+   304→      description:
+   305→        'The job record, logs and output reference will be permanently removed from the UI. Files on disk are not touched.',
+   306→      confirmText: 'Delete',
+   307→      cancelText: 'Keep',
+   308→    });
+   309→
+   310→  // Task 16-c — export the currently filtered + sorted job list. Empty
+   311→  // results surface a `toast.error` so the user understands why nothing
+   312→  // downloaded. Both CSV and JSON use the same filtered/sorted snapshot,
+   313→  // so what you see in the list is exactly what lands in the file.
+   314→  const handleExport = (format: 'csv' | 'json') => {
+   315→    if (sorted.length === 0) {
+   316→      toast.error('No jobs to export — adjust your filters and try again.');
+   317→      return;
+   318→    }
+   319→    if (format === 'csv') {
+   320→      const rows: Record<string, unknown>[] = sorted.map((j) => ({
+   321→        id: j.id,
+   322→        modelType: j.modelType,
+   323→        title: j.title,
+   324→        status: j.status,
+   325→        progress: j.progress,
+   326→        createdAt: j.createdAt,
+   327→        completedAt: j.completedAt ?? '',
+   328→        outDir: j.outDir,
+   329→        cliArgs: j.cliArgs,
+   330→        inputPayload: j.inputPayload,
+   331→      }));
+   332→      downloadCSV(exportFilename('foundry-jobs', 'csv'), rows);
+   333→    } else {
+   334→      downloadJSON(exportFilename('foundry-jobs', 'json'), sorted);
+   335→    }
+   336→    toast.success(
+   337→      `Exported ${sorted.length} job${sorted.length === 1 ? '' : 's'} as ${format.toUpperCase()}`,
+   338→    );
+   339→  };
+   340→
+   341→  return (
+   342→    <div className="space-y-3">
+   343→      <SavedSearchesBar
+   344→        currentQuery={query}
+   345→        currentStatus={statusFilter}
+   346→        currentModelType={modelFilter}
+   347→        currentSortBy={sortBy}
+   348→        currentSortDir={sortDir}
+   349→      />
+   350→      <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
+   351→      {/* Left: jobs list */}
+   352→      <div className="space-y-3">
+   353→        <Card>
+   354→          <CardContent className="input-focus-glow-16e space-y-2 rounded-lg border border-transparent p-3">
+   355→            <div className="relative">
+   356→              <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+   357→              <Input
+   358→                placeholder="Search jobs…"
+   359→                className="h-9 pl-8"
+   360→                value={query}
+   361→                onChange={(e) => setQuery(e.target.value)}
+   362→              />
+   363→            </div>
+   364→            <div className="flex gap-2">
+   365→              <Select value={statusFilter} onValueChange={setStatusFilter}>
+   366→                <SelectTrigger className="h-8 flex-1 text-xs">
+   367→                  <SelectValue placeholder="Status" />
+   368→                </SelectTrigger>
+   369→                <SelectContent>
+   370→                  <SelectItem value="all">All statuses</SelectItem>
+   371→                  <SelectItem value="queued">Queued</SelectItem>
+   372→                  <SelectItem value="running">Running</SelectItem>
+   373→                  <SelectItem value="completed">Completed</SelectItem>
+   374→                  <SelectItem value="failed">Failed</SelectItem>
+   375→                  <SelectItem value="cancelled">Cancelled</SelectItem>
+   376→                </SelectContent>
+   377→              </Select>
+   378→              <Select value={modelFilter} onValueChange={setModelFilter}>
+   379→                <SelectTrigger className="h-8 flex-1 text-xs">
+   380→                  <SelectValue placeholder="Model" />
+   381→                </SelectTrigger>
+   382→                <SelectContent>
+   383→                  <SelectItem value="all">All models</SelectItem>
+   384→                  <SelectItem value="rfd3">RFD3</SelectItem>
+   385→                  <SelectItem value="rfd3na">RFD3NA</SelectItem>
+   386→                  <SelectItem value="rf3">RF3</SelectItem>
+   387→                  <SelectItem value="protein_mpnn">ProteinMPNN</SelectItem>
+   388→                  <SelectItem value="ligand_mpnn">LigandMPNN</SelectItem>
+   389→                  <SelectItem value="soluble_mpnn">SolubleMPNN</SelectItem>
+   390→                </SelectContent>
+   391→              </Select>
+   392→              {/*
+   393→                Task 20-b — Tags multi-select dropdown filter. Lives between
+   394→                the Model Select and the Export dropdown. Open the menu to
+   395→                see a checkbox per known tag (with usage count). Selecting
+   396→                tags filters the list to jobs that have ANY of the selected
+   397→                tags (OR semantics). Empty selection = no tag filtering.
+   398→              */}
+   399→              <DropdownMenu>
+   400→                <DropdownMenuTrigger asChild>
+   401→                  <Button
+   402→                    variant="outline"
+   403→                    size="sm"
+   404→                    className="btn-press-16e h-8 shrink-0 gap-1 px-2.5 text-xs"
+   405→                    aria-label="Filter jobs by tag"
+   406→                  >
+   407→                    <Tag className="h-3.5 w-3.5" />
+   408→                    <span className="hidden sm:inline">Tags</span>
+   409→                    {selectedTags.size > 0 ? (
+   410→                      <Badge
+   411→                        variant="secondary"
+   412→                        className="ml-0.5 h-4 min-w-4 px-1 text-[10px] tabular-nums"
+   413→                      >
+   414→                        {selectedTags.size}
+   415→                      </Badge>
+   416→                    ) : null}
+   417→                    <ChevronDown className="h-3 w-3 opacity-60" />
+   418→                  </Button>
+   419→                </DropdownMenuTrigger>
+   420→                <DropdownMenuContent align="end" className="w-60">
+   421→                  <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+   422→                    Filter by tag
+   423→                  </DropdownMenuLabel>
+   424→                  <DropdownMenuSeparator />
+   425→                  {allTags.length === 0 ? (
+   426→                    <DropdownMenuItem disabled>
+   427→                      <Tag className="h-3.5 w-3.5" />
+   428→                      <span className="text-muted-foreground">
+   429→                        No tags yet — add tags from a job&apos;s detail panel.
+   430→                      </span>
+   431→                    </DropdownMenuItem>
+   432→                  ) : (
+   433→                    allTags.map((row) => (
+   434→                      <DropdownMenuCheckboxItem
+   435→                        key={row.tag}
+   436→                        checked={selectedTags.has(row.tag)}
+   437→                        onCheckedChange={() => toggleSelectedTag(row.tag)}
+   438→                        onSelect={(e) => {
+   439→                          // Prevent the menu from closing when a checkbox
+   440→                          // item is toggled — the user expects to be able
+   441→                          // to multi-select without re-opening the menu.
+   442→                          e.preventDefault();
+   443→                        }}
+   444→                        className="gap-1.5 text-xs"
+   445→                      >
+   446→                        <span className="truncate">{row.tag}</span>
+   447→                        <span className="ml-auto pl-2 text-[10px] tabular-nums text-muted-foreground">
+   448→                          {row.count}
+   449→                        </span>
+   450→                      </DropdownMenuCheckboxItem>
+   451→                    ))
+   452→                  )}
+   453→                  <DropdownMenuSeparator />
+   454→                  <DropdownMenuItem
+   455→                    onSelect={clearSelectedTags}
+   456→                    disabled={selectedTags.size === 0}
+   457→                    className="text-xs"
+   458→                  >
+   459→                    <XCircle className="h-3.5 w-3.5" />
+   460→                    Clear tags
+   461→                  </DropdownMenuItem>
+   462→                </DropdownMenuContent>
+   463→              </DropdownMenu>
+   464→              <DropdownMenu>
+   465→                <DropdownMenuTrigger asChild>
+   466→                  <Button
+   467→                    variant="outline"
+   468→                    size="sm"
+   469→                    className="btn-press-16e h-8 shrink-0 gap-1 px-2.5 text-xs"
+   470→                    aria-label="Export jobs"
+   471→                  >
+   472→                    <Download className="h-3.5 w-3.5" />
+   473→                    Export
+   474→                    <ChevronDown className="h-3 w-3 opacity-60" />
+   475→                  </Button>
+   476→                </DropdownMenuTrigger>
+   477→                <DropdownMenuContent align="end" className="w-52">
+   478→                  <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+   479→                    Export {sorted.length} job{sorted.length === 1 ? '' : 's'}
+   480→                  </DropdownMenuLabel>
+   481→                  <DropdownMenuSeparator />
+   482→                  <DropdownMenuItem
+   483→                    onSelect={() => handleExport('csv')}
+   484→                    disabled={sorted.length === 0}
+   485→                  >
+   486→                    <FileText className="h-3.5 w-3.5" />
+   487→                    Export as CSV
+   488→                  </DropdownMenuItem>
+   489→                  <DropdownMenuItem
+   490→                    onSelect={() => handleExport('json')}
+   491→                    disabled={sorted.length === 0}
+   492→                  >
+   493→                    <FileJson className="h-3.5 w-3.5" />
+   494→                    Export as JSON
+   495→                  </DropdownMenuItem>
+   496→                </DropdownMenuContent>
+   497→              </DropdownMenu>
+   498→            </div>
+   499→          </CardContent>
+   500→        </Card>
+   501→
+   502→        {/* Section divider — subtle visual separation between filter card
+   503→            and the jobs list (Task 16-e polish). */}
+   504→        <div className="section-divider-16e text-[10px] uppercase tracking-wider text-muted-foreground">
+   505→          Jobs
+   506→        </div>
+   507→
+   508→        {jobsQ.isLoading ? (
+   509→          <JobListSkeleton />
+   510→        ) : sorted.length === 0 ? (
+   511→          query ? (
+   512→            <NoSearchResultsEmptyState query={query} onClear={() => setQuery('')} />
+   513→          ) : (
+   514→            <NoJobsEmptyState />
+   515→          )
+   516→        ) : (
+   517→          <Card className="overflow-hidden">
+   518→            <ScrollArea className="scrollbar-thin-16e max-h-[70vh]">
+   519→              {/* Soft top/bottom scroll shadow indicators — fade in when
+   520→                  content overflows above/below the visible region. */}
+   521→              <div className="scroll-shadow-top-15d pointer-events-none sticky top-0" aria-hidden />
+   522→              <div className="divide-y">
+   523→                {sorted.map((job, idx) => {
+   524→                  // Task 20-b — per-row pin state, sourced from the parent's
+   525→                  // `pinnedIds` Set (a single subscription to the store, not
+   526→                  // one per row). Drives the left-border accent, the
+   527→                  // "Pinned" badge in the metadata row, and the filled Pin
+   528→                  // icon in the action button.
+   529→                  const isPinned = pinnedIds.has(job.id);
+   530→                  return (
+   531→                    <div
+   532→                      key={job.id}
+   533→                      role="button"
+   534→                      tabIndex={0}
+   535→                      onClick={() => setSelectedId(job.id)}
+   536→                      onKeyDown={(e) => {
+   537→                        // Keyboard a11y for the role="button" row. Enter or
+   538→                        // Space selects the job. The Pin button below has
+   539→                        // its own onKeyDown handler (default Button behavior)
+   540→                        // and stopPropagation so this row handler doesn't
+   541→                        // double-fire when Space is pressed on it.
+   542→                        if (e.key === 'Enter' || e.key === ' ') {
+   543→                          e.preventDefault();
+   544→                          setSelectedId(job.id);
+   545→                        }
+   546→                      }}
+   547→                      aria-pressed={selectedId === job.id}
+   548→                      className={cn(
+   549→                        'stagger-fade-17r focus-ring-15d group relative flex w-full cursor-pointer flex-col gap-1.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
+   550→                        selectedId === job.id && 'table-row-selected-15d',
+   551→                        // Task 20-b — pinned rows get a subtle primary
+   552→                        // left-border accent. Combined with the "Pinned"
+   553→                        // badge in the metadata row, this gives users an
+   554→                        // at-a-glance indicator of why the row is at the
+   555→                        // top of the list.
+   556→                        isPinned && 'border-l-2 border-l-primary',
+   557→                      )}
+   558→                      style={{ animationDelay: `${Math.min(idx * 30, 300)}ms` }}
+   559→                    >
+   560→                      <div className="flex items-center justify-between gap-2">
+   561→                        <ModelTypeBadge modelType={job.modelType} />
+   562→                        <div className="flex items-center gap-1.5">
+   563→                          <StatusBadge status={job.status} progress={job.progress} />
+   564→                          {/*
+   565→                            Task 20-b — Pin button. Sibling-positioned at
+   566→                            the end of the top row. `e.stopPropagation()` is
+   567→                            critical: without it, the click bubbles to the
+   568→                            role="button" row wrapper and selects the job,
+   569→                            which is not what the user intended by clicking
+   570→                            the pin icon.
+   571→                          */}
+   572→                          <Button
+   573→                            variant="ghost"
+   574→                            size="sm"
+   575→                            aria-label={isPinned ? `Unpin ${job.title}` : `Pin ${job.title}`}
+   576→                            aria-pressed={isPinned}
+   577→                            onClick={(e) => {
+   578→                              e.stopPropagation();
+   579→                              toggleJobPin(job.id);
+   580→                            }}
+   581→                            className={cn(
+   582→                              'h-7 w-7 p-0 transition-colors',
+   583→                              // Always visible when pinned; otherwise only
+   584→                              // on hover/focus so the row stays calm.
+   585→                              isPinned
+   586→                                ? 'text-primary hover:bg-primary/10 hover:text-primary'
+   587→                                : 'text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100',
+   588→                            )}
+   589→                          >
+   590→                            {isPinned ? (
+   591→                              <Pin className="h-3.5 w-3.5 fill-primary" />
+   592→                            ) : (
+   593→                              <Pin className="h-3.5 w-3.5" />
+   594→                            )}
+   595→                          </Button>
+   596→                        </div>
+   597→                      </div>
+   598→                      <div className="truncate text-sm font-medium">{job.title}</div>
+   599→                      <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+   600→                        <Clock className="h-3 w-3" />
+   601→                        {new Date(job.createdAt).toLocaleString()}
+   602→                        {isPinned && (
+   603→                          <Badge
+   604→                            variant="outline"
+   605→                            className="border-primary/30 bg-primary/10 text-[10px] text-primary"
+   606→                          >
+   607→                            <Pin className="h-2.5 w-2.5 fill-primary" />
+   608→                            Pinned
+   609→                          </Badge>
+   610→                        )}
+   611→                      </div>
+   612→                      {job.status === 'running' && (
+   613→                        <Progress value={job.progress} className="h-1" />
+   614→                      )}
+   615→                    </div>
+   616→                  );
+   617→                })}
+   618→              </div>
+   619→              <div className="scroll-shadow-bottom-15d pointer-events-none sticky bottom-0" aria-hidden />
+   620→            </ScrollArea>
+   621→          </Card>
+   622→        )}
+   623→      </div>
+   624→
+   625→      {/* Right: detail */}
+   626→      <div>
+   627→        {!selected ? (
+   628→          <EmptyState
+   629→            icon={ScrollText}
+   630→            title="No job selected"
+   631→            description="Pick a job from the list to see its inputs, live logs, and results."
+   632→          />
+   633→        ) : (
+   634→          <JobDetail
+   635→            job={selected}
+   636→            onCancel={handleCancel}
+   637→            onRerun={() => rerunMutation.mutate(selected.id)}
+   638→            onDelete={handleDelete}
+   639→            isCancelling={cancelMutation.isPending}
+   640→            isRerunning={rerunMutation.isPending}
+   641→            isDeleting={deleteMutation.isPending}
+   642→          />
+   643→        )}
+   644→      </div>
+   645→      {confirmDestructiveDialog}
+   646→      </div>
+   647→    </div>
+   648→  );
+   649→}
+   650→
+   651→function JobDetail({
+   652→  job,
+   653→  onCancel,
+   654→  onRerun,
+   655→  onDelete,
+   656→  isCancelling,
+   657→  isRerunning,
+   658→  isDeleting,
+   659→}: {
+   660→  job: Job;
+   661→  onCancel: () => void;
+   662→  onRerun: () => void;
+   663→  onDelete: () => void;
+   664→  isCancelling: boolean;
+   665→  isRerunning: boolean;
+   666→  isDeleting: boolean;
+   667→}) {
+   668→  const isRunning = job.status === 'running';
+   669→  const useLiveStream = isRunning || job.status === 'queued';
+   670→  const logsQ = useJobPolling(job.id, isRunning);
+   671→  const logs = logsQ.data?.logs ?? job.logs;
+   672→
+   673→  // Task 20-b — Pin toggle in the JobDetail header. Mirrors the pin
+   674→  // button on each list row. `useJobMetaPinned` subscribes to just
+   675→  // this job's pinned state, so re-renders are scoped to changes on
+   676→  // this job only (not every meta mutation across all jobs).
+   677→  const isPinned = useJobMetaPinned(job.id);
+   678→  const { togglePin: toggleJobPin } = useJobMetaActions();
+   679→
+   680→  return (
+   681→    <div className="space-y-4">
+   682→      {/* Header card */}
+   683→      <Card className="card-sheen-19r">
+   684→        <CardHeader>
+   685→          <div className="flex flex-wrap items-start justify-between gap-3">
+   686→            <div className="min-w-0">
+   687→              <div className="flex flex-wrap items-center gap-2">
+   688→                <ModelTypeBadge modelType={job.modelType} />
+   689→                <StatusBadge status={job.status} progress={job.progress} />
+   690→                {isPinned && (
+   691→                  <Badge
+   692→                    variant="outline"
+   693→                    className="gap-1 border-primary/30 bg-primary/10 text-primary"
+   694→                  >
+   695→                    <Pin className="h-3 w-3 fill-primary" />
+   696→                    Pinned
+   697→                  </Badge>
+   698→                )}
+   699→                <span className="text-[11px] text-muted-foreground">
+   700→                  created {timeAgo(job.createdAt)}
+   701→                </span>
+   702→              </div>
+   703→              <CardTitle className="mt-2 text-lg">{job.title}</CardTitle>
+   704→              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+   705→                <span className="font-mono">{job.outDir}</span>
+   706→                {job.startedAt && (
+   707→                  <span>· started {timeAgo(job.startedAt)}</span>
+   708→                )}
+   709→                {job.completedAt && (
+   710→                  <span>· finished {timeAgo(job.completedAt)}</span>
+   711→                )}
+   712→              </div>
+   713→            </div>
+   714→            <div className="flex flex-wrap items-center gap-1.5">
+   715→              {/*
+   716→                Task 20-b — Pin toggle button. Sits first in the action
+   717→                cluster (before Cancel / Re-run / Delete) so it's the
+   718→                leftmost quick-action. Filled icon + primary tint when
+   719→                pinned; outline icon + ghost styling when not.
+   720→              */}
+   721→              <Button
+   722→                variant={isPinned ? 'outline' : 'ghost'}
+   723→                size="sm"
+   724→                onClick={() => toggleJobPin(job.id)}
+   725→                aria-pressed={isPinned}
+   726→                aria-label={isPinned ? `Unpin ${job.title}` : `Pin ${job.title}`}
+   727→                className={cn(
+   728→                  'btn-press-16e',
+   729→                  isPinned
+   730→                    ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+   731→                    : 'text-muted-foreground hover:text-foreground',
+   732→                )}
+   733→              >
+   734→                {isPinned ? (
+   735→                  <>
+   736→                    <PinOff className="mr-1.5 h-3.5 w-3.5" />
+   737→                    Unpin
+   738→                  </>
+   739→                ) : (
+   740→                  <>
+   741→                    <Pin className="mr-1.5 h-3.5 w-3.5" />
+   742→                    Pin
+   743→                  </>
+   744→                )}
+   745→              </Button>
+   746→              {isRunning && (
+   747→                <Button
+   748→                  variant="outline"
+   749→                  size="sm"
+   750→                  onClick={onCancel}
+   751→                  disabled={isCancelling}
+   752→                  className="btn-press-16e text-destructive"
+   753→                >
+   754→                  <StopCircle className="mr-1.5 h-3.5 w-3.5" />
+   755→                  Cancel
+   756→                </Button>
+   757→              )}
+   758→              {(job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') && (
+   759→                <Button variant="outline" size="sm" onClick={onRerun} disabled={isRerunning} className="btn-press-16e">
+   760→                  {isRerunning ? (
+   761→                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+   762→                  ) : (
+   763→                    <PlayCircle className="mr-1.5 h-3.5 w-3.5" />
+   764→                  )}
+   765→                  Re-run
+   766→                </Button>
+   767→              )}
+   768→              <Button
+   769→                variant="ghost"
+   770→                size="sm"
+   771→                onClick={onDelete}
+   772→                disabled={isDeleting}
+   773→                className="btn-press-16e text-destructive hover:bg-destructive/10"
+   774→              >
+   775→                <Trash2 className="h-3.5 w-3.5" />
+   776→              </Button>
+   777→            </div>
+   778→          </div>
+   779→        </CardHeader>
+   780→        {isRunning && (
+   781→          <CardContent className="pt-0">
+   782→            <div className="space-y-1.5">
+   783→              <div className="flex items-center justify-between text-xs">
+   784→                <span className="text-muted-foreground">Progress</span>
+   785→                <span className="font-mono">{job.progress}%</span>
+   786→              </div>
+   787→              <Progress value={job.progress} />
+   788→            </div>
+   789→          </CardContent>
+   790→        )}
+   791→      </Card>
+   792→
+   793→      {/* Tabs: Logs / Input / Result */}
+   794→      <Tabs defaultValue="logs">
+   795→        <TabsList className="grid w-full grid-cols-3">
+   796→          <TabsTrigger value="logs" className="tab-underline-16e gap-1.5">
+   797→            <ScrollText className="h-3.5 w-3.5" /> Logs
+   798→          </TabsTrigger>
+   799→          <TabsTrigger value="input" className="tab-underline-16e gap-1.5">
+   800→            <FileJson className="h-3.5 w-3.5" /> Input
+   801→          </TabsTrigger>
+   802→          <TabsTrigger value="result" className="tab-underline-16e gap-1.5">
+   803→            <CheckCircle2 className="h-3.5 w-3.5" /> Result
+   804→          </TabsTrigger>
+   805→        </TabsList>
+   806→
+   807→        {/* Logs */}
+   808→        <TabsContent value="logs">
+   809→          {useLiveStream ? (
+   810→            <LiveLogStream
+   811→              jobId={job.id}
+   812→              modelType={job.modelType}
+   813→              initialLogs={logs}
+   814→            />
+   815→          ) : (
+   816→            <Card>
+   817→              <CardContent className="p-0">
+   818→                <div className="flex items-center justify-between border-b px-4 py-2">
+   819→                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+   820→                    <span className="font-mono">$ {job.modelType} design</span>
+   821→                    {isRunning && (
+   822→                      <Badge variant="outline" className="gap-1 border-primary/30 bg-primary/10 text-primary">
+   823→                        <Loader2 className="h-3 w-3 animate-spin" /> streaming
+   824→                      </Badge>
+   825→                    )}
+   826→                  </div>
+   827→                  <Button
+   828→                    variant="ghost"
+   829→                    size="sm"
+   830→                    className="h-7 text-xs"
+   831→                    onClick={() => {
+   832→                      navigator.clipboard.writeText(logs);
+   833→                      toast.success('Logs copied');
+   834→                    }}
+   835→                  >
+   836→                    <ArrowDownToLine className="mr-1 h-3 w-3" /> Copy
+   837→                  </Button>
+   838→                </div>
+   839→                <ScrollArea className="h-[420px] scrollbar-thin">
+   840→                  {logs ? (
+   841→                    <pre className="relative whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-foreground/90 scanlines">
+   842→                      {logs}
+   843→                    </pre>
+   844→                  ) : (
+   845→                    <div className="p-4">
+   846→                      <LogsSkeleton />
+   847→                    </div>
+   848→                  )}
+   849→                </ScrollArea>
+   850→              </CardContent>
+   851→            </Card>
+   852→          )}
+   853→        </TabsContent>
+   854→
+   855→        {/* Input */}
+   856→        <TabsContent value="input">
+   857→          <div className="grid gap-3 lg:grid-cols-2">
+   858→            <Card>
+   859→              <CardHeader>
+   860→                <CardTitle className="text-sm">Input payload</CardTitle>
+   861→              </CardHeader>
+   862→              <CardContent>
+   863→                <JsonEditor
+   864→                  value={prettyJson(job.inputPayload)}
+   865→                  onChange={() => {}}
+   866→                  readOnly
+   867→                  minHeight={280}
+   868→                  ariaLabel="job input payload"
+   869→                />
+   870→              </CardContent>
+   871→            </Card>
+   872→            <Card>
+   873→              <CardHeader>
+   874→                <CardTitle className="text-sm">CLI invocation</CardTitle>
+   875→              </CardHeader>
+   876→              <CardContent className="space-y-3">
+   877→                <div>
+   878→                  <div className="mb-1 text-[11px] uppercase tracking-wider text-muted-foreground">
+   879→                    Hydra overrides
+   880→                  </div>
+   881→                  <JsonEditor
+   882→                    value={job.cliArgs || '(none)'}
+   883→                    onChange={() => {}}
+   884→                    language="bash"
+   885→                    readOnly
+   886→                    minHeight={120}
+   887→                    ariaLabel="job cli args"
+   888→                  />
+   889→                </div>
+   890→                <div>
+   891→                  <div className="mb-1 text-[11px] uppercase tracking-wider text-muted-foreground">
+   892→                    Full command
+   893→                  </div>
+   894→                  <pre className="overflow-x-auto rounded-md border bg-muted/30 p-3 font-mono text-xs">
+   895→                    {buildFullCommand(job)}
+   896→                  </pre>
+   897→                </div>
+   898→                <div className="grid grid-cols-2 gap-2 text-xs">
+   899→                  <div className="rounded-md border p-2">
+   900→                    <div className="text-[10px] uppercase text-muted-foreground">Out dir</div>
+   901→                    <div className="truncate font-mono">{job.outDir}</div>
+   902→                  </div>
+   903→                  <div className="rounded-md border p-2">
+   904→                    <div className="text-[10px] uppercase text-muted-foreground">Model</div>
+   905→                    <div className="font-mono">{job.modelType}</div>
+   906→                  </div>
+   907→                </div>
+   908→              </CardContent>
+   909→            </Card>
+   910→          </div>
+   911→        </TabsContent>
+   912→
+   913→        {/* Result */}
+   914→        <TabsContent value="result">
+   915→          {!job.result ? (
+   916→            <EmptyState
+   917→              icon={CheckCircle2}
+   918→              title="No result yet"
+   919→              description={isRunning ? 'Job is still running…' : 'Run the job to see results.'}
+   920→            />
+   921→          ) : (
+   922→            <JobResultPanel job={job} />
+   923→          )}
+   924→        </TabsContent>
+   925→      </Tabs>
+   926→
+   927→      {/* Task 19-d — dotted divider between the logs/metrics Tabs section
+   928→          and the Tags & Notes annotation surface. */}
+   929→      <hr className="divider-dots-19r" aria-hidden />
+   930→
+   931→      {/* Task 19-c — Tags & Notes panel. Sits AFTER the logs/metrics
+   932→          (Tabs) section and BEFORE the outer JobDetail wrapper closes
+   933→          so the action buttons in the header card remain visually
+   934→          separated from the annotation surface. */}
+   935→      <JobTagsNotes jobId={job.id} className="mt-4" />
+   936→    </div>
+   937→  );
+   938→}
+   939→
+   940→function JobResultPanel({ job }: { job: Job }) {
+   941→  const r = job.result!;
+   942→  const isMpnn =
+   943→    job.modelType === 'protein_mpnn' ||
+   944→    job.modelType === 'ligand_mpnn' ||
+   945→    job.modelType === 'soluble_mpnn';
+   946→  return (
+   947→    <div className="space-y-4">
+   948→      {/* Summary card with metrics + sparklines */}
+   949→      <Card>
+   950→        <CardHeader>
+   951→          <div className="flex items-center justify-between gap-2">
+   952→            <CardTitle className="flex items-center gap-2 text-sm">
+   953→              <Activity className="h-4 w-4 text-primary" />
+   954→              Summary
+   955→            </CardTitle>
+   956→            <Badge variant="outline" className="text-[10px]">
+   957→              {r.durationSec.toFixed(1)}s
+   958→              {typeof r.seed === 'number' && r.seed > 0 && ` · seed ${r.seed}`}
+   959→              {typeof r.sampleCount === 'number' && ` · ${r.sampleCount} samples`}
+   960→            </Badge>
+   961→          </div>
+   962→          <CardDescription className="text-xs text-muted-foreground">{r.summary}</CardDescription>
+   963→        </CardHeader>
+   964→        <CardContent className="space-y-3">
+   965→          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+   966→            {r.metrics.map((m, i) => {
+   967→              // Pull a per-metric sparkline if available
+   968→              const trace = r.metricTrace?.[i]?.values;
+   969→              return (
+   970→                <div
+   971→                  key={m.label}
+   972→                  className="group relative overflow-hidden rounded-md border bg-muted/30 p-2.5 transition-colors hover:bg-muted/50"
+   973→                >
+   974→                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+   975→                    {m.label}
+   976→                  </div>
+   977→                  <div className="metric-value-glow-15d mt-0.5 text-lg font-semibold tabular-nums">{m.value}</div>
+   978→                  {m.hint && <div className="text-[10px] text-muted-foreground">{m.hint}</div>}
+   979→                  {trace && trace.length > 1 && (
+   980→                    <div className="mt-1.5 h-7 opacity-80">
+   981→                      <Sparkline
+   982→                        data={trace}
+   983→                        height={28}
+   984→                        color="var(--primary)"
+   985→                        showDots
+   986→                        strokeWidth={1.2}
+   987→                        ariaLabel={`${m.label} trace`}
+   988→                      />
+   989→                    </div>
+   990→                  )}
+   991→                </div>
+   992→              );
+   993→            })}
+   994→          </div>
+   995→          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+   996→            <span className="flex items-center gap-1">
+   997→              <Clock className="h-3 w-3" /> Duration:{' '}
+   998→              <span className="font-mono">{r.durationSec.toFixed(1)}s</span>
+   999→            </span>
+  1000→            {typeof r.seed === 'number' && (
+  1001→              <span>Seed: <span className="font-mono">{r.seed}</span></span>
+  1002→            )}
+  1003→            {typeof r.sampleCount === 'number' && (
+  1004→              <span>Samples: <span className="font-mono">{r.sampleCount}</span></span>
+  1005→            )}
+  1006→          </div>
+  1007→        </CardContent>
+  1008→      </Card>
+  1009→
+  1010→      {/* Per-residue confidence trace for RF3 */}
+  1011→      {r.confidenceTrace && r.confidenceTrace.length > 0 && (
+  1012→        <Card>
+  1013→          <CardHeader>
+  1014→            <div className="flex items-center justify-between gap-2">
+  1015→              <CardTitle className="flex items-center gap-2 text-sm">
+  1016→                <TrendingUp className="h-4 w-4 text-primary" />
+  1017→                Per-residue pLDDT trace
+  1018→              </CardTitle>
+  1019→              <Badge variant="outline" className="text-[10px]">
+  1020→                {r.confidenceTrace.length} residues · mean{' '}
+  1021→                {(
+  1022→                  r.confidenceTrace.reduce((a, b) => a + b, 0) / r.confidenceTrace.length
+  1023→                ).toFixed(1)}
+  1024→              </Badge>
+  1025→            </div>
+  1026→            <CardDescription className="text-xs">
+  1027→              Per-residue confidence (0–100). Higher = more confident. Hover for value.
+  1028→            </CardDescription>
+  1029→          </CardHeader>
+  1030→          <CardContent>
+  1031→            <div className="h-28 w-full">
+  1032→              <Sparkline
+  1033→                data={r.confidenceTrace}
+  1034→                height={112}
+  1035→                color="var(--primary)"
+  1036→                showGrid
+  1037→                strokeWidth={1.4}
+  1038→                ariaLabel="per-residue pLDDT"
+  1039→              />
+  1040→            </div>
+  1041→            <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
+  1042→              <span>N-term</span>
+  1043→              <span>residue index</span>
+  1044→              <span>C-term</span>
+  1045→            </div>
+  1046→          </CardContent>
+  1047→        </Card>
+  1048→      )}
+  1049→
+  1050→      {/* Sequences for MPNN-family jobs */}
+  1051→      {isMpnn && r.sequences && r.sequences.length > 0 && (
+  1052→        <Card>
+  1053→          <CardHeader>
+  1054→            <CardTitle className="flex items-center gap-2 text-sm">
+  1055→              <Boxes className="h-4 w-4 text-primary" />
+  1056→              Designed sequences
+  1057→            </CardTitle>
+  1058→            <CardDescription className="text-xs">
+  1059→              {r.sequences.length} sequences sampled at T=0.1. Hover any residue for its
+  1060→              classification.
+  1061→            </CardDescription>
+  1062→          </CardHeader>
+  1063→          <CardContent>
+  1064→            <SequenceViewer
+  1065→              rows={r.sequences.map((s, i) => ({
+  1066→                id: s.label + i,
+  1067→                label: s.label,
+  1068→                sequence: s.sequence,
+  1069→                description: s.description,
+  1070→              }))}
+  1071→              title="Sampled sequences"
+  1072→              wrapWidth={50}
+  1073→              rulerEvery={10}
+  1074→            />
+  1075→          </CardContent>
+  1076→        </Card>
+  1077→      )}
+  1078→
+  1079→      {/* Output files */}
+  1080→      <Card>
+  1081→        <CardHeader>
+  1082→          <CardTitle className="text-sm">Output files</CardTitle>
+  1083→        </CardHeader>
+  1084→        <CardContent className="space-y-1.5">
+  1085→          {r.outputFiles.map((f) => (
+  1086→            <div
+  1087→              key={f.name}
+  1088→              className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 transition-colors hover:bg-muted/50"
+  1089→            >
+  1090→              <div className="flex min-w-0 items-center gap-2">
+  1091→                <FileIcon kind={f.kind} />
+  1092→                <span className="truncate font-mono text-xs">{f.name}</span>
+  1093→              </div>
+  1094→              <div className="flex items-center gap-2">
+  1095→                <Badge variant="outline" className="text-[10px] uppercase">{f.kind}</Badge>
+  1096→                <span className="text-[10px] text-muted-foreground">{formatBytes(f.sizeBytes)}</span>
+  1097→                <Button variant="ghost" size="icon" className="h-6 w-6" aria-label="Download">
+  1098→                  <Download className="h-3 w-3" />
+  1099→                </Button>
+  1100→              </div>
+  1101→            </div>
+  1102→          ))}
+  1103→        </CardContent>
+  1104→      </Card>
+  1105→
+  1106→      {/* Real 3D structure viewer */}
+  1107→      {job.outputStructure && (
+  1108→        <Card>
+  1109→          <CardHeader>
+  1110→            <div className="flex items-center justify-between gap-2">
+  1111→              <div>
+  1112→                <CardTitle className="flex items-center gap-2 text-sm">
+  1113→                  <Boxes className="h-4 w-4 text-primary" />
+  1114→                  3D structure preview
+  1115→                </CardTitle>
+  1116→                <CardDescription className="mt-0.5 text-[11px]">
+  1117→                  Rendered with 3Dmol.js. Drag to rotate, scroll to zoom, shift+drag to pan.
+  1118→                </CardDescription>
+  1119→              </div>
+  1120→              <Badge variant="outline" className="text-[10px]">
+  1121→                {job.outputStructure.split('.').pop()?.toUpperCase() ?? 'CIF'}
+  1122→              </Badge>
+  1123→            </div>
+  1124→          </CardHeader>
+  1125→          <CardContent>
+  1126→            <StructureViewer
+  1127→              data={SAMPLE_CIF}
+  1128→              format="cif"
+  1129→              style="cartoon"
+  1130→              colorBy="spectrum"
+  1131→              height={380}
+  1132→              filename={job.outputStructure.split('/').pop() ?? 'model.cif'}
+  1133→            />
+  1134→            <p className="mt-2 text-[11px] text-muted-foreground">
+  1135→              <span className="font-medium">Note:</span> In a production deployment, the
+  1136→              CIF/PDB bytes are streamed from <code className="font-mono">{job.outputStructure}</code>{' '}
+  1137→              on disk. This preview uses a representative sample structure.
+  1138→            </p>
+  1139→          </CardContent>
+  1140→        </Card>
+  1141→      )}
+  1142→    </div>
+  1143→  );
+  1144→}
+  1145→
+  1146→function FileIcon({ kind }: { kind: 'cif' | 'csv' | 'json' | 'pdb' | 'log' | 'txt' }) {
+  1147→  if (kind === 'cif' || kind === 'pdb') return <FileText className="h-3.5 w-3.5 text-primary" />;
+  1148→  if (kind === 'csv') return <FileText className="h-3.5 w-3.5 text-chart-2" />;
+  1149→  if (kind === 'json') return <FileJson className="h-3.5 w-3.5 text-chart-3" />;
+  1150→  return <FileText className="h-3.5 w-3.5 text-muted-foreground" />;
+  1151→}
+  1152→
+  1153→function buildFullCommand(job: Job): string {
+  1154→  const base =
+  1155→    job.modelType === 'rf3'
+  1156→      ? 'rf3 fold'
+  1157→      : job.modelType === 'rfd3' || job.modelType === 'rfd3na'
+  1158→        ? 'rfd3 design'
+  1159→        : job.modelType === 'ligand_mpnn'
+  1160→          ? 'ligandmpnn'
+  1161→          : 'mpnn';
+  1162→  const args = job.cliArgs
+  1163→    .split('\n')
+  1164→    .map((l) => l.trim())
+  1165→    .filter(Boolean)
+  1166→    .join(' ');
+  1167→  return `${base} out_dir=${job.outDir}${args ? ' ' + args : ''}`;
+  1168→}
+  1169→
+  1170→function prettyJson(s: string): string {
+  1171→  try {
+  1172→    return JSON.stringify(JSON.parse(s), null, 2);
+  1173→  } catch {
+  1174→    return s;
+  1175→  }
+  1176→}
+  1177→
+  1178→function timeAgo(iso: string): string {
+  1179→  const d = new Date(iso).getTime();
+  1180→  const sec = Math.floor((Date.now() - d) / 1000);
+  1181→  if (sec < 60) return `${sec}s ago`;
+  1182→  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+  1183→  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+  1184→  return new Date(iso).toLocaleDateString();
+  1185→}
+  1186→
+  1187→function formatBytes(n: number): string {
+  1188→  if (n < 1024) return `${n} B`;
+  1189→  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  1190→  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  1191→}
+  1192→

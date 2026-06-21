@@ -1117,21 +1117,21 @@ export function CompareView() {
               size="sm"
               aria-label="Comparison visualization mode"
             >
-              <ToggleGroupItem value="metrics" aria-label="Metrics comparison table" className="tab-underline-16e">
+              <ToggleGroupItem value="metrics" aria-label="Metrics comparison table" className={cn('tab-underline-16e', viewMode === 'metrics' && 'tab-active-glow-20r')}>
                 <BarChart3 className="mr-1.5 h-3.5 w-3.5" />
                 Metrics
               </ToggleGroupItem>
-              <ToggleGroupItem value="radar" aria-label="Radar chart" className="tab-underline-16e">
+              <ToggleGroupItem value="radar" aria-label="Radar chart" className={cn('tab-underline-16e', viewMode === 'radar' && 'tab-active-glow-20r')}>
                 <RadarIcon className="mr-1.5 h-3.5 w-3.5" />
                 Radar
               </ToggleGroupItem>
-              <ToggleGroupItem value="diff" aria-label="JSON diff of inputPayload and cliArgs" className="tab-underline-16e">
+              <ToggleGroupItem value="diff" aria-label="JSON diff of inputPayload and cliArgs" className={cn('tab-underline-16e', viewMode === 'diff' && 'tab-active-glow-20r')}>
                 <GitCompare className="mr-1.5 h-3.5 w-3.5" />
                 Diff
               </ToggleGroupItem>
             </ToggleGroup>
             {viewMode === 'diff' && diffData && (
-              <Button size="sm" variant="outline" onClick={copyDiffJson}>
+              <Button size="sm" variant="outline" onClick={copyDiffJson} className="copy-button-20r">
                 <Copy className="mr-1.5 h-3.5 w-3.5" />
                 Copy as JSON
               </Button>
@@ -1549,7 +1549,7 @@ function JobSummaryCard({ job, accent }: { job: Job; accent: string }) {
             <div className="text-[9px] uppercase tracking-wider text-muted-foreground">
               {keyMetric.label}
             </div>
-            <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-primary">
+            <div className="metric-value-20r mt-0.5 font-mono text-lg">
               {keyMetric.value}
             </div>
             {keyMetric.hint && (

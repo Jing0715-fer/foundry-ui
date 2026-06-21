@@ -108,6 +108,19 @@ export function bumpRecent(usage: TemplateUsage, id: string): TemplateUsage {
 }
 
 /**
+ * Returns a new `TemplateUsage` with the given id removed from `recentIds`
+ * (no-op if it wasn't present). Does not mutate the input. (Task 20-a)
+ */
+export function removeRecent(usage: TemplateUsage, id: string): TemplateUsage {
+  if (!isString(id) || id === '') return usage;
+  if (!usage.recentIds.includes(id)) return usage;
+  return {
+    favoriteIds: usage.favoriteIds,
+    recentIds: usage.recentIds.filter((x) => x !== id),
+  };
+}
+
+/**
  * Returns a new `TemplateUsage` with the given id toggled in `favoriteIds`.
  * Does not mutate the input.
  */

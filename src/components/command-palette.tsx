@@ -22,6 +22,7 @@ import {
   Moon,
   Package,
   PlayCircle,
+  Rocket,
   Search,
   Settings,
   Sparkles,
@@ -31,6 +32,8 @@ import {
   Share2,
   Zap,
 } from 'lucide-react';
+import { jobsApi } from '@/lib/api';
+import { toast } from 'sonner';
 import { useAppStore, type AppView } from '@/lib/store';
 import {
   MODELS,
@@ -53,6 +56,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from '@/components/ui/command';
+import { cn } from '@/lib/utils';
 
 /**
  * Maps a DefaultModel preference to the designer view + human label used in
@@ -74,10 +78,10 @@ interface CommandAction {
   label: string;
   hint?: string;
   icon: React.ComponentType<{ className?: string }>;
-  group: 'Navigation' | 'Models' | 'Examples' | 'Templates' | 'Actions' | 'CLI' | 'Theme' | 'Links';
+  group: 'Navigation' | 'Models' | 'Examples' | 'Templates' | 'Actions' | 'CLI' | 'Theme' | 'Links' | 'Quick Start';
   keywords?: string;
   shortcut?: string;
-  run: () => void;
+  run: () => void | Promise<void>;
 }
 
 export function CommandPalette() {
@@ -190,6 +194,81 @@ export function CommandPalette() {
         else go('mpnn');
       },
     }));
+
+    // Task 20-c — Quick Start pipeline scaffold command. Lives in its own
+    // group so it shows at the top of the palette (above Navigation).
+    const quickStartActions: CommandAction[] = [
+      {
+        id: 'qs-scaffold-pipeline',
+        label: 'Quick start: scaffold a full design pipeline (RFD3 \u2192 MPNN \u2192 RF3)',
+        hint: 'Creates 3 draft jobs and opens the Pipeline Builder',
+        icon: Rocket,
+        group: 'Quick Start',
+        keywords: 'quick start scaffold pipeline rfd3 mpnn rf3 multi-stage draft chain builder',
+        run: async () => {
+          try {
+            const rfd3Template = JOB_TEMPLATES.find((t) => t.modelType === 'rfd3');
+            if (!rfd3Template) {
+              toast.error('Failed to scaffold pipeline');
+              return;
+            }
+            // Job 1 \u2014 RFD3 design (use the template's inputPayload + cliArgs)
+            await jobsApi.create({
+              modelType: 'rfd3',
+              title: 'Quick-start: RFD3 design',
+              inputPayload: rfd3Template.inputPayload,
+              cliArgs: rfd3Template.cliArgs,
+              outDir: `logs/rfd3/${Date.now()}`,
+            });
+            // Job 2 \u2014 ProteinMPNN inverse fold (sensible default cliArgs)
+            await jobsApi.create({
+              modelType: 'protein_mpnn',
+              title: 'Quick-start: ProteinMPNN inverse fold',
+              inputPayload: JSON.stringify(
+                {
+                  input_pdb: '/path/to/backbone.pdb',
+                  num_seqs: 4,
+                  sampling_temp: 0.1,
+                  backbone_noise: 0.2,
+                  ca_only: false,
+                },
+                null,
+                2,
+              ),
+              cliArgs: 'model_type=protein_mpnn\nis_legacy_weights=True\nbatch_size=1\nseed=42',
+              outDir: `logs/protein_mpnn/${Date.now()}`,
+            });
+            // Job 3 \u2014 RF3 fold (sensible default cliArgs)
+            await jobsApi.create({
+              modelType: 'rf3',
+              title: 'Quick-start: RF3 fold',
+              inputPayload: JSON.stringify(
+                {
+                  name: 'quick_start_fold',
+                  components: [
+                    {
+                      seq: 'MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEK',
+                      chain_id: 'A',
+                    },
+                  ],
+                },
+                null,
+                2,
+              ),
+              cliArgs: 'dump_summary_confidences=True\nnum_seeds=1\nnum_samples=1',
+              outDir: `logs/rf3/${Date.now()}`,
+            });
+            // Bump the global refresh tick so the Jobs list refetches.
+            useAppStore.getState().bumpRefresh();
+            toast.success('Scaffolded 3-job pipeline \u2014 opening Pipeline Builder');
+            setCommandOpen(false);
+            setActiveView('pipeline');
+          } catch (e) {
+            toast.error('Failed to scaffold pipeline');
+          }
+        },
+      },
+    ];
 
     const exampleActions: CommandAction[] = [
       ...RFD3_EXAMPLES.map((ex) => ({
@@ -377,7 +456,9 @@ export function CommandPalette() {
         hint: 'RosettaCommons/foundry',
         icon: Github,
         group: 'Links',
-        run: () => window.open('https://github.com/RosettaCommons/foundry', '_blank', 'noopener'),
+        run: () => {
+          window.open('https://github.com/RosettaCommons/foundry', '_blank', 'noopener');
+        },
       },
       {
         id: 'link-docs',
@@ -385,11 +466,13 @@ export function CommandPalette() {
         hint: 'rosettacommons.github.io/foundry',
         icon: BookOpen,
         group: 'Links',
-        run: () => window.open('https://rosettacommons.github.io/foundry/', '_blank', 'noopener'),
+        run: () => {
+          window.open('https://rosettacommons.github.io/foundry/', '_blank', 'noopener');
+        },
       },
     ];
 
-    return [...nav, ...modelActions, ...exampleActions, ...templateActions, ...actionItems, ...cliActions, ...themeActions, ...linkActions];
+    return [...quickStartActions, ...nav, ...modelActions, ...exampleActions, ...templateActions, ...actionItems, ...cliActions, ...themeActions, ...linkActions];
   })();
 
   const groups: [CommandAction['group'], CommandAction[]][] = (() => {
@@ -426,7 +509,14 @@ export function CommandPalette() {
                       a.run();
                     }}
                   >
-                    <Icon className="h-4 w-4 text-muted-foreground" />
+                    <div className={cn(
+                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-md',
+                      a.group === 'Quick Start'
+                        ? 'icon-badge-20r bg-primary/10 text-primary'
+                        : 'text-muted-foreground',
+                    )}>
+                      <Icon className="h-4 w-4" />
+                    </div>
                     <div className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate text-sm">{a.label}</span>
                       {a.hint && (
@@ -444,7 +534,7 @@ export function CommandPalette() {
         <div className="flex items-center justify-between px-3 py-2 text-[10px] text-muted-foreground">
           <span className="flex items-center gap-1">
             <CommandIcon className="h-3 w-3" />
-            <kbd className="rounded border bg-muted px-1 font-mono">⌘K</kbd>
+            <kbd className="kbd-key-20r rounded border bg-muted px-1 font-mono">⌘K</kbd>
             to toggle ·
             <kbd className="rounded border bg-muted px-1 font-mono">?</kbd>
             for shortcuts ·

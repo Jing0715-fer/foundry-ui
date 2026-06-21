@@ -38,9 +38,8 @@ import { ArrowRight, Clock, Sparkles, X } from 'lucide-react';
 import { useAppStore, type AppView } from '@/lib/store';
 import {
   useRecentTemplates,
-  useTemplateUsageStore,
+  useRemoveRecent,
 } from '@/hooks/use-template-usage';
-import { saveTemplateUsage, type TemplateUsage } from '@/lib/template-usage';
 import type { JobTemplate, JobTemplateDifficulty } from '@/lib/foundry-data';
 import type { ModelType } from '@/lib/types';
 import { Card, CardContent, CardFooter } from '@/components/ui/card';
@@ -111,23 +110,10 @@ export function RecentTemplatesRow() {
   const setPendingTemplate = useAppStore((s) => s.setPendingTemplate);
 
   /**
-   * Inline "remove from recents" action. The existing template-usage hook
-   * (Task 16-b) exposes `addRecent` and `toggleFavorite` but NOT a
-   * `removeFromRecent` action. Task 19-b's constraints forbid modifying the
-   * hook file, so we mutate the store + persist directly here. This mirrors
-   * the hook's own persist-and-set pattern (see `use-template-usage.ts`).
+   * "Remove from recents" action — uses the new `useRemoveRecent` hook
+   * added in Task 20-a (refactored from inline store manipulation).
    */
-  const removeFromRecent = React.useCallback((id: string) => {
-    const state = useTemplateUsageStore.getState();
-    const usage: TemplateUsage = state.usage;
-    if (!usage.recentIds.includes(id)) return;
-    const next: TemplateUsage = {
-      favoriteIds: usage.favoriteIds,
-      recentIds: usage.recentIds.filter((x) => x !== id),
-    };
-    saveTemplateUsage(next);
-    useTemplateUsageStore.setState({ usage: next, hydrated: true });
-  }, []);
+  const removeFromRecent = useRemoveRecent();
 
   /** Apply a template directly into the matching designer (mirrors the
    *  Templates view's `openInDesigner` action). */
@@ -157,10 +143,9 @@ export function RecentTemplatesRow() {
       {/* Section header — H2 with Clock icon + "Browse all" link button */}
       <div className="flex items-end justify-between gap-3">
         <div className="flex items-start gap-2">
-          <Clock
-            className="mt-0.5 h-4 w-4 text-muted-foreground"
-            aria-hidden
-          />
+          <span className="icon-badge-20r mt-0.5 flex h-8 w-8 shrink-0 rounded-md bg-primary/10 text-primary">
+            <Clock className="h-4 w-4" aria-hidden />
+          </span>
           <div>
             <h2 className="text-base font-semibold tracking-tight">
               Recent templates
@@ -178,6 +163,8 @@ export function RecentTemplatesRow() {
           Browse all <ArrowRight className="ml-1 h-3.5 w-3.5" />
         </Button>
       </div>
+
+      <hr className="section-rule-20r" aria-hidden />
 
       {visible.length === 0 ? (
         /* Empty state — subtle muted card with Sparkles icon + CTA button */

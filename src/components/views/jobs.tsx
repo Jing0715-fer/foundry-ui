@@ -11,9 +11,12 @@ import {
   FileText,
   Filter,
   Loader2,
+  Pin,
+  PinOff,
   PlayCircle,
   ScrollText,
   StopCircle,
+  Tag,
   Trash2,
   XCircle,
   TrendingUp,
@@ -46,6 +49,7 @@ import {
 } from '@/components/ui/select';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -78,12 +82,45 @@ import {
 import type { SavedSearchSortDir } from '@/lib/saved-searches';
 import { downloadCSV, downloadJSON, exportFilename } from '@/lib/export-utils';
 import { JobTagsNotes } from '@/components/job-tags-notes';
+import { JobReportExport } from '@/components/job-report-export';
+import {
+  useAllTags,
+  useJobMetaActions,
+  useJobMetaPinned,
+  useJobMetaStore,
+  usePinnedJobIds,
+} from '@/hooks/use-job-meta';
 
 export function JobsView() {
   const jobsQ = useJobs();
   const pendingJobId = useAppStore((s) => s.pendingJobId);
   const bumpRefresh = useAppStore((s) => s.bumpRefresh);
   const qc = useQueryClient();
+  // Task 20-a — clear a job's tags/notes meta when the job is deleted so
+  // localStorage doesn't accumulate stale `foundry:job-meta:*` entries.
+  const { clearMeta: clearJobMeta, togglePin: toggleJobPin } = useJobMetaActions();
+
+  // Task 20-b — Tags multi-select filter + per-job pinning.
+  // `selectedTags` is local React state (a Set<string>) because the
+  // filter is transient UI state — it doesn't need to persist across
+  // reloads the way the meta entries themselves do. `allTags` comes
+  // from the zustand store so the dropdown re-renders when tags are
+  // added/removed from any job. `pinnedIds` drives the pinned-first
+  // sort comparator + the per-row visual accent.
+  const allTags = useAllTags();
+  const pinnedIds = usePinnedJobIds();
+  const [selectedTags, setSelectedTags] = React.useState<Set<string>>(() => new Set());
+  const toggleSelectedTag = React.useCallback((tag: string) => {
+    setSelectedTags((prev) => {
+      const next = new Set(prev);
+      if (next.has(tag)) next.delete(tag);
+      else next.add(tag);
+      return next;
+    });
+  }, []);
+  const clearSelectedTags = React.useCallback(() => {
+    setSelectedTags(new Set());
+  }, []);
 
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [statusFilter, setStatusFilter] = React.useState<string>('all');
@@ -147,16 +184,39 @@ export function JobsView() {
       const q = query.toLowerCase();
       if (!j.title.toLowerCase().includes(q) && !j.outDir.toLowerCase().includes(q)) return false;
     }
+    // Task 20-b — tags filter (OR semantics). A job passes if it has ANY
+    // of the selected tags. Empty `selectedTags` means no filtering by
+    // tags (all jobs pass). We read the meta via the store's getState()
+    // rather than `useJobMeta(j.id)` so we don't subscribe each list
+    // row to the store — this filter runs in a useMemo inside the parent
+    // component, and subscribing N rows would cause N re-renders on any
+    // meta mutation.
+    if (selectedTags.size > 0) {
+      const meta = useJobMetaStore.getState().metaByJobId.get(j.id);
+      const jobTags = meta?.tags ?? [];
+      if (jobTags.length === 0) return false;
+      const hasAny = jobTags.some((t) => selectedTags.has(t));
+      if (!hasAny) return false;
+    }
     return true;
   });
 
   // Apply the sort saved alongside the smart filter. Defaults preserve the
   // API's natural order (createdAt desc) — the list looks identical until a
   // user applies a saved search with a different sort.
+  //
+  // Task 20-b — pinned jobs always sort first, regardless of the
+  // user's chosen sort key/dir. The pinned comparator is the primary
+  // key; the user's sort applies within each (pinned / unpinned) group.
   const sorted = React.useMemo(() => {
     const arr = [...filtered];
     const dir = sortDir === 'asc' ? 1 : -1;
     arr.sort((a, b) => {
+      // Pinned-first: pinned jobs (true) sort before unpinned (false).
+      const aPinned = pinnedIds.has(a.id);
+      const bPinned = pinnedIds.has(b.id);
+      if (aPinned !== bPinned) return aPinned ? -1 : 1;
+
       let av: string | number;
       let bv: string | number;
       switch (sortBy) {
@@ -191,7 +251,7 @@ export function JobsView() {
       return 0;
     });
     return arr;
-  }, [filtered, sortBy, sortDir]);
+  }, [filtered, sortBy, sortDir, pinnedIds]);
 
   const selected = jobs.find((j) => j.id === selectedId) ?? null;
 
@@ -213,7 +273,10 @@ export function JobsView() {
   });
   const deleteMutation = useMutation({
     mutationFn: (id: string) => jobsApi.remove(id),
-    onSuccess: () => {
+    onSuccess: (_data, deletedId) => {
+      // Task 20-a — clean up the deleted job's tags/notes from localStorage
+      // + the in-memory store. Harmless no-op if the job had no meta.
+      clearJobMeta(deletedId);
       bumpRefresh();
       qc.invalidateQueries({ queryKey: ['jobs'] });
       setSelectedId(null);
@@ -327,6 +390,78 @@ export function JobsView() {
                   <SelectItem value="soluble_mpnn">SolubleMPNN</SelectItem>
                 </SelectContent>
               </Select>
+              {/*
+                Task 20-b — Tags multi-select dropdown filter. Lives between
+                the Model Select and the Export dropdown. Open the menu to
+                see a checkbox per known tag (with usage count). Selecting
+                tags filters the list to jobs that have ANY of the selected
+                tags (OR semantics). Empty selection = no tag filtering.
+              */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="btn-press-16e h-8 shrink-0 gap-1 px-2.5 text-xs"
+                    aria-label="Filter jobs by tag"
+                  >
+                    <Tag className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Tags</span>
+                    {selectedTags.size > 0 ? (
+                      <Badge
+                        variant="secondary"
+                        className="ml-0.5 h-4 min-w-4 px-1 text-[10px] tabular-nums"
+                      >
+                        {selectedTags.size}
+                      </Badge>
+                    ) : null}
+                    <ChevronDown className="h-3 w-3 opacity-60" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                    Filter by tag
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {allTags.length === 0 ? (
+                    <DropdownMenuItem disabled>
+                      <Tag className="h-3.5 w-3.5" />
+                      <span className="text-muted-foreground">
+                        No tags yet — add tags from a job&apos;s detail panel.
+                      </span>
+                    </DropdownMenuItem>
+                  ) : (
+                    allTags.map((row) => (
+                      <DropdownMenuCheckboxItem
+                        key={row.tag}
+                        checked={selectedTags.has(row.tag)}
+                        onCheckedChange={() => toggleSelectedTag(row.tag)}
+                        onSelect={(e) => {
+                          // Prevent the menu from closing when a checkbox
+                          // item is toggled — the user expects to be able
+                          // to multi-select without re-opening the menu.
+                          e.preventDefault();
+                        }}
+                        className="gap-1.5 text-xs"
+                      >
+                        <span className="truncate">{row.tag}</span>
+                        <span className="ml-auto pl-2 text-[10px] tabular-nums text-muted-foreground">
+                          {row.count}
+                        </span>
+                      </DropdownMenuCheckboxItem>
+                    ))
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={clearSelectedTags}
+                    disabled={selectedTags.size === 0}
+                    className="text-xs"
+                  >
+                    <XCircle className="h-3.5 w-3.5" />
+                    Clear tags
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -386,30 +521,103 @@ export function JobsView() {
                   content overflows above/below the visible region. */}
               <div className="scroll-shadow-top-15d pointer-events-none sticky top-0" aria-hidden />
               <div className="divide-y">
-                {sorted.map((job, idx) => (
-                  <button
-                    key={job.id}
-                    onClick={() => setSelectedId(job.id)}
-                    className={cn(
-                      'stagger-fade-17r focus-ring-15d flex w-full flex-col gap-1.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
-                      selectedId === job.id && 'table-row-selected-15d',
-                    )}
-                    style={{ animationDelay: `${Math.min(idx * 30, 300)}ms` }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <ModelTypeBadge modelType={job.modelType} />
-                      <StatusBadge status={job.status} progress={job.progress} />
+                {sorted.map((job, idx) => {
+                  // Task 20-b — per-row pin state, sourced from the parent's
+                  // `pinnedIds` Set (a single subscription to the store, not
+                  // one per row). Drives the left-border accent, the
+                  // "Pinned" badge in the metadata row, and the filled Pin
+                  // icon in the action button.
+                  const isPinned = pinnedIds.has(job.id);
+                  return (
+                    <div
+                      key={job.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedId(job.id)}
+                      onKeyDown={(e) => {
+                        // Keyboard a11y for the role="button" row. Enter or
+                        // Space selects the job. The Pin button below has
+                        // its own onKeyDown handler (default Button behavior)
+                        // and stopPropagation so this row handler doesn't
+                        // double-fire when Space is pressed on it.
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedId(job.id);
+                        }
+                      }}
+                      aria-pressed={selectedId === job.id}
+                      className={cn(
+                        'stagger-fade-17r focus-ring-15d group relative flex w-full cursor-pointer flex-col gap-1.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
+                        selectedId === job.id && 'table-row-selected-15d',
+                        // Task 20-b — pinned rows get a subtle primary
+                        // left-border accent. Combined with the "Pinned"
+                        // badge in the metadata row, this gives users an
+                        // at-a-glance indicator of why the row is at the
+                        // top of the list.
+                        // Task 20-d — toast-accent-20r adds a gradient
+                        // left stripe (primary → chart-2) for extra polish.
+                        isPinned && 'border-l-2 border-l-primary toast-accent-20r',
+                      )}
+                      style={{ animationDelay: `${Math.min(idx * 30, 300)}ms` }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <ModelTypeBadge modelType={job.modelType} />
+                        <div className="flex items-center gap-1.5">
+                          <StatusBadge status={job.status} progress={job.progress} />
+                          {/*
+                            Task 20-b — Pin button. Sibling-positioned at
+                            the end of the top row. `e.stopPropagation()` is
+                            critical: without it, the click bubbles to the
+                            role="button" row wrapper and selects the job,
+                            which is not what the user intended by clicking
+                            the pin icon.
+                          */}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={isPinned ? `Unpin ${job.title}` : `Pin ${job.title}`}
+                            aria-pressed={isPinned}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleJobPin(job.id);
+                            }}
+                            className={cn(
+                              'h-7 w-7 p-0 transition-colors',
+                              // Always visible when pinned; otherwise only
+                              // on hover/focus so the row stays calm.
+                              isPinned
+                                ? 'text-primary hover:bg-primary/10 hover:text-primary'
+                                : 'text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100',
+                            )}
+                          >
+                            {isPinned ? (
+                              <Pin className="h-3.5 w-3.5 fill-primary" />
+                            ) : (
+                              <Pin className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="truncate text-sm font-medium">{job.title}</div>
+                      <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                        <Clock className="h-3 w-3" />
+                        {new Date(job.createdAt).toLocaleString()}
+                        {isPinned && (
+                          <Badge
+                            variant="outline"
+                            className="border-primary/30 bg-primary/10 text-[10px] text-primary"
+                          >
+                            <Pin className="h-2.5 w-2.5 fill-primary" />
+                            Pinned
+                          </Badge>
+                        )}
+                      </div>
+                      {job.status === 'running' && (
+                        <Progress value={job.progress} className="h-1" />
+                      )}
                     </div>
-                    <div className="truncate text-sm font-medium">{job.title}</div>
-                    <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                      <Clock className="h-3 w-3" />
-                      {new Date(job.createdAt).toLocaleString()}
-                    </div>
-                    {job.status === 'running' && (
-                      <Progress value={job.progress} className="h-1" />
-                    )}
-                  </button>
-                ))}
+                  );
+                })}
               </div>
               <div className="scroll-shadow-bottom-15d pointer-events-none sticky bottom-0" aria-hidden />
             </ScrollArea>
@@ -465,6 +673,13 @@ function JobDetail({
   const logsQ = useJobPolling(job.id, isRunning);
   const logs = logsQ.data?.logs ?? job.logs;
 
+  // Task 20-b — Pin toggle in the JobDetail header. Mirrors the pin
+  // button on each list row. `useJobMetaPinned` subscribes to just
+  // this job's pinned state, so re-renders are scoped to changes on
+  // this job only (not every meta mutation across all jobs).
+  const isPinned = useJobMetaPinned(job.id);
+  const { togglePin: toggleJobPin } = useJobMetaActions();
+
   return (
     <div className="space-y-4">
       {/* Header card */}
@@ -475,6 +690,15 @@ function JobDetail({
               <div className="flex flex-wrap items-center gap-2">
                 <ModelTypeBadge modelType={job.modelType} />
                 <StatusBadge status={job.status} progress={job.progress} />
+                {isPinned && (
+                  <Badge
+                    variant="outline"
+                    className="gap-1 border-primary/30 bg-primary/10 text-primary"
+                  >
+                    <Pin className="h-3 w-3 fill-primary" />
+                    Pinned
+                  </Badge>
+                )}
                 <span className="text-[11px] text-muted-foreground">
                   created {timeAgo(job.createdAt)}
                 </span>
@@ -491,6 +715,37 @@ function JobDetail({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              {/*
+                Task 20-b — Pin toggle button. Sits first in the action
+                cluster (before Cancel / Re-run / Delete) so it's the
+                leftmost quick-action. Filled icon + primary tint when
+                pinned; outline icon + ghost styling when not.
+              */}
+              <Button
+                variant={isPinned ? 'outline' : 'ghost'}
+                size="sm"
+                onClick={() => toggleJobPin(job.id)}
+                aria-pressed={isPinned}
+                aria-label={isPinned ? `Unpin ${job.title}` : `Pin ${job.title}`}
+                className={cn(
+                  'btn-press-16e',
+                  isPinned
+                    ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {isPinned ? (
+                  <>
+                    <PinOff className="mr-1.5 h-3.5 w-3.5" />
+                    Unpin
+                  </>
+                ) : (
+                  <>
+                    <Pin className="mr-1.5 h-3.5 w-3.5" />
+                    Pin
+                  </>
+                )}
+              </Button>
               {isRunning && (
                 <Button
                   variant="outline"
@@ -513,6 +768,14 @@ function JobDetail({
                   Re-run
                 </Button>
               )}
+              {/*
+                Task 20-c — Markdown report export. Sits between Re-run and
+                Delete. Generates a {job.id}-report.md download with the job's
+                full metadata, CLI args, input payload, result metrics,
+                output files, sequences, and logs. Always available (even for
+                running jobs) so users can snapshot the current state.
+              */}
+              <JobReportExport job={job} />
               <Button
                 variant="ghost"
                 size="sm"
@@ -530,7 +793,7 @@ function JobDetail({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Progress</span>
-                <span className="font-mono">{job.progress}%</span>
+                <span className="metric-value-20r font-mono text-sm">{job.progress}%</span>
               </div>
               <Progress value={job.progress} />
             </div>
@@ -541,13 +804,13 @@ function JobDetail({
       {/* Tabs: Logs / Input / Result */}
       <Tabs defaultValue="logs">
         <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="logs" className="tab-underline-16e gap-1.5">
+          <TabsTrigger value="logs" className="tab-underline-16e tab-active-glow-20r gap-1.5">
             <ScrollText className="h-3.5 w-3.5" /> Logs
           </TabsTrigger>
-          <TabsTrigger value="input" className="tab-underline-16e gap-1.5">
+          <TabsTrigger value="input" className="tab-underline-16e tab-active-glow-20r gap-1.5">
             <FileJson className="h-3.5 w-3.5" /> Input
           </TabsTrigger>
-          <TabsTrigger value="result" className="tab-underline-16e gap-1.5">
+          <TabsTrigger value="result" className="tab-underline-16e tab-active-glow-20r gap-1.5">
             <CheckCircle2 className="h-3.5 w-3.5" /> Result
           </TabsTrigger>
         </TabsList>

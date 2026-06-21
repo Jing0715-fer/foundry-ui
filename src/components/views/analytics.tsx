@@ -247,7 +247,7 @@ function KpiStatCard({
             <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               {label}
             </div>
-            <div className="metric-value-glow-15d mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+            <div className="metric-value-glow-15d metric-value-20r mt-1 text-2xl">{value}</div>
             {hint && <div className="mt-1 text-[11px] text-muted-foreground">{hint}</div>}
             {deltaPct !== undefined && deltaPct !== null && (
               <div
@@ -1523,7 +1523,7 @@ function AnalyticsSkeleton() {
             <div className="flex items-start justify-between gap-2">
               <div className="flex-1 space-y-2">
                 <div className="skeleton h-3 w-20" />
-                <div className="skeleton h-7 w-14" />
+                <div className="skeleton skeleton-shimmer-20r h-7 w-14" />
                 <div className="skeleton h-3 w-24" />
               </div>
               <div className="skeleton h-9 w-9 rounded-lg" />

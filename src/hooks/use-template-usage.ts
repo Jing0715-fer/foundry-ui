@@ -23,6 +23,7 @@ import { create } from 'zustand';
 import {
   bumpRecent,
   loadTemplateUsage,
+  removeRecent as removeRecentLib,
   saveTemplateUsage,
   toggleFavorite,
   type TemplateUsage,
@@ -44,6 +45,8 @@ interface TemplateUsageState {
   toggleFavorite: (id: string) => void;
   /** Push a template id to the front of the recent list (capped). */
   addRecent: (id: string) => void;
+  /** Remove a template id from the recent list (no-op if not present). (Task 20-a) */
+  removeRecent: (id: string) => void;
 }
 
 export const useTemplateUsageStore = create<TemplateUsageState>((set, get) => ({
@@ -66,6 +69,14 @@ export const useTemplateUsageStore = create<TemplateUsageState>((set, get) => ({
     if (next.recentIds === prev.recentIds && next.favoriteIds === prev.favoriteIds) {
       return;
     }
+    saveTemplateUsage(next);
+    set({ usage: next, hydrated: true });
+  },
+  removeRecent: (id) => {
+    const prev = get().usage;
+    const next = removeRecentLib(prev, id);
+    // removeRecent returns the same reference if nothing changed.
+    if (next === prev) return;
     saveTemplateUsage(next);
     set({ usage: next, hydrated: true });
   },
@@ -114,6 +125,14 @@ export function useIsFavorite(): (id: string) => boolean {
  */
 export function useAddRecent(): (id: string) => void {
   return useTemplateUsageStore((s) => s.addRecent);
+}
+
+/**
+ * Returns a stable callback that removes a template id from the recent list.
+ * No-op if the id wasn't in the list. (Task 20-a)
+ */
+export function useRemoveRecent(): (id: string) => void {
+  return useTemplateUsageStore((s) => s.removeRecent);
 }
 
 /**

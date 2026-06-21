@@ -1,0 +1,947 @@
+     1→     1→'use client';
+     2→     2→
+     3→     3→import * as React from 'react';
+     4→     4→import {
+     5→     5→  ArrowDownToLine,
+     6→     6→  CheckCircle2,
+     7→     7→  ChevronDown,
+     8→     8→  Clock,
+     9→     9→  Download,
+    10→    10→  FileJson,
+    11→    11→  FileText,
+    12→    12→  Filter,
+    13→    13→  Loader2,
+    14→    14→  PlayCircle,
+    15→    15→  ScrollText,
+    16→    16→  StopCircle,
+    17→    17→  Trash2,
+    18→    18→  XCircle,
+    19→    19→  TrendingUp,
+    20→    20→  Activity,
+    21→    21→  Boxes,
+    22→    22→} from 'lucide-react';
+    23→    23→import { useJobs, useJobPolling } from '@/components/shared/hooks';
+    24→    24→import { jobsApi } from '@/lib/api';
+    25→    25→import { useAppStore } from '@/lib/store';
+    26→    26→import type { Job, JobResult, JobStatus, ModelType } from '@/lib/types';
+    27→    27→import { Button } from '@/components/ui/button';
+    28→    28→import { Input } from '@/components/ui/input';
+    29→    29→import { Badge } from '@/components/ui/badge';
+    30→    30→import { Progress } from '@/components/ui/progress';
+    31→    31→import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+    32→    32→import { ScrollArea } from '@/components/ui/scroll-area';
+    33→    33→import {
+    34→    34→  Card,
+    35→    35→  CardContent,
+    36→    36→  CardHeader,
+    37→    37→  CardTitle,
+    38→    38→  CardDescription,
+    39→    39→} from '@/components/ui/card';
+    40→    40→import {
+    41→    41→  Select,
+    42→    42→  SelectContent,
+    43→    43→  SelectItem,
+    44→    44→  SelectTrigger,
+    45→    45→  SelectValue,
+    46→    46→} from '@/components/ui/select';
+    47→    47→import {
+    48→    48→  DropdownMenu,
+    49→    49→  DropdownMenuContent,
+    50→    50→  DropdownMenuItem,
+    51→    51→  DropdownMenuLabel,
+    52→    52→  DropdownMenuSeparator,
+    53→    53→  DropdownMenuTrigger,
+    54→    54→} from '@/components/ui/dropdown-menu';
+    55→    55→import {
+    56→    56→  ModelTypeBadge,
+    57→    57→  StatusBadge,
+    58→    58→  EmptyState,
+    59→    59→  SectionTitle,
+    60→    60→} from '@/components/shared/ui';
+    61→    61→import { JsonEditor } from '@/components/json-editor';
+    62→    62→import { StructureViewer } from '@/components/structure-viewer';
+    63→    63→import { SequenceViewer } from '@/components/sequence-viewer';
+    64→    64→import { Sparkline } from '@/components/charts';
+    65→    65→import { LiveLogStream } from '@/components/live-log-stream';
+    66→    66→import { SAMPLE_CIF } from '@/lib/foundry-data';
+    67→    67→import { JobListSkeleton, LogsSkeleton } from '@/components/skeletons';
+    68→    68→import { NoJobsEmptyState, NoSearchResultsEmptyState } from '@/components/empty-states';
+    69→    69→import { toast } from 'sonner';
+    70→    70→import { useMutation, useQueryClient } from '@tanstack/react-query';
+    71→    71→import { cn } from '@/lib/utils';
+    72→    72→import { useConfirmDestructive } from '@/hooks/use-confirm-destructive';
+    73→    73→import { SavedSearchesBar } from '@/components/saved-searches-bar';
+    74→    74→import {
+    75→    75→  useAppliedSavedSearchNonce,
+    76→    76→  useAppliedSearch,
+    77→    77→} from '@/hooks/use-saved-searches';
+    78→    78→import type { SavedSearchSortDir } from '@/lib/saved-searches';
+    79→    79→import { downloadCSV, downloadJSON, exportFilename } from '@/lib/export-utils';
+    80→    80→import { JobTagsNotes } from '@/components/job-tags-notes';
+    81→    81→import { useJobMetaActions } from '@/hooks/use-job-meta';
+    82→    82→
+    83→    83→export function JobsView() {
+    84→    84→  const jobsQ = useJobs();
+    85→    85→  const pendingJobId = useAppStore((s) => s.pendingJobId);
+    86→    86→  const bumpRefresh = useAppStore((s) => s.bumpRefresh);
+    87→    87→  const qc = useQueryClient();
+    88→    88→  // Task 20-a — clear a job's tags/notes meta when the job is deleted so
+    89→    89→  // localStorage doesn't accumulate stale `foundry:job-meta:*` entries.
+    90→    90→  const { clearMeta: clearJobMeta } = useJobMetaActions();
+    91→    91→
+    92→    92→  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+    93→    93→  const [statusFilter, setStatusFilter] = React.useState<string>('all');
+    94→    94→  const [modelFilter, setModelFilter] = React.useState<string>('all');
+    95→    95→  const [query, setQuery] = React.useState('');
+    96→    96→  // Sort state — surfaced to SavedSearchesBar so a saved smart filter can
+    97→    97→  // restore not just the query/status/model but also the sort. There's no
+    98→    98→  // sort UI in this view (yet); defaults match the API's natural order.
+    99→    99→  const [sortBy, setSortBy] = React.useState<string>('createdAt');
+   100→   100→  const [sortDir, setSortDir] = React.useState<SavedSearchSortDir>('desc');
+   101→   101→
+   102→   102→  // Task 19-a — one-shot cross-view status filter hand-off. Smart
+   103→   103→  // Recommendations (e.g. "Review failed jobs") drops a `jobsStatusFilter`
+   104→   104→  // value into the store before navigating here. We consume it on arrival
+   105→   105→  // (or whenever it changes from null → non-null), apply it to the local
+   106→   106→  // statusFilter state, and immediately clear the store field so it doesn't
+   107→   107→  // re-apply on every render. Mirrors the pendingJobId hand-off pattern.
+   108→   108→  const jobsStatusFilter = useAppStore((s) => s.jobsStatusFilter);
+   109→   109→  const setJobsStatusFilter = useAppStore((s) => s.setJobsStatusFilter);
+   110→   110→  React.useEffect(() => {
+   111→   111→    if (!jobsStatusFilter) return;
+   112→   112→    setStatusFilter(jobsStatusFilter);
+   113→   113→    setJobsStatusFilter(null);
+   114→   114→  }, [jobsStatusFilter, setJobsStatusFilter]);
+   115→   115→
+   116→   116→  // Task 15-a — apply a saved search when the user clicks a chip. The
+   117→   117→  // SavedSearchesBar calls `useApplySavedSearch`, which bumps `appliedNonce`
+   118→   118→  // + stores the search in the saved-searches Zustand store. We watch the
+   119→   119→  // nonce (via a ref) and sync the local filter state on change. The toast
+   120→   120→  // confirmation is fired from the SavedSearchesBar (avoids duplicate toasts).
+   121→   121→  const appliedNonce = useAppliedSavedSearchNonce();
+   122→   122→  const appliedSearch = useAppliedSearch();
+   123→   123→  const lastAppliedNonceRef = React.useRef(appliedNonce);
+   124→   124→  React.useEffect(() => {
+   125→   125→    if (!appliedSearch) return;
+   126→   126→    if (appliedNonce === lastAppliedNonceRef.current) return;
+   127→   127→    lastAppliedNonceRef.current = appliedNonce;
+   128→   128→    setQuery(appliedSearch.query);
+   129→   129→    setStatusFilter(appliedSearch.status);
+   130→   130→    setModelFilter(appliedSearch.modelType);
+   131→   131→    setSortBy(appliedSearch.sortBy);
+   132→   132→    setSortDir(appliedSearch.sortDir);
+   133→   133→  }, [appliedSearch, appliedNonce]);
+   134→   134→
+   135→   135→  const jobs = jobsQ.data ?? [];
+   136→   136→
+   137→   137→  // Auto-select pending job or first job
+   138→   138→  React.useEffect(() => {
+   139→   139→    if (pendingJobId) {
+   140→   140→      setSelectedId(pendingJobId);
+   141→   141→      useAppStore.getState().setPendingJobId(null);
+   142→   142→    } else if (!selectedId && jobs.length > 0) {
+   143→   143→      setSelectedId(jobs[0].id);
+   144→   144→    }
+   145→   145→  }, [pendingJobId, jobs, selectedId]);
+   146→   146→
+   147→   147→  const filtered = jobs.filter((j) => {
+   148→   148→    if (statusFilter !== 'all' && j.status !== statusFilter) return false;
+   149→   149→    if (modelFilter !== 'all' && j.modelType !== modelFilter) return false;
+   150→   150→    if (query) {
+   151→   151→      const q = query.toLowerCase();
+   152→   152→      if (!j.title.toLowerCase().includes(q) && !j.outDir.toLowerCase().includes(q)) return false;
+   153→   153→    }
+   154→   154→    return true;
+   155→   155→  });
+   156→   156→
+   157→   157→  // Apply the sort saved alongside the smart filter. Defaults preserve the
+   158→   158→  // API's natural order (createdAt desc) — the list looks identical until a
+   159→   159→  // user applies a saved search with a different sort.
+   160→   160→  const sorted = React.useMemo(() => {
+   161→   161→    const arr = [...filtered];
+   162→   162→    const dir = sortDir === 'asc' ? 1 : -1;
+   163→   163→    arr.sort((a, b) => {
+   164→   164→      let av: string | number;
+   165→   165→      let bv: string | number;
+   166→   166→      switch (sortBy) {
+   167→   167→        case 'title':
+   168→   168→          av = a.title.toLowerCase();
+   169→   169→          bv = b.title.toLowerCase();
+   170→   170→          break;
+   171→   171→        case 'status':
+   172→   172→          av = a.status;
+   173→   173→          bv = b.status;
+   174→   174→          break;
+   175→   175→        case 'modelType':
+   176→   176→          av = a.modelType;
+   177→   177→          bv = b.modelType;
+   178→   178→          break;
+   179→   179→        case 'progress':
+   180→   180→          av = a.progress;
+   181→   181→          bv = b.progress;
+   182→   182→          break;
+   183→   183→        case 'updatedAt':
+   184→   184→          av = a.updatedAt;
+   185→   185→          bv = b.updatedAt;
+   186→   186→          break;
+   187→   187→        case 'createdAt':
+   188→   188→        default:
+   189→   189→          av = a.createdAt;
+   190→   190→          bv = b.createdAt;
+   191→   191→          break;
+   192→   192→      }
+   193→   193→      if (av < bv) return -1 * dir;
+   194→   194→      if (av > bv) return 1 * dir;
+   195→   195→      return 0;
+   196→   196→    });
+   197→   197→    return arr;
+   198→   198→  }, [filtered, sortBy, sortDir]);
+   199→   199→
+   200→   200→  const selected = jobs.find((j) => j.id === selectedId) ?? null;
+   201→   201→
+   202→   202→  const cancelMutation = useMutation({
+   203→   203→    mutationFn: (id: string) => jobsApi.cancel(id),
+   204→   204→    onSuccess: () => {
+   205→   205→      bumpRefresh();
+   206→   206→      qc.invalidateQueries({ queryKey: ['jobs'] });
+   207→   207→      toast.success('Job cancelled');
+   208→   208→    },
+   209→   209→  });
+   210→   210→  const rerunMutation = useMutation({
+   211→   211→    mutationFn: (id: string) => jobsApi.run(id),
+   212→   212→    onSuccess: () => {
+   213→   213→      bumpRefresh();
+   214→   214→      qc.invalidateQueries({ queryKey: ['jobs'] });
+   215→   215→      toast.success('Job re-run started');
+   216→   216→    },
+   217→   217→  });
+   218→   218→  const deleteMutation = useMutation({
+   219→   219→    mutationFn: (id: string) => jobsApi.remove(id),
+   220→   220→    onSuccess: (_data, deletedId) => {
+   221→   221→      // Task 20-a — clean up the deleted job's tags/notes from localStorage
+   222→   222→      // + the in-memory store. Harmless no-op if the job had no meta.
+   223→   223→      clearJobMeta(deletedId);
+   224→   224→      bumpRefresh();
+   225→   225→      qc.invalidateQueries({ queryKey: ['jobs'] });
+   226→   226→      setSelectedId(null);
+   227→   227→      toast.success('Job deleted');
+   228→   228→    },
+   229→   229→  });
+   230→   230→
+   231→   231→  // Task 15-e — wire the `confirmDestructive` preference flag into delete and
+   232→   232→  // cancel operations. The dialog element is rendered at the end of this
+   233→   233→  // component. When the flag is off, `confirm` calls the action immediately.
+   234→   234→  const { confirm: confirmDestructive, dialog: confirmDestructiveDialog } =
+   235→   235→    useConfirmDestructive();
+   236→   236→
+   237→   237→  const handleCancel = () =>
+   238→   238→    confirmDestructive(() => cancelMutation.mutate(selected?.id ?? ''), {
+   239→   239→      title: 'Cancel running job?',
+   240→   240→      description:
+   241→   241→        'The job will be marked as cancelled. This cannot be undone — partial outputs (if any) remain on disk.',
+   242→   242→      confirmText: 'Cancel job',
+   243→   243→      cancelText: 'Keep running',
+   244→   244→    });
+   245→   245→
+   246→   246→  const handleDelete = () =>
+   247→   247→    confirmDestructive(() => deleteMutation.mutate(selected?.id ?? ''), {
+   248→   248→      title: 'Delete this job?',
+   249→   249→      description:
+   250→   250→        'The job record, logs and output reference will be permanently removed from the UI. Files on disk are not touched.',
+   251→   251→      confirmText: 'Delete',
+   252→   252→      cancelText: 'Keep',
+   253→   253→    });
+   254→   254→
+   255→   255→  // Task 16-c — export the currently filtered + sorted job list. Empty
+   256→   256→  // results surface a `toast.error` so the user understands why nothing
+   257→   257→  // downloaded. Both CSV and JSON use the same filtered/sorted snapshot,
+   258→   258→  // so what you see in the list is exactly what lands in the file.
+   259→   259→  const handleExport = (format: 'csv' | 'json') => {
+   260→   260→    if (sorted.length === 0) {
+   261→   261→      toast.error('No jobs to export — adjust your filters and try again.');
+   262→   262→      return;
+   263→   263→    }
+   264→   264→    if (format === 'csv') {
+   265→   265→      const rows: Record<string, unknown>[] = sorted.map((j) => ({
+   266→   266→        id: j.id,
+   267→   267→        modelType: j.modelType,
+   268→   268→        title: j.title,
+   269→   269→        status: j.status,
+   270→   270→        progress: j.progress,
+   271→   271→        createdAt: j.createdAt,
+   272→   272→        completedAt: j.completedAt ?? '',
+   273→   273→        outDir: j.outDir,
+   274→   274→        cliArgs: j.cliArgs,
+   275→   275→        inputPayload: j.inputPayload,
+   276→   276→      }));
+   277→   277→      downloadCSV(exportFilename('foundry-jobs', 'csv'), rows);
+   278→   278→    } else {
+   279→   279→      downloadJSON(exportFilename('foundry-jobs', 'json'), sorted);
+   280→   280→    }
+   281→   281→    toast.success(
+   282→   282→      `Exported ${sorted.length} job${sorted.length === 1 ? '' : 's'} as ${format.toUpperCase()}`,
+   283→   283→    );
+   284→   284→  };
+   285→   285→
+   286→   286→  return (
+   287→   287→    <div className="space-y-3">
+   288→   288→      <SavedSearchesBar
+   289→   289→        currentQuery={query}
+   290→   290→        currentStatus={statusFilter}
+   291→   291→        currentModelType={modelFilter}
+   292→   292→        currentSortBy={sortBy}
+   293→   293→        currentSortDir={sortDir}
+   294→   294→      />
+   295→   295→      <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
+   296→   296→      {/* Left: jobs list */}
+   297→   297→      <div className="space-y-3">
+   298→   298→        <Card>
+   299→   299→          <CardContent className="input-focus-glow-16e space-y-2 rounded-lg border border-transparent p-3">
+   300→   300→            <div className="relative">
+   301→   301→              <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+   302→   302→              <Input
+   303→   303→                placeholder="Search jobs…"
+   304→   304→                className="h-9 pl-8"
+   305→   305→                value={query}
+   306→   306→                onChange={(e) => setQuery(e.target.value)}
+   307→   307→              />
+   308→   308→            </div>
+   309→   309→            <div className="flex gap-2">
+   310→   310→              <Select value={statusFilter} onValueChange={setStatusFilter}>
+   311→   311→                <SelectTrigger className="h-8 flex-1 text-xs">
+   312→   312→                  <SelectValue placeholder="Status" />
+   313→   313→                </SelectTrigger>
+   314→   314→                <SelectContent>
+   315→   315→                  <SelectItem value="all">All statuses</SelectItem>
+   316→   316→                  <SelectItem value="queued">Queued</SelectItem>
+   317→   317→                  <SelectItem value="running">Running</SelectItem>
+   318→   318→                  <SelectItem value="completed">Completed</SelectItem>
+   319→   319→                  <SelectItem value="failed">Failed</SelectItem>
+   320→   320→                  <SelectItem value="cancelled">Cancelled</SelectItem>
+   321→   321→                </SelectContent>
+   322→   322→              </Select>
+   323→   323→              <Select value={modelFilter} onValueChange={setModelFilter}>
+   324→   324→                <SelectTrigger className="h-8 flex-1 text-xs">
+   325→   325→                  <SelectValue placeholder="Model" />
+   326→   326→                </SelectTrigger>
+   327→   327→                <SelectContent>
+   328→   328→                  <SelectItem value="all">All models</SelectItem>
+   329→   329→                  <SelectItem value="rfd3">RFD3</SelectItem>
+   330→   330→                  <SelectItem value="rfd3na">RFD3NA</SelectItem>
+   331→   331→                  <SelectItem value="rf3">RF3</SelectItem>
+   332→   332→                  <SelectItem value="protein_mpnn">ProteinMPNN</SelectItem>
+   333→   333→                  <SelectItem value="ligand_mpnn">LigandMPNN</SelectItem>
+   334→   334→                  <SelectItem value="soluble_mpnn">SolubleMPNN</SelectItem>
+   335→   335→                </SelectContent>
+   336→   336→              </Select>
+   337→   337→              <DropdownMenu>
+   338→   338→                <DropdownMenuTrigger asChild>
+   339→   339→                  <Button
+   340→   340→                    variant="outline"
+   341→   341→                    size="sm"
+   342→   342→                    className="btn-press-16e h-8 shrink-0 gap-1 px-2.5 text-xs"
+   343→   343→                    aria-label="Export jobs"
+   344→   344→                  >
+   345→   345→                    <Download className="h-3.5 w-3.5" />
+   346→   346→                    Export
+   347→   347→                    <ChevronDown className="h-3 w-3 opacity-60" />
+   348→   348→                  </Button>
+   349→   349→                </DropdownMenuTrigger>
+   350→   350→                <DropdownMenuContent align="end" className="w-52">
+   351→   351→                  <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+   352→   352→                    Export {sorted.length} job{sorted.length === 1 ? '' : 's'}
+   353→   353→                  </DropdownMenuLabel>
+   354→   354→                  <DropdownMenuSeparator />
+   355→   355→                  <DropdownMenuItem
+   356→   356→                    onSelect={() => handleExport('csv')}
+   357→   357→                    disabled={sorted.length === 0}
+   358→   358→                  >
+   359→   359→                    <FileText className="h-3.5 w-3.5" />
+   360→   360→                    Export as CSV
+   361→   361→                  </DropdownMenuItem>
+   362→   362→                  <DropdownMenuItem
+   363→   363→                    onSelect={() => handleExport('json')}
+   364→   364→                    disabled={sorted.length === 0}
+   365→   365→                  >
+   366→   366→                    <FileJson className="h-3.5 w-3.5" />
+   367→   367→                    Export as JSON
+   368→   368→                  </DropdownMenuItem>
+   369→   369→                </DropdownMenuContent>
+   370→   370→              </DropdownMenu>
+   371→   371→            </div>
+   372→   372→          </CardContent>
+   373→   373→        </Card>
+   374→   374→
+   375→   375→        {/* Section divider — subtle visual separation between filter card
+   376→   376→            and the jobs list (Task 16-e polish). */}
+   377→   377→        <div className="section-divider-16e text-[10px] uppercase tracking-wider text-muted-foreground">
+   378→   378→          Jobs
+   379→   379→        </div>
+   380→   380→
+   381→   381→        {jobsQ.isLoading ? (
+   382→   382→          <JobListSkeleton />
+   383→   383→        ) : sorted.length === 0 ? (
+   384→   384→          query ? (
+   385→   385→            <NoSearchResultsEmptyState query={query} onClear={() => setQuery('')} />
+   386→   386→          ) : (
+   387→   387→            <NoJobsEmptyState />
+   388→   388→          )
+   389→   389→        ) : (
+   390→   390→          <Card className="overflow-hidden">
+   391→   391→            <ScrollArea className="scrollbar-thin-16e max-h-[70vh]">
+   392→   392→              {/* Soft top/bottom scroll shadow indicators — fade in when
+   393→   393→                  content overflows above/below the visible region. */}
+   394→   394→              <div className="scroll-shadow-top-15d pointer-events-none sticky top-0" aria-hidden />
+   395→   395→              <div className="divide-y">
+   396→   396→                {sorted.map((job, idx) => (
+   397→   397→                  <button
+   398→   398→                    key={job.id}
+   399→   399→                    onClick={() => setSelectedId(job.id)}
+   400→   400→                    className={cn(
+   401→   401→                      'stagger-fade-17r focus-ring-15d flex w-full flex-col gap-1.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/50',
+   402→   402→                      selectedId === job.id && 'table-row-selected-15d',
+   403→   403→                    )}
+   404→   404→                    style={{ animationDelay: `${Math.min(idx * 30, 300)}ms` }}
+   405→   405→                  >
+   406→   406→                    <div className="flex items-center justify-between gap-2">
+   407→   407→                      <ModelTypeBadge modelType={job.modelType} />
+   408→   408→                      <StatusBadge status={job.status} progress={job.progress} />
+   409→   409→                    </div>
+   410→   410→                    <div className="truncate text-sm font-medium">{job.title}</div>
+   411→   411→                    <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+   412→   412→                      <Clock className="h-3 w-3" />
+   413→   413→                      {new Date(job.createdAt).toLocaleString()}
+   414→   414→                    </div>
+   415→   415→                    {job.status === 'running' && (
+   416→   416→                      <Progress value={job.progress} className="h-1" />
+   417→   417→                    )}
+   418→   418→                  </button>
+   419→   419→                ))}
+   420→   420→              </div>
+   421→   421→              <div className="scroll-shadow-bottom-15d pointer-events-none sticky bottom-0" aria-hidden />
+   422→   422→            </ScrollArea>
+   423→   423→          </Card>
+   424→   424→        )}
+   425→   425→      </div>
+   426→   426→
+   427→   427→      {/* Right: detail */}
+   428→   428→      <div>
+   429→   429→        {!selected ? (
+   430→   430→          <EmptyState
+   431→   431→            icon={ScrollText}
+   432→   432→            title="No job selected"
+   433→   433→            description="Pick a job from the list to see its inputs, live logs, and results."
+   434→   434→          />
+   435→   435→        ) : (
+   436→   436→          <JobDetail
+   437→   437→            job={selected}
+   438→   438→            onCancel={handleCancel}
+   439→   439→            onRerun={() => rerunMutation.mutate(selected.id)}
+   440→   440→            onDelete={handleDelete}
+   441→   441→            isCancelling={cancelMutation.isPending}
+   442→   442→            isRerunning={rerunMutation.isPending}
+   443→   443→            isDeleting={deleteMutation.isPending}
+   444→   444→          />
+   445→   445→        )}
+   446→   446→      </div>
+   447→   447→      {confirmDestructiveDialog}
+   448→   448→      </div>
+   449→   449→    </div>
+   450→   450→  );
+   451→   451→}
+   452→   452→
+   453→   453→function JobDetail({
+   454→   454→  job,
+   455→   455→  onCancel,
+   456→   456→  onRerun,
+   457→   457→  onDelete,
+   458→   458→  isCancelling,
+   459→   459→  isRerunning,
+   460→   460→  isDeleting,
+   461→   461→}: {
+   462→   462→  job: Job;
+   463→   463→  onCancel: () => void;
+   464→   464→  onRerun: () => void;
+   465→   465→  onDelete: () => void;
+   466→   466→  isCancelling: boolean;
+   467→   467→  isRerunning: boolean;
+   468→   468→  isDeleting: boolean;
+   469→   469→}) {
+   470→   470→  const isRunning = job.status === 'running';
+   471→   471→  const useLiveStream = isRunning || job.status === 'queued';
+   472→   472→  const logsQ = useJobPolling(job.id, isRunning);
+   473→   473→  const logs = logsQ.data?.logs ?? job.logs;
+   474→   474→
+   475→   475→  return (
+   476→   476→    <div className="space-y-4">
+   477→   477→      {/* Header card */}
+   478→   478→      <Card className="card-sheen-19r">
+   479→   479→        <CardHeader>
+   480→   480→          <div className="flex flex-wrap items-start justify-between gap-3">
+   481→   481→            <div className="min-w-0">
+   482→   482→              <div className="flex flex-wrap items-center gap-2">
+   483→   483→                <ModelTypeBadge modelType={job.modelType} />
+   484→   484→                <StatusBadge status={job.status} progress={job.progress} />
+   485→   485→                <span className="text-[11px] text-muted-foreground">
+   486→   486→                  created {timeAgo(job.createdAt)}
+   487→   487→                </span>
+   488→   488→              </div>
+   489→   489→              <CardTitle className="mt-2 text-lg">{job.title}</CardTitle>
+   490→   490→              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+   491→   491→                <span className="font-mono">{job.outDir}</span>
+   492→   492→                {job.startedAt && (
+   493→   493→                  <span>· started {timeAgo(job.startedAt)}</span>
+   494→   494→                )}
+   495→   495→                {job.completedAt && (
+   496→   496→                  <span>· finished {timeAgo(job.completedAt)}</span>
+   497→   497→                )}
+   498→   498→              </div>
+   499→   499→            </div>
+   500→   500→            <div className="flex flex-wrap items-center gap-1.5">
+   501→   501→              {isRunning && (
+   502→   502→                <Button
+   503→   503→                  variant="outline"
+   504→   504→                  size="sm"
+   505→   505→                  onClick={onCancel}
+   506→   506→                  disabled={isCancelling}
+   507→   507→                  className="btn-press-16e text-destructive"
+   508→   508→                >
+   509→   509→                  <StopCircle className="mr-1.5 h-3.5 w-3.5" />
+   510→   510→                  Cancel
+   511→   511→                </Button>
+   512→   512→              )}
+   513→   513→              {(job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') && (
+   514→   514→                <Button variant="outline" size="sm" onClick={onRerun} disabled={isRerunning} className="btn-press-16e">
+   515→   515→                  {isRerunning ? (
+   516→   516→                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+   517→   517→                  ) : (
+   518→   518→                    <PlayCircle className="mr-1.5 h-3.5 w-3.5" />
+   519→   519→                  )}
+   520→   520→                  Re-run
+   521→   521→                </Button>
+   522→   522→              )}
+   523→   523→              <Button
+   524→   524→                variant="ghost"
+   525→   525→                size="sm"
+   526→   526→                onClick={onDelete}
+   527→   527→                disabled={isDeleting}
+   528→   528→                className="btn-press-16e text-destructive hover:bg-destructive/10"
+   529→   529→              >
+   530→   530→                <Trash2 className="h-3.5 w-3.5" />
+   531→   531→              </Button>
+   532→   532→            </div>
+   533→   533→          </div>
+   534→   534→        </CardHeader>
+   535→   535→        {isRunning && (
+   536→   536→          <CardContent className="pt-0">
+   537→   537→            <div className="space-y-1.5">
+   538→   538→              <div className="flex items-center justify-between text-xs">
+   539→   539→                <span className="text-muted-foreground">Progress</span>
+   540→   540→                <span className="font-mono">{job.progress}%</span>
+   541→   541→              </div>
+   542→   542→              <Progress value={job.progress} />
+   543→   543→            </div>
+   544→   544→          </CardContent>
+   545→   545→        )}
+   546→   546→      </Card>
+   547→   547→
+   548→   548→      {/* Tabs: Logs / Input / Result */}
+   549→   549→      <Tabs defaultValue="logs">
+   550→   550→        <TabsList className="grid w-full grid-cols-3">
+   551→   551→          <TabsTrigger value="logs" className="tab-underline-16e gap-1.5">
+   552→   552→            <ScrollText className="h-3.5 w-3.5" /> Logs
+   553→   553→          </TabsTrigger>
+   554→   554→          <TabsTrigger value="input" className="tab-underline-16e gap-1.5">
+   555→   555→            <FileJson className="h-3.5 w-3.5" /> Input
+   556→   556→          </TabsTrigger>
+   557→   557→          <TabsTrigger value="result" className="tab-underline-16e gap-1.5">
+   558→   558→            <CheckCircle2 className="h-3.5 w-3.5" /> Result
+   559→   559→          </TabsTrigger>
+   560→   560→        </TabsList>
+   561→   561→
+   562→   562→        {/* Logs */}
+   563→   563→        <TabsContent value="logs">
+   564→   564→          {useLiveStream ? (
+   565→   565→            <LiveLogStream
+   566→   566→              jobId={job.id}
+   567→   567→              modelType={job.modelType}
+   568→   568→              initialLogs={logs}
+   569→   569→            />
+   570→   570→          ) : (
+   571→   571→            <Card>
+   572→   572→              <CardContent className="p-0">
+   573→   573→                <div className="flex items-center justify-between border-b px-4 py-2">
+   574→   574→                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+   575→   575→                    <span className="font-mono">$ {job.modelType} design</span>
+   576→   576→                    {isRunning && (
+   577→   577→                      <Badge variant="outline" className="gap-1 border-primary/30 bg-primary/10 text-primary">
+   578→   578→                        <Loader2 className="h-3 w-3 animate-spin" /> streaming
+   579→   579→                      </Badge>
+   580→   580→                    )}
+   581→   581→                  </div>
+   582→   582→                  <Button
+   583→   583→                    variant="ghost"
+   584→   584→                    size="sm"
+   585→   585→                    className="h-7 text-xs"
+   586→   586→                    onClick={() => {
+   587→   587→                      navigator.clipboard.writeText(logs);
+   588→   588→                      toast.success('Logs copied');
+   589→   589→                    }}
+   590→   590→                  >
+   591→   591→                    <ArrowDownToLine className="mr-1 h-3 w-3" /> Copy
+   592→   592→                  </Button>
+   593→   593→                </div>
+   594→   594→                <ScrollArea className="h-[420px] scrollbar-thin">
+   595→   595→                  {logs ? (
+   596→   596→                    <pre className="relative whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-foreground/90 scanlines">
+   597→   597→                      {logs}
+   598→   598→                    </pre>
+   599→   599→                  ) : (
+   600→   600→                    <div className="p-4">
+   601→   601→                      <LogsSkeleton />
+   602→   602→                    </div>
+   603→   603→                  )}
+   604→   604→                </ScrollArea>
+   605→   605→              </CardContent>
+   606→   606→            </Card>
+   607→   607→          )}
+   608→   608→        </TabsContent>
+   609→   609→
+   610→   610→        {/* Input */}
+   611→   611→        <TabsContent value="input">
+   612→   612→          <div className="grid gap-3 lg:grid-cols-2">
+   613→   613→            <Card>
+   614→   614→              <CardHeader>
+   615→   615→                <CardTitle className="text-sm">Input payload</CardTitle>
+   616→   616→              </CardHeader>
+   617→   617→              <CardContent>
+   618→   618→                <JsonEditor
+   619→   619→                  value={prettyJson(job.inputPayload)}
+   620→   620→                  onChange={() => {}}
+   621→   621→                  readOnly
+   622→   622→                  minHeight={280}
+   623→   623→                  ariaLabel="job input payload"
+   624→   624→                />
+   625→   625→              </CardContent>
+   626→   626→            </Card>
+   627→   627→            <Card>
+   628→   628→              <CardHeader>
+   629→   629→                <CardTitle className="text-sm">CLI invocation</CardTitle>
+   630→   630→              </CardHeader>
+   631→   631→              <CardContent className="space-y-3">
+   632→   632→                <div>
+   633→   633→                  <div className="mb-1 text-[11px] uppercase tracking-wider text-muted-foreground">
+   634→   634→                    Hydra overrides
+   635→   635→                  </div>
+   636→   636→                  <JsonEditor
+   637→   637→                    value={job.cliArgs || '(none)'}
+   638→   638→                    onChange={() => {}}
+   639→   639→                    language="bash"
+   640→   640→                    readOnly
+   641→   641→                    minHeight={120}
+   642→   642→                    ariaLabel="job cli args"
+   643→   643→                  />
+   644→   644→                </div>
+   645→   645→                <div>
+   646→   646→                  <div className="mb-1 text-[11px] uppercase tracking-wider text-muted-foreground">
+   647→   647→                    Full command
+   648→   648→                  </div>
+   649→   649→                  <pre className="overflow-x-auto rounded-md border bg-muted/30 p-3 font-mono text-xs">
+   650→   650→                    {buildFullCommand(job)}
+   651→   651→                  </pre>
+   652→   652→                </div>
+   653→   653→                <div className="grid grid-cols-2 gap-2 text-xs">
+   654→   654→                  <div className="rounded-md border p-2">
+   655→   655→                    <div className="text-[10px] uppercase text-muted-foreground">Out dir</div>
+   656→   656→                    <div className="truncate font-mono">{job.outDir}</div>
+   657→   657→                  </div>
+   658→   658→                  <div className="rounded-md border p-2">
+   659→   659→                    <div className="text-[10px] uppercase text-muted-foreground">Model</div>
+   660→   660→                    <div className="font-mono">{job.modelType}</div>
+   661→   661→                  </div>
+   662→   662→                </div>
+   663→   663→              </CardContent>
+   664→   664→            </Card>
+   665→   665→          </div>
+   666→   666→        </TabsContent>
+   667→   667→
+   668→   668→        {/* Result */}
+   669→   669→        <TabsContent value="result">
+   670→   670→          {!job.result ? (
+   671→   671→            <EmptyState
+   672→   672→              icon={CheckCircle2}
+   673→   673→              title="No result yet"
+   674→   674→              description={isRunning ? 'Job is still running…' : 'Run the job to see results.'}
+   675→   675→            />
+   676→   676→          ) : (
+   677→   677→            <JobResultPanel job={job} />
+   678→   678→          )}
+   679→   679→        </TabsContent>
+   680→   680→      </Tabs>
+   681→   681→
+   682→   682→      {/* Task 19-d — dotted divider between the logs/metrics Tabs section
+   683→   683→          and the Tags & Notes annotation surface. */}
+   684→   684→      <hr className="divider-dots-19r" aria-hidden />
+   685→   685→
+   686→   686→      {/* Task 19-c — Tags & Notes panel. Sits AFTER the logs/metrics
+   687→   687→          (Tabs) section and BEFORE the outer JobDetail wrapper closes
+   688→   688→          so the action buttons in the header card remain visually
+   689→   689→          separated from the annotation surface. */}
+   690→   690→      <JobTagsNotes jobId={job.id} className="mt-4" />
+   691→   691→    </div>
+   692→   692→  );
+   693→   693→}
+   694→   694→
+   695→   695→function JobResultPanel({ job }: { job: Job }) {
+   696→   696→  const r = job.result!;
+   697→   697→  const isMpnn =
+   698→   698→    job.modelType === 'protein_mpnn' ||
+   699→   699→    job.modelType === 'ligand_mpnn' ||
+   700→   700→    job.modelType === 'soluble_mpnn';
+   701→   701→  return (
+   702→   702→    <div className="space-y-4">
+   703→   703→      {/* Summary card with metrics + sparklines */}
+   704→   704→      <Card>
+   705→   705→        <CardHeader>
+   706→   706→          <div className="flex items-center justify-between gap-2">
+   707→   707→            <CardTitle className="flex items-center gap-2 text-sm">
+   708→   708→              <Activity className="h-4 w-4 text-primary" />
+   709→   709→              Summary
+   710→   710→            </CardTitle>
+   711→   711→            <Badge variant="outline" className="text-[10px]">
+   712→   712→              {r.durationSec.toFixed(1)}s
+   713→   713→              {typeof r.seed === 'number' && r.seed > 0 && ` · seed ${r.seed}`}
+   714→   714→              {typeof r.sampleCount === 'number' && ` · ${r.sampleCount} samples`}
+   715→   715→            </Badge>
+   716→   716→          </div>
+   717→   717→          <CardDescription className="text-xs text-muted-foreground">{r.summary}</CardDescription>
+   718→   718→        </CardHeader>
+   719→   719→        <CardContent className="space-y-3">
+   720→   720→          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+   721→   721→            {r.metrics.map((m, i) => {
+   722→   722→              // Pull a per-metric sparkline if available
+   723→   723→              const trace = r.metricTrace?.[i]?.values;
+   724→   724→              return (
+   725→   725→                <div
+   726→   726→                  key={m.label}
+   727→   727→                  className="group relative overflow-hidden rounded-md border bg-muted/30 p-2.5 transition-colors hover:bg-muted/50"
+   728→   728→                >
+   729→   729→                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+   730→   730→                    {m.label}
+   731→   731→                  </div>
+   732→   732→                  <div className="metric-value-glow-15d mt-0.5 text-lg font-semibold tabular-nums">{m.value}</div>
+   733→   733→                  {m.hint && <div className="text-[10px] text-muted-foreground">{m.hint}</div>}
+   734→   734→                  {trace && trace.length > 1 && (
+   735→   735→                    <div className="mt-1.5 h-7 opacity-80">
+   736→   736→                      <Sparkline
+   737→   737→                        data={trace}
+   738→   738→                        height={28}
+   739→   739→                        color="var(--primary)"
+   740→   740→                        showDots
+   741→   741→                        strokeWidth={1.2}
+   742→   742→                        ariaLabel={`${m.label} trace`}
+   743→   743→                      />
+   744→   744→                    </div>
+   745→   745→                  )}
+   746→   746→                </div>
+   747→   747→              );
+   748→   748→            })}
+   749→   749→          </div>
+   750→   750→          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+   751→   751→            <span className="flex items-center gap-1">
+   752→   752→              <Clock className="h-3 w-3" /> Duration:{' '}
+   753→   753→              <span className="font-mono">{r.durationSec.toFixed(1)}s</span>
+   754→   754→            </span>
+   755→   755→            {typeof r.seed === 'number' && (
+   756→   756→              <span>Seed: <span className="font-mono">{r.seed}</span></span>
+   757→   757→            )}
+   758→   758→            {typeof r.sampleCount === 'number' && (
+   759→   759→              <span>Samples: <span className="font-mono">{r.sampleCount}</span></span>
+   760→   760→            )}
+   761→   761→          </div>
+   762→   762→        </CardContent>
+   763→   763→      </Card>
+   764→   764→
+   765→   765→      {/* Per-residue confidence trace for RF3 */}
+   766→   766→      {r.confidenceTrace && r.confidenceTrace.length > 0 && (
+   767→   767→        <Card>
+   768→   768→          <CardHeader>
+   769→   769→            <div className="flex items-center justify-between gap-2">
+   770→   770→              <CardTitle className="flex items-center gap-2 text-sm">
+   771→   771→                <TrendingUp className="h-4 w-4 text-primary" />
+   772→   772→                Per-residue pLDDT trace
+   773→   773→              </CardTitle>
+   774→   774→              <Badge variant="outline" className="text-[10px]">
+   775→   775→                {r.confidenceTrace.length} residues · mean{' '}
+   776→   776→                {(
+   777→   777→                  r.confidenceTrace.reduce((a, b) => a + b, 0) / r.confidenceTrace.length
+   778→   778→                ).toFixed(1)}
+   779→   779→              </Badge>
+   780→   780→            </div>
+   781→   781→            <CardDescription className="text-xs">
+   782→   782→              Per-residue confidence (0–100). Higher = more confident. Hover for value.
+   783→   783→            </CardDescription>
+   784→   784→          </CardHeader>
+   785→   785→          <CardContent>
+   786→   786→            <div className="h-28 w-full">
+   787→   787→              <Sparkline
+   788→   788→                data={r.confidenceTrace}
+   789→   789→                height={112}
+   790→   790→                color="var(--primary)"
+   791→   791→                showGrid
+   792→   792→                strokeWidth={1.4}
+   793→   793→                ariaLabel="per-residue pLDDT"
+   794→   794→              />
+   795→   795→            </div>
+   796→   796→            <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
+   797→   797→              <span>N-term</span>
+   798→   798→              <span>residue index</span>
+   799→   799→              <span>C-term</span>
+   800→   800→            </div>
+   801→   801→          </CardContent>
+   802→   802→        </Card>
+   803→   803→      )}
+   804→   804→
+   805→   805→      {/* Sequences for MPNN-family jobs */}
+   806→   806→      {isMpnn && r.sequences && r.sequences.length > 0 && (
+   807→   807→        <Card>
+   808→   808→          <CardHeader>
+   809→   809→            <CardTitle className="flex items-center gap-2 text-sm">
+   810→   810→              <Boxes className="h-4 w-4 text-primary" />
+   811→   811→              Designed sequences
+   812→   812→            </CardTitle>
+   813→   813→            <CardDescription className="text-xs">
+   814→   814→              {r.sequences.length} sequences sampled at T=0.1. Hover any residue for its
+   815→   815→              classification.
+   816→   816→            </CardDescription>
+   817→   817→          </CardHeader>
+   818→   818→          <CardContent>
+   819→   819→            <SequenceViewer
+   820→   820→              rows={r.sequences.map((s, i) => ({
+   821→   821→                id: s.label + i,
+   822→   822→                label: s.label,
+   823→   823→                sequence: s.sequence,
+   824→   824→                description: s.description,
+   825→   825→              }))}
+   826→   826→              title="Sampled sequences"
+   827→   827→              wrapWidth={50}
+   828→   828→              rulerEvery={10}
+   829→   829→            />
+   830→   830→          </CardContent>
+   831→   831→        </Card>
+   832→   832→      )}
+   833→   833→
+   834→   834→      {/* Output files */}
+   835→   835→      <Card>
+   836→   836→        <CardHeader>
+   837→   837→          <CardTitle className="text-sm">Output files</CardTitle>
+   838→   838→        </CardHeader>
+   839→   839→        <CardContent className="space-y-1.5">
+   840→   840→          {r.outputFiles.map((f) => (
+   841→   841→            <div
+   842→   842→              key={f.name}
+   843→   843→              className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 transition-colors hover:bg-muted/50"
+   844→   844→            >
+   845→   845→              <div className="flex min-w-0 items-center gap-2">
+   846→   846→                <FileIcon kind={f.kind} />
+   847→   847→                <span className="truncate font-mono text-xs">{f.name}</span>
+   848→   848→              </div>
+   849→   849→              <div className="flex items-center gap-2">
+   850→   850→                <Badge variant="outline" className="text-[10px] uppercase">{f.kind}</Badge>
+   851→   851→                <span className="text-[10px] text-muted-foreground">{formatBytes(f.sizeBytes)}</span>
+   852→   852→                <Button variant="ghost" size="icon" className="h-6 w-6" aria-label="Download">
+   853→   853→                  <Download className="h-3 w-3" />
+   854→   854→                </Button>
+   855→   855→              </div>
+   856→   856→            </div>
+   857→   857→          ))}
+   858→   858→        </CardContent>
+   859→   859→      </Card>
+   860→   860→
+   861→   861→      {/* Real 3D structure viewer */}
+   862→   862→      {job.outputStructure && (
+   863→   863→        <Card>
+   864→   864→          <CardHeader>
+   865→   865→            <div className="flex items-center justify-between gap-2">
+   866→   866→              <div>
+   867→   867→                <CardTitle className="flex items-center gap-2 text-sm">
+   868→   868→                  <Boxes className="h-4 w-4 text-primary" />
+   869→   869→                  3D structure preview
+   870→   870→                </CardTitle>
+   871→   871→                <CardDescription className="mt-0.5 text-[11px]">
+   872→   872→                  Rendered with 3Dmol.js. Drag to rotate, scroll to zoom, shift+drag to pan.
+   873→   873→                </CardDescription>
+   874→   874→              </div>
+   875→   875→              <Badge variant="outline" className="text-[10px]">
+   876→   876→                {job.outputStructure.split('.').pop()?.toUpperCase() ?? 'CIF'}
+   877→   877→              </Badge>
+   878→   878→            </div>
+   879→   879→          </CardHeader>
+   880→   880→          <CardContent>
+   881→   881→            <StructureViewer
+   882→   882→              data={SAMPLE_CIF}
+   883→   883→              format="cif"
+   884→   884→              style="cartoon"
+   885→   885→              colorBy="spectrum"
+   886→   886→              height={380}
+   887→   887→              filename={job.outputStructure.split('/').pop() ?? 'model.cif'}
+   888→   888→            />
+   889→   889→            <p className="mt-2 text-[11px] text-muted-foreground">
+   890→   890→              <span className="font-medium">Note:</span> In a production deployment, the
+   891→   891→              CIF/PDB bytes are streamed from <code className="font-mono">{job.outputStructure}</code>{' '}
+   892→   892→              on disk. This preview uses a representative sample structure.
+   893→   893→            </p>
+   894→   894→          </CardContent>
+   895→   895→        </Card>
+   896→   896→      )}
+   897→   897→    </div>
+   898→   898→  );
+   899→   899→}
+   900→   900→
+   901→   901→function FileIcon({ kind }: { kind: 'cif' | 'csv' | 'json' | 'pdb' | 'log' | 'txt' }) {
+   902→   902→  if (kind === 'cif' || kind === 'pdb') return <FileText className="h-3.5 w-3.5 text-primary" />;
+   903→   903→  if (kind === 'csv') return <FileText className="h-3.5 w-3.5 text-chart-2" />;
+   904→   904→  if (kind === 'json') return <FileJson className="h-3.5 w-3.5 text-chart-3" />;
+   905→   905→  return <FileText className="h-3.5 w-3.5 text-muted-foreground" />;
+   906→   906→}
+   907→   907→
+   908→   908→function buildFullCommand(job: Job): string {
+   909→   909→  const base =
+   910→   910→    job.modelType === 'rf3'
+   911→   911→      ? 'rf3 fold'
+   912→   912→      : job.modelType === 'rfd3' || job.modelType === 'rfd3na'
+   913→   913→        ? 'rfd3 design'
+   914→   914→        : job.modelType === 'ligand_mpnn'
+   915→   915→          ? 'ligandmpnn'
+   916→   916→          : 'mpnn';
+   917→   917→  const args = job.cliArgs
+   918→   918→    .split('\n')
+   919→   919→    .map((l) => l.trim())
+   920→   920→    .filter(Boolean)
+   921→   921→    .join(' ');
+   922→   922→  return `${base} out_dir=${job.outDir}${args ? ' ' + args : ''}`;
+   923→   923→}
+   924→   924→
+   925→   925→function prettyJson(s: string): string {
+   926→   926→  try {
+   927→   927→    return JSON.stringify(JSON.parse(s), null, 2);
+   928→   928→  } catch {
+   929→   929→    return s;
+   930→   930→  }
+   931→   931→}
+   932→   932→
+   933→   933→function timeAgo(iso: string): string {
+   934→   934→  const d = new Date(iso).getTime();
+   935→   935→  const sec = Math.floor((Date.now() - d) / 1000);
+   936→   936→  if (sec < 60) return `${sec}s ago`;
+   937→   937→  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+   938→   938→  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+   939→   939→  return new Date(iso).toLocaleDateString();
+   940→   940→}
+   941→   941→
+   942→   942→function formatBytes(n: number): string {
+   943→   943→  if (n < 1024) return `${n} B`;
+   944→   944→  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+   945→   945→  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+   946→   946→}
+   947→   947→

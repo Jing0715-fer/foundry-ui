@@ -1,0 +1,706 @@
+     1→'use client';
+     2→
+     3→import * as React from 'react';
+     4→import {
+     5→  AlertTriangle,
+     6→  Check,
+     7→  Cpu,
+     8→  FileCog,
+     9→  FolderTree,
+    10→  Home,
+    11→  Info,
+    12→  LayoutGrid,
+    13→  Palette,
+    14→  PanelLeft,
+    15→  Pipette,
+    16→  RotateCcw,
+    17→  Save,
+    18→  Sparkles,
+    19→  Terminal,
+    20→  Type,
+    21→} from 'lucide-react';
+    22→import { useAppStore } from '@/lib/store';
+    23→import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+    24→import { Input } from '@/components/ui/input';
+    25→import { Label } from '@/components/ui/label';
+    26→import { Button } from '@/components/ui/button';
+    27→import { Badge } from '@/components/ui/badge';
+    28→import { Switch } from '@/components/ui/switch';
+    29→import { SectionTitle, Stat } from '@/components/shared/ui';
+    30→import { toast } from 'sonner';
+    31→import {
+    32→  Select,
+    33→  SelectContent,
+    34→  SelectItem,
+    35→  SelectTrigger,
+    36→  SelectValue,
+    37→} from '@/components/ui/select';
+    38→import {
+    39→  AlertDialog,
+    40→  AlertDialogAction,
+    41→  AlertDialogCancel,
+    42→  AlertDialogContent,
+    43→  AlertDialogDescription,
+    44→  AlertDialogFooter,
+    45→  AlertDialogHeader,
+    46→  AlertDialogTitle,
+    47→  AlertDialogTrigger,
+    48→} from '@/components/ui/alert-dialog';
+    49→import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+    50→import { cn } from '@/lib/utils';
+    51→import {
+    52→  ACCENT_PRESETS,
+    53→  DEFAULT_PREFERENCES,
+    54→  applyPreferencesToDOM,
+    55→  type AccentColor,
+    56→  type DefaultModel,
+    57→  type Density,
+    58→  type FontSize,
+    59→  type LandingView,
+    60→  type UserPreferences,
+    61→} from '@/lib/preferences';
+    62→import {
+    63→  usePreferences,
+    64→  useResetPreferences,
+    65→  useUpdatePreferences,
+    66→} from '@/hooks/use-preferences';
+    67→import { PreferencesExportImport } from '@/components/preferences-export-import';
+    68→
+    69→export function SettingsView() {
+    70→  const { checkpointDir, setCheckpointDir } = useAppStore();
+    71→  const [dir, setDir] = React.useState(checkpointDir);
+    72→  const [envVars, setEnvVars] = React.useState({
+    73→    FOUNDRY_CHECKPOINT_DIRS: '~/.foundry/checkpoints',
+    74→    HBPLUS_PATH: '/usr/local/bin/hbplus',
+    75→    PDB_MIRROR: '/data/pdb',
+    76→    CCD_PATH: '/data/ccd',
+    77→  });
+    78→  const [useGpu, setUseGpu] = React.useState(true);
+    79→  const [dumpTraj, setDumpTraj] = React.useState(false);
+    80→  const [earlyStop, setEarlyStop] = React.useState(true);
+    81→
+    82→  return (
+    83→    <div className="space-y-6">
+    84→      <PreferencesSection />
+    85→      <PreferencesExportImport />
+    86→      <hr className="divider-dots-19r" aria-hidden />
+    87→      <div className="grid gap-3 sm:grid-cols-3">
+    88→        <Stat label="Checkpoint dir" value={<span className="font-mono text-xs">{dir}</span>} icon={FolderTree} />
+    89→        <Stat label="Env vars" value={Object.keys(envVars).length} icon={FileCog} />
+    90→        <Stat label="Device" value={useGpu ? 'CUDA' : 'CPU'} icon={Terminal} />
+    91→      </div>
+    92→
+    93→      <Card>
+    94→        <CardHeader>
+    95→          <CardTitle className="text-sm">Checkpoint directory</CardTitle>
+    96→          <CardDescription>
+    97→            Where Foundry looks for downloaded weights. Mirrors <code className="font-mono">--checkpoint-dir</code> and{' '}
+    98→            <code className="font-mono">$FOUNDRY_CHECKPOINT_DIRS</code>.
+    99→          </CardDescription>
+   100→        </CardHeader>
+   101→        <CardContent className="space-y-3">
+   102→          <div className="input-focus-glow-16e flex gap-2 rounded-md border border-transparent">
+   103→            <Input value={dir} onChange={(e) => setDir(e.target.value)} className="font-mono text-sm" />
+   104→            <Button
+   105→              onClick={() => {
+   106→                setCheckpointDir(dir);
+   107→                toast.success('Checkpoint directory updated', { description: dir });
+   108→              }}
+   109→              className="btn-press-16e"
+   110→            >
+   111→              <Save className="mr-1.5 h-3.5 w-3.5" /> Save
+   112→            </Button>
+   113→          </div>
+   114→          <div className="flex flex-wrap gap-2">
+   115→            {['~/.foundry/checkpoints', '/data/ckpts', '/mnt/gpu/foundry'].map((p) => (
+   116→              <Button
+   117→                key={p}
+   118→                variant="outline"
+   119→                size="sm"
+   120→                className="btn-press-16e h-7 font-mono text-[11px]"
+   121→                onClick={() => setDir(p)}
+   122→              >
+   123→                {p}
+   124→              </Button>
+   125→            ))}
+   126→          </div>
+   127→        </CardContent>
+   128→      </Card>
+   129→
+   130→      <Card>
+   131→        <CardHeader>
+   132→          <CardTitle className="text-sm">Environment variables</CardTitle>
+   133→          <CardDescription>These map to <code className="font-mono">foundry/.env</code> in the CLI.</CardDescription>
+   134→        </CardHeader>
+   135→        <CardContent className="space-y-3">
+   136→          {Object.entries(envVars).map(([k, v]) => (
+   137→            <div key={k} className="input-focus-glow-16e grid items-center gap-2 rounded-md border border-transparent sm:grid-cols-[260px_1fr]">
+   138→              <Label className="font-mono text-xs">{k}</Label>
+   139→              <Input
+   140→                value={v}
+   141→                onChange={(e) => setEnvVars((s) => ({ ...s, [k]: e.target.value }))}
+   142→                className="font-mono text-xs"
+   143→              />
+   144→            </div>
+   145→          ))}
+   146→          <Button
+   147→            variant="outline"
+   148→            size="sm"
+   149→            className="btn-press-16e"
+   150→            onClick={() => toast.success('Environment saved (simulated)')}
+   151→          >
+   152→            <Check className="mr-1.5 h-3.5 w-3.5" /> Save env
+   153→          </Button>
+   154→        </CardContent>
+   155→      </Card>
+   156→
+   157→      <Card>
+   158→        <CardHeader>
+   159→          <CardTitle className="text-sm">Inference defaults</CardTitle>
+   160→          <CardDescription>Applied to new jobs unless overridden in the designer.</CardDescription>
+   161→        </CardHeader>
+   162→        <CardContent className="space-y-4">
+   163→          <ToggleRow
+   164→            label="Use GPU (CUDA)"
+   165→            description="Off falls back to CPU. Apple Silicon uses MPS automatically."
+   166→            checked={useGpu}
+   167→            onChange={setUseGpu}
+   168→          />
+   169→          <ToggleRow
+   170→            label="Dump trajectories (RFD3)"
+   171→            description="Save trajectory structures for debugging & GIFs. Large files."
+   172→            checked={dumpTraj}
+   173→            onChange={setDumpTraj}
+   174→          />
+   175→          <ToggleRow
+   176→            label="RF3 early stopping"
+   177→            description="Stop early if pLDDT below threshold to save compute."
+   178→            checked={earlyStop}
+   179→            onChange={setEarlyStop}
+   180→          />
+   181→        </CardContent>
+   182→      </Card>
+   183→
+   184→      <Card className="border-dashed bg-muted/30">
+   185→        <CardContent className="p-4 text-xs text-muted-foreground">
+   186→          <Badge variant="outline" className="mb-2">Simulation notice</Badge>
+   187→          <p>
+   188→            This UI mirrors the Foundry CLI surface but executes jobs in a simulated runtime. Wire these settings to a
+   189→            real Foundry installation by replacing the API handlers in <code className="font-mono">/api/jobs/[id]/run</code>{' '}
+   190→            with <code className="font-mono">child_process.execFile('rfd3', [...])</code> (or the relevant model CLI).
+   191→          </p>
+   192→        </CardContent>
+   193→      </Card>
+   194→    </div>
+   195→  );
+   196→}
+   197→
+   198→function ToggleRow({
+   199→  label,
+   200→  description,
+   201→  checked,
+   202→  onChange,
+   203→}: {
+   204→  label: string;
+   205→  description: string;
+   206→  checked: boolean;
+   207→  onChange: (v: boolean) => void;
+   208→}) {
+   209→  return (
+   210→    <div className="flex items-start justify-between gap-4">
+   211→      <div>
+   212→        <div className="text-sm font-medium">{label}</div>
+   213→        <div className="text-xs text-muted-foreground">{description}</div>
+   214→      </div>
+   215→      <Switch checked={checked} onCheckedChange={onChange} />
+   216→    </div>
+   217→  );
+   218→}
+   219→
+   220→/* ============================================================
+   221→   Task 14-d — Preferences section
+   222→   ============================================================ */
+   223→
+   224→const ACCENT_KEYS: AccentColor[] = ['emerald', 'teal', 'rose', 'amber', 'violet', 'orange', 'cyan'];
+   225→
+   226→const LANDING_VIEW_OPTIONS: { value: LandingView; label: string }[] = [
+   227→  { value: 'overview', label: 'Overview' },
+   228→  { value: 'jobs', label: 'Jobs' },
+   229→  { value: 'analytics', label: 'Analytics' },
+   230→  { value: 'timeline', label: 'Timeline' },
+   231→  { value: 'compare', label: 'Compare Jobs' },
+   232→  { value: 'pipeline', label: 'Pipeline Builder' },
+   233→  { value: 'lineage', label: 'Lineage' },
+   234→  { value: 'models', label: 'Checkpoints' },
+   235→  { value: 'rfd3', label: 'RFD3 Designer' },
+   236→  { value: 'rf3', label: 'RF3 Folder' },
+   237→  { value: 'mpnn', label: 'MPNN Designer' },
+   238→  { value: 'docs', label: 'Docs & Examples' },
+   239→  { value: 'settings', label: 'Settings' },
+   240→];
+   241→
+   242→const DEFAULT_MODEL_OPTIONS: { value: DefaultModel; label: string }[] = [
+   243→  { value: 'rfd3', label: 'RFD3' },
+   244→  { value: 'rf3', label: 'RF3' },
+   245→  { value: 'protein_mpnn', label: 'ProteinMPNN' },
+   246→  { value: 'ligand_mpnn', label: 'LigandMPNN' },
+   247→  { value: 'soluble_mpnn', label: 'SolubleMPNN' },
+   248→];
+   249→
+   250→function PreferencesSection() {
+   251→  const prefs = usePreferences();
+   252→  const update = useUpdatePreferences();
+   253→  const reset = useResetPreferences();
+   254→  const [resetOpen, setResetOpen] = React.useState(false);
+   255→
+   256→  return (
+   257→    <Card className="card-glow-16e hover-lift-card-19r animate-fade-in-up overflow-hidden">
+   258→      <CardHeader>
+   259→        <div className="flex flex-wrap items-center justify-between gap-3">
+   260→          <div className="flex items-center gap-3">
+   261→            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+   262→              <Palette className="h-4 w-4" />
+   263→            </div>
+   264→            <div>
+   265→              <CardTitle className="gradient-text-16e text-base">Preferences</CardTitle>
+   266→              <CardDescription>
+   267→                Customize the UI to your liking. Changes are saved automatically.
+   268→              </CardDescription>
+   269→            </div>
+   270→          </div>
+   271→          <LivePreviewBadge />
+   272→        </div>
+   273→      </CardHeader>
+   274→      <CardContent>
+   275→        <div className="stagger-children divide-y">
+   276→          {/* Accent color picker */}
+   277→          <PrefRow
+   278→            icon={Palette}
+   279→            label="Accent color"
+   280→            description="Overrides the primary color across buttons, links, badges and active states."
+   281→          >
+   282→            <div className="flex flex-wrap items-center gap-2">
+   283→              {ACCENT_KEYS.map((c) => {
+   284→                const preset = ACCENT_PRESETS[c];
+   285→                const selected = prefs.accent === c;
+   286→                return (
+   287→                  <button
+   288→                    key={c}
+   289→                    type="button"
+   290→                    onClick={() => update({ accent: c, customAccent: undefined })}
+   291→                    className={cn(
+   292→                      'relative h-8 w-8 rounded-full border-2 border-white shadow-sm transition-transform hover:scale-110 focus-visible:outline-none dark:border-card',
+   293→                      selected && 'ring-2 ring-offset-2 ring-primary',
+   294→                      prefs.customAccent && 'opacity-50 hover:opacity-100',
+   295→                    )}
+   296→                    style={{ backgroundColor: preset.swatch }}
+   297→                    aria-label={preset.label}
+   298→                    aria-pressed={selected}
+   299→                    title={preset.label}
+   300→                  >
+   301→                    {selected && <Check className="absolute inset-0 m-auto h-4 w-4 text-white drop-shadow-sm" />}
+   302→                  </button>
+   303→                );
+   304→              })}
+   305→              {prefs.customAccent && (
+   306→                <Badge
+   307→                  variant="secondary"
+   308→                  className="ml-1 gap-1 border-primary/30 bg-primary/10 text-primary"
+   309→                  title="A custom color is overriding the preset selection above."
+   310→                >
+   311→                  <Pipette className="h-3 w-3" /> Custom
+   312→                </Badge>
+   313→              )}
+   314→              <button
+   315→                type="button"
+   316→                onClick={() => update({ accent: DEFAULT_PREFERENCES.accent, customAccent: undefined })}
+   317→                className="ml-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+   318→              >
+   319→                Reset to default
+   320→              </button>
+   321→            </div>
+   322→          </PrefRow>
+   323→
+   324→          {/* Custom accent color (Task 16-d) */}
+   325→          <PrefRow
+   326→            icon={Pipette}
+   327→            label="Custom color"
+   328→            description="Define your own accent color. Live preview updates instantly; click Apply to persist."
+   329→          >
+   330→            <CustomColorControls prefs={prefs} update={update} />
+   331→          </PrefRow>
+   332→
+   333→          {/* Density toggle */}
+   334→          <PrefRow
+   335→            icon={LayoutGrid}
+   336→            label="Density"
+   337→            description="Compact shrinks card paddings, gaps and body text for power-users."
+   338→          >
+   339→            <ToggleGroup
+   340→              type="single"
+   341→              value={prefs.density}
+   342→              onValueChange={(v) => {
+   343→                if (v === 'compact' || v === 'comfortable') update({ density: v as Density });
+   344→              }}
+   345→            >
+   346→              <ToggleGroupItem value="compact" aria-label="Compact density">
+   347→                Compact
+   348→              </ToggleGroupItem>
+   349→              <ToggleGroupItem value="comfortable" aria-label="Comfortable density">
+   350→                Comfortable
+   351→              </ToggleGroupItem>
+   352→            </ToggleGroup>
+   353→          </PrefRow>
+   354→
+   355→          {/* Animations toggle */}
+   356→          <PrefRow
+   357→            icon={Sparkles}
+   358→            label="Animations"
+   359→            description="Disable to turn off transitions and animations across the entire app."
+   360→          >
+   361→            <Switch
+   362→              checked={prefs.animationsEnabled}
+   363→              onCheckedChange={(v) => update({ animationsEnabled: v })}
+   364→              aria-label="Toggle animations"
+   365→            />
+   366→          </PrefRow>
+   367→
+   368→          {/* Landing view select */}
+   369→          <PrefRow
+   370→            icon={Home}
+   371→            label="Default landing view"
+   372→            description="Which view to show the first time the app loads in this browser."
+   373→          >
+   374→            <Select
+   375→              value={prefs.landingView}
+   376→              onValueChange={(v) => update({ landingView: v as LandingView })}
+   377→            >
+   378→              <SelectTrigger className="w-48" aria-label="Default landing view">
+   379→                <SelectValue />
+   380→              </SelectTrigger>
+   381→              <SelectContent>
+   382→                {LANDING_VIEW_OPTIONS.map((o) => (
+   383→                  <SelectItem key={o.value} value={o.value}>
+   384→                    {o.label}
+   385→                  </SelectItem>
+   386→                ))}
+   387→              </SelectContent>
+   388→            </Select>
+   389→          </PrefRow>
+   390→
+   391→          {/* Default model select */}
+   392→          <PrefRow
+   393→            icon={Cpu}
+   394→            label="Default model"
+   395→            description="Pre-selected when launching a new job from the overview or command palette."
+   396→          >
+   397→            <Select
+   398→              value={prefs.defaultModel}
+   399→              onValueChange={(v) => update({ defaultModel: v as DefaultModel })}
+   400→            >
+   401→              <SelectTrigger className="w-48" aria-label="Default model">
+   402→                <SelectValue />
+   403→              </SelectTrigger>
+   404→              <SelectContent>
+   405→                {DEFAULT_MODEL_OPTIONS.map((o) => (
+   406→                  <SelectItem key={o.value} value={o.value}>
+   407→                    {o.label}
+   408→                  </SelectItem>
+   409→                ))}
+   410→              </SelectContent>
+   411→            </Select>
+   412→          </PrefRow>
+   413→
+   414→          {/* Sidebar default open toggle */}
+   415→          <PrefRow
+   416→            icon={PanelLeft}
+   417→            label="Sidebar default open"
+   418→            description="Auto-open the sidebar on large screens when the app first loads."
+   419→          >
+   420→            <Switch
+   421→              checked={prefs.sidebarDefaultOpen}
+   422→              onCheckedChange={(v) => update({ sidebarDefaultOpen: v })}
+   423→              aria-label="Sidebar default open"
+   424→            />
+   425→          </PrefRow>
+   426→
+   427→          {/* Show tooltips toggle */}
+   428→          <PrefRow
+   429→            icon={Info}
+   430→            label="Show tooltips"
+   431→            description="Display helpful tooltips on hover across the app."
+   432→          >
+   433→            <Switch
+   434→              checked={prefs.showTooltips}
+   435→              onCheckedChange={(v) => update({ showTooltips: v })}
+   436→              aria-label="Show tooltips"
+   437→            />
+   438→          </PrefRow>
+   439→
+   440→          {/* Font size select */}
+   441→          <PrefRow
+   442→            icon={Type}
+   443→            label="Font size"
+   444→            description="Base font size for body text. Affects all views."
+   445→          >
+   446→            <Select
+   447→              value={prefs.fontSize}
+   448→              onValueChange={(v) => update({ fontSize: v as FontSize })}
+   449→            >
+   450→              <SelectTrigger className="w-40" aria-label="Font size">
+   451→                <SelectValue />
+   452→              </SelectTrigger>
+   453→              <SelectContent>
+   454→                <SelectItem value="sm">Small (14px)</SelectItem>
+   455→                <SelectItem value="base">Default (16px)</SelectItem>
+   456→                <SelectItem value="lg">Large (18px)</SelectItem>
+   457→              </SelectContent>
+   458→            </Select>
+   459→          </PrefRow>
+   460→
+   461→          {/* Confirm destructive actions toggle */}
+   462→          <PrefRow
+   463→            icon={AlertTriangle}
+   464→            label="Confirm destructive actions"
+   465→            description="Show a confirmation dialog before delete operations (jobs, presets, pipelines)."
+   466→          >
+   467→            <Switch
+   468→              checked={prefs.confirmDestructive}
+   469→              onCheckedChange={(v) => update({ confirmDestructive: v })}
+   470→              aria-label="Confirm destructive actions"
+   471→            />
+   472→          </PrefRow>
+   473→
+   474→          {/* Reset all preferences */}
+   475→          <div className="flex items-center justify-between gap-4 pt-1">
+   476→            <div>
+   477→              <div className="text-sm font-medium">Reset all preferences</div>
+   478→              <div className="text-xs text-muted-foreground">
+   479→                Restore every setting above to its default value.
+   480→              </div>
+   481→            </div>
+   482→            <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+   483→              <AlertDialogTrigger asChild>
+   484→                <Button
+   485→                  variant="ghost"
+   486→                  className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30"
+   487→                >
+   488→                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Reset all
+   489→                </Button>
+   490→              </AlertDialogTrigger>
+   491→              <AlertDialogContent>
+   492→                <AlertDialogHeader>
+   493→                  <AlertDialogTitle>Reset all preferences?</AlertDialogTitle>
+   494→                  <AlertDialogDescription>
+   495→                    This will restore all preferences to their defaults. Your accent
+   496→                    color, density, animations, landing view, and other customizations
+   497→                    will be lost. This cannot be undone.
+   498→                  </AlertDialogDescription>
+   499→                </AlertDialogHeader>
+   500→                <AlertDialogFooter>
+   501→                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+   502→                  <AlertDialogAction
+   503→                    className="bg-rose-600 text-white hover:bg-rose-700 focus-visible:ring-rose-600/40"
+   504→                    onClick={() => {
+   505→                      reset();
+   506→                      setResetOpen(false);
+   507→                      toast.success('Preferences reset to defaults');
+   508→                    }}
+   509→                  >
+   510→                    Reset
+   511→                  </AlertDialogAction>
+   512→                </AlertDialogFooter>
+   513→              </AlertDialogContent>
+   514→            </AlertDialog>
+   515→          </div>
+   516→        </div>
+   517→      </CardContent>
+   518→    </Card>
+   519→  );
+   520→}
+   521→
+   522→function PrefRow({
+   523→  icon: Icon,
+   524→  label,
+   525→  description,
+   526→  children,
+   527→}: {
+   528→  icon: React.ElementType;
+   529→  label: string;
+   530→  description: string;
+   531→  children: React.ReactNode;
+   532→}) {
+   533→  return (
+   534→    <div className="flex flex-wrap items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+   535→      <div className="flex min-w-0 items-start gap-2.5">
+   536→        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+   537→        <div className="min-w-0">
+   538→          <div className="text-sm font-medium">{label}</div>
+   539→          <div className="text-xs text-muted-foreground">{description}</div>
+   540→        </div>
+   541→      </div>
+   542→      <div className="flex shrink-0 items-center">{children}</div>
+   543→    </div>
+   544→  );
+   545→}
+   546→
+   547→function LivePreviewBadge() {
+   548→  return (
+   549→    <div className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+   550→      <span className="relative flex h-1.5 w-1.5">
+   551→        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
+   552→        <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+   553→      </span>
+   554→      Changes apply instantly
+   555→    </div>
+   556→  );
+   557→}
+   558→
+   559→/* ============================================================
+   560→   Task 16-d — Custom accent color picker
+   561→   ============================================================ */
+   562→
+   563→const HEX6_RE = /^#[0-9a-fA-F]{6}$/;
+   564→
+   565→function CustomColorControls({
+   566→  prefs,
+   567→  update,
+   568→}: {
+   569→  prefs: UserPreferences;
+   570→  update: (patch: Partial<UserPreferences>) => void;
+   571→}) {
+   572→  const presetSwatch = ACCENT_PRESETS[prefs.accent]?.swatch ?? '#10b981';
+   573→  const persistedHex = prefs.customAccent?.primary ?? presetSwatch;
+   574→  const [hexInput, setHexInput] = React.useState(persistedHex);
+   575→
+   576→  // Sync local hex input when the persisted accent source changes externally
+   577→  // (e.g. user clicks a preset, clicks Reset to preset, or resets all prefs).
+   578→  React.useEffect(() => {
+   579→    setHexInput(persistedHex);
+   580→  }, [persistedHex]);
+   581→
+   582→  const isValidHex = HEX6_RE.test(hexInput.trim());
+   583→  const normalizedHex = hexInput.trim().toLowerCase();
+   584→  const isApplied =
+   585→    prefs.customAccent != null && prefs.customAccent.primary.toLowerCase() === normalizedHex;
+   586→  const colorInputValue = isValidHex ? normalizedHex : presetSwatch;
+   587→
+   588→  // Live preview: apply a temp prefs object to the DOM (NOT persisted) so the
+   589→  // user sees the effect of their color choice immediately.
+   590→  const previewToDOM = React.useCallback(
+   591→    (hex: string) => {
+   592→      if (!HEX6_RE.test(hex)) return;
+   593→      applyPreferencesToDOM({
+   594→        ...prefs,
+   595→        customAccent: { primary: hex, label: 'Custom' },
+   596→      });
+   597→    },
+   598→    [prefs],
+   599→  );
+   600→
+   601→  const handleColorInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+   602→    const v = e.target.value;
+   603→    setHexInput(v);
+   604→    previewToDOM(v);
+   605→  };
+   606→
+   607→  const handleHexInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+   608→    const raw = e.target.value;
+   609→    setHexInput(raw);
+   610→    const trimmed = raw.trim();
+   611→    if (HEX6_RE.test(trimmed)) {
+   612→      previewToDOM(trimmed);
+   613→    }
+   614→  };
+   615→
+   616→  const handleApply = () => {
+   617→    if (!isValidHex) return;
+   618→    update({ customAccent: { primary: normalizedHex, label: 'Custom' } });
+   619→    toast.success('Custom accent applied', { description: normalizedHex });
+   620→  };
+   621→
+   622→  const handleResetToPreset = () => {
+   623→    update({ customAccent: undefined });
+   624→    setHexInput(presetSwatch);
+   625→    toast.success('Reverted to preset accent', { description: presetSwatch });
+   626→  };
+   627→
+   628→  return (
+   629→    <div className="flex flex-wrap items-center gap-2">
+   630→      {/* HTML5 color picker */}
+   631→      <label
+   632→        className="relative inline-flex h-8 w-8 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-input bg-background shadow-sm transition-colors hover:border-primary/40 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2"
+   633→        title="Open color picker"
+   634→      >
+   635→        <input
+   636→          type="color"
+   637→          value={colorInputValue}
+   638→          onChange={handleColorInputChange}
+   639→          className="absolute -inset-2 h-[calc(100%+1rem)] w-[calc(100%+1rem)] cursor-pointer border-0 bg-transparent p-0"
+   640→          aria-label="Open color picker"
+   641→        />
+   642→      </label>
+   643→
+   644→      {/* Hex text input */}
+   645→      <div className="flex items-center gap-1">
+   646→        <span className="text-xs text-muted-foreground" aria-hidden>
+   647→          HEX
+   648→        </span>
+   649→        <Input
+   650→          value={hexInput}
+   651→          onChange={handleHexInputChange}
+   652→          onKeyDown={(e) => {
+   653→            if (e.key === 'Enter') {
+   654→              e.preventDefault();
+   655→              handleApply();
+   656→            }
+   657→          }}
+   658→          placeholder="#10b981"
+   659→          maxLength={7}
+   660→          spellCheck={false}
+   661→          className={cn(
+   662→            'h-8 w-28 font-mono text-xs',
+   663→            !isValidHex && hexInput.length > 0 && 'border-rose-400 focus-visible:ring-rose-400/30',
+   664→          )}
+   665→          aria-label="Custom accent hex code"
+   666→          aria-invalid={!isValidHex && hexInput.length > 0}
+   667→        />
+   668→      </div>
+   669→
+   670→      {/* Live preview swatch (24x24 rounded) */}
+   671→      <div
+   672→        className="h-6 w-6 rounded-md border border-white/30 shadow-sm ring-1 ring-black/5"
+   673→        style={{ backgroundColor: isValidHex ? normalizedHex : presetSwatch }}
+   674→        title={`Preview: ${isValidHex ? normalizedHex : presetSwatch}`}
+   675→        aria-label={`Preview swatch ${isValidHex ? normalizedHex : presetSwatch}`}
+   676→      />
+   677→
+   678→      <div className="mx-1 h-6 w-px bg-border" aria-hidden />
+   679→
+   680→      {/* Apply */}
+   681→      <Button
+   682→        type="button"
+   683→        size="sm"
+   684→        className="h-8"
+   685→        disabled={!isValidHex || isApplied}
+   686→        onClick={handleApply}
+   687→      >
+   688→        <Check className="mr-1.5 h-3.5 w-3.5" /> Apply custom color
+   689→      </Button>
+   690→
+   691→      {/* Reset to preset (only when customAccent is set) */}
+   692→      {prefs.customAccent && (
+   693→        <Button
+   694→          type="button"
+   695→          size="sm"
+   696→          variant="outline"
+   697→          className="h-8"
+   698→          onClick={handleResetToPreset}
+   699→        >
+   700→          <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Reset to preset
+   701→        </Button>
+   702→      )}
+   703→    </div>
+   704→  );
+   705→}
+   706→

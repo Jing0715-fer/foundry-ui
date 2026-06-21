@@ -284,13 +284,13 @@ export function ActivityFeedPanel() {
       <div className="flex items-center justify-between gap-2 border-t px-3 py-2 text-[10px] text-muted-foreground">
         <span>
           Showing last{' '}
-          <span className="font-mono tabular-nums text-foreground/80">{visible.length}</span>{' '}
+          <span className="metric-value-20r font-mono text-foreground/80">{visible.length}</span>{' '}
           event{visible.length === 1 ? '' : 's'}
           {visible.length >= MAX_EVENTS && ' (cap)'}
         </span>
         <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
           <span
-            className="badge-dot-18r"
+            className="badge-dot-18r skeleton-shimmer-20r"
             aria-hidden
           />
           <span>Live</span>

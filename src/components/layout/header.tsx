@@ -69,7 +69,7 @@ export function Header() {
       <div className="flex items-center gap-3 px-4 py-3 lg:px-6">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h1 className="truncate text-lg font-semibold tracking-tight sm:text-xl">{info.title}</h1>
+            <h1 className="tab-active-glow-20r truncate text-lg font-semibold tracking-tight sm:text-xl">{info.title}</h1>
             <Badge variant="outline" className="hidden gap-1 sm:inline-flex">
               <Terminal className="h-3 w-3" />
               CLI
@@ -87,7 +87,7 @@ export function Header() {
           >
             <Search className="h-3.5 w-3.5" />
             <span className="flex-1 text-left">Search…</span>
-            <kbd className="hidden items-center gap-0.5 rounded border bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-flex">
+            <kbd className="kbd-key-20r hidden items-center gap-0.5 sm:inline-flex">
               <CommandIcon className="h-2.5 w-2.5" />K
             </kbd>
           </button>

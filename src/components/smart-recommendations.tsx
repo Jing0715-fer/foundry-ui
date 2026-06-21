@@ -417,8 +417,8 @@ export function SmartRecommendations({ jobs }: { jobs: Job[] }) {
       <div className="flex items-end justify-between gap-3">
         <div>
           <h2 className="text-shimmer-18r flex items-center gap-1.5 text-base font-semibold tracking-tight">
-            <span className="hero-spotlight-18r inline-flex rounded-full p-1">
-              <Sparkles className="h-4 w-4 text-primary" />
+            <span className="hero-spotlight-18r icon-badge-20r inline-flex h-6 w-6 rounded-md bg-primary/10 text-primary">
+              <Sparkles className="h-3.5 w-3.5" />
             </span>
             Smart Recommendations
           </h2>
@@ -459,7 +459,10 @@ export function SmartRecommendations({ jobs }: { jobs: Job[] }) {
                 }
                 className="min-w-[280px] max-w-[320px]"
               >
-                <Card className="hover-ripple-18r elevated-button-18r card-hover-lift hover-lift-card-19r relative h-full overflow-hidden py-0">
+                <Card className={cn(
+                  'hover-ripple-18r elevated-button-18r card-hover-lift hover-lift-card-19r relative h-full overflow-hidden py-0',
+                  rec.priority === 'high' && 'toast-accent-20r',
+                )}>
                   {/* Left-edge accent stripe — 4px wide, full height. */}
                   <div
                     aria-hidden

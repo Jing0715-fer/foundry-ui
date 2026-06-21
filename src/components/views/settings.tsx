@@ -82,6 +82,7 @@ export function SettingsView() {
   return (
     <div className="space-y-6">
       <PreferencesSection />
+      <hr className="section-rule-20r" aria-hidden />
       <PreferencesExportImport />
       <hr className="divider-dots-19r" aria-hidden />
       <div className="grid gap-3 sm:grid-cols-3">
@@ -362,6 +363,7 @@ function PreferencesSection() {
               checked={prefs.animationsEnabled}
               onCheckedChange={(v) => update({ animationsEnabled: v })}
               aria-label="Toggle animations"
+              className="toggle-switch-20r"
             />
           </PrefRow>
 

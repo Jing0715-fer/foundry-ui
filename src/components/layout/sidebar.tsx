@@ -122,7 +122,7 @@ export function Sidebar() {
         {/* Brand */}
         <div className="flex items-center justify-between gap-2 border-b px-5 py-5">
           <Link href="/" className="hero-spotlight-18r focus-ring-15d flex items-center gap-3">
-            <div className="ambient-blob-15d relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary to-chart-2 text-primary-foreground shadow-sm">
+            <div className="ambient-blob-15d icon-badge-20r relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary to-chart-2 text-primary-foreground shadow-sm">
               <Dna className="h-5 w-5" />
               {/* Subtle inner glow ring */}
               <span
@@ -260,7 +260,7 @@ export function Sidebar() {
             <ThemeToggle />
           </div>
           <div className="mt-1 px-2 text-[10px] text-muted-foreground">
-            UI · v0.2 · simulated CLI · <button onClick={() => useAppStore.getState().toggleShortcuts()} className="focus-ring-15d underline hover:text-foreground">shortcuts</button>
+            UI · v0.2 · simulated CLI · <button onClick={() => useAppStore.getState().toggleShortcuts()} className="breadcrumb-link-20r focus-ring-15d hover:text-foreground">shortcuts</button>
           </div>
         </div>
       </aside>

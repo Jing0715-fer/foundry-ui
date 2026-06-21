@@ -28,12 +28,28 @@ const KEY_PREFIX = 'foundry:job-meta:';
 /**
  * Per-job user annotation. `updatedAt` is a Unix epoch millisecond
  * timestamp (matches the convention used by `activity-feed.ts`).
+ *
+ * `pinned` is optional for backward compatibility with entries written
+ * by Task 19-c (which didn't have the field). Missing/undefined `pinned`
+ * is treated as `false` everywhere it's consumed — see `isPinned()` below.
+ * Task 20-b added the field + the pin toggle UI in the Jobs view.
  */
 export interface JobMeta {
   jobId: string;
   tags: string[];
   note: string;
   updatedAt: number;
+  /** True when the user has pinned this job (promotes it to the top of the Jobs list). */
+  pinned?: boolean;
+}
+
+/**
+ * Normalize a possibly-absent `pinned` field to a strict boolean.
+ * Missing / undefined / non-boolean values are treated as `false`
+ * (preserves backward compat with Task 19-c entries that lack the field).
+ */
+export function isPinned(meta: JobMeta | null | undefined): boolean {
+  return !!meta && meta.pinned === true;
 }
 
 /** Type-narrowing guard. Filters malformed localStorage entries. */
@@ -47,7 +63,10 @@ function isValidJobMeta(value: unknown): value is JobMeta {
     v.tags.every((t) => typeof t === 'string') &&
     typeof v.note === 'string' &&
     typeof v.updatedAt === 'number' &&
-    Number.isFinite(v.updatedAt)
+    Number.isFinite(v.updatedAt) &&
+    // `pinned` is optional, but if present it must be a boolean. This
+    // rejects malformed entries that somehow got a string/number there.
+    (v.pinned === undefined || typeof v.pinned === 'boolean')
   );
 }
 
@@ -149,10 +168,12 @@ export function loadAllJobMeta(): Map<string, JobMeta> {
  * doesn't exist yet). Validates tags + note, dedupes tags
  * case-insensitively, caps counts/lengths, and stamps `updatedAt`.
  * Persists the result and returns it.
+ *
+ * Task 20-b: also accepts an optional `pinned` boolean in the patch.
  */
 export function updateJobMeta(
   jobId: string,
-  patch: Partial<Pick<JobMeta, 'tags' | 'note'>>,
+  patch: Partial<Pick<JobMeta, 'tags' | 'note' | 'pinned'>>,
 ): JobMeta {
   const existing = loadJobMeta(jobId);
   const base: JobMeta = existing ?? {
@@ -189,11 +210,20 @@ export function updateJobMeta(
         : patch.note;
   }
 
+  // Task 20-b — pin toggle. Only update when the patch explicitly carries
+  // a boolean; an absent `pinned` key preserves the existing value (so a
+  // tags/note edit doesn't accidentally unpin a pinned job).
+  let nextPinned = base.pinned === true;
+  if (typeof patch.pinned === 'boolean') {
+    nextPinned = patch.pinned;
+  }
+
   const next: JobMeta = {
     jobId,
     tags: nextTags,
     note: nextNote,
     updatedAt: Date.now(),
+    pinned: nextPinned,
   };
   saveJobMeta(next);
   return next;
@@ -230,6 +260,25 @@ export function removeTag(jobId: string, tag: string): JobMeta {
 /** Convenience wrapper: set the note (validated + capped in updateJobMeta). */
 export function setNote(jobId: string, note: string): JobMeta {
   return updateJobMeta(jobId, { note });
+}
+
+/**
+ * Task 20-b — set a job's `pinned` flag to an explicit value. Persists
+ * + returns the updated meta. Use `togglePin` for the more common
+ * "flip the current state" call site (e.g. a Pin button).
+ */
+export function setPinned(jobId: string, pinned: boolean): JobMeta {
+  return updateJobMeta(jobId, { pinned });
+}
+
+/**
+ * Task 20-b — flip a job's `pinned` flag. If the job has no meta entry
+ * yet, one is created with `pinned: true` and empty tags/note.
+ */
+export function togglePin(jobId: string): JobMeta {
+  const existing = loadJobMeta(jobId);
+  const current = isPinned(existing);
+  return updateJobMeta(jobId, { pinned: !current });
 }
 
 /**

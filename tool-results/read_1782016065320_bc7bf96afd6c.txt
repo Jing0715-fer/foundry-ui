@@ -1,0 +1,402 @@
+  2838→     * Existing tags rendered as removable chips: `rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary` with an `×` button (`<X>` icon, `h-2.5 w-2.5`, aria-label "Remove tag {tag}").
+  2839→     * Add-tag Input (`h-8 text-xs`) bound to local `draft` state. Enter or comma commits (comma-separated multi-add supported — splits on `,` and commits each non-empty piece). Backspace on an empty input removes the last tag (chip-edit UX). Escape closes the dropdown + clears the draft.
+  2840→     * Hint text below: "Press Enter or comma to add. Max 8 tags, 30 chars each." Plus an amber warning when at the cap.
+  2841→     * Autocomplete dropdown: top 5 matching tags from `useAllTags()` (filters by lowercased `includes` when draft is non-empty; otherwise shows the top 5 most-used tags overall as a "recent tags" shortcut). Each suggestion row: Tag icon + tag text + count badge + `Check` icon if the tag is already on the job. `onMouseDown` preventDefault keeps the input focused while clicking. Outside-click closes the dropdown (document `mousedown` listener). Delayed blur (120ms) so a suggestion click can register before the input blurs.
+  2842→     * Input is disabled when at the tag cap (`MAX_TAGS_PER_JOB`), with a "Tag limit reached" placeholder.
+  2843→   - **Notes section** (`NotesSection` internal component):
+  2844→     * Header: "Notes" with a StickyNote icon + a save-status indicator on the right ("Saving…" / "Saved" / "Auto-saves 800ms after typing").
+  2845→     * `<Textarea>` (rows=3, `resize-y`, `text-xs`) bound to local `local` state. Auto-saves 800ms after the user stops typing (debounced via `useEffect` + `setTimeout`, cleared on cleanup). Local state syncs from the store value when the user isn't mid-typing (`dirty` flag + firstRunRef guard against the initial hydration).
+  2846→     * Character counter "X / 1000" below the textarea, tone turns amber (`text-amber-600 dark:text-amber-400`) when `count > 800`, rose (`text-rose-600 dark:text-rose-400`) when `count >= 1000`.
+  2847→     * Plain-text reminder ("Markdown isn't parsed — plain text only.").
+  2848→   - Uses the existing `useJobMeta(jobId)`, `useAllTags()`, and `useJobMetaActions()` hooks. No `any` types. SSR-safe (Zustand store initializes with empty Map; hooks hydrate on mount).
+  2849→
+  2850→Files modified (surgical edit only — 2 edits, no other part of the Jobs view touched):
+  2851→
+  2852→1. `src/components/views/jobs.tsx` — 2 edits:
+  2853→   - Added `import { JobTagsNotes } from '@/components/job-tags-notes';` immediately after the existing `import { downloadCSV, downloadJSON, exportFilename } from '@/lib/export-utils';` line (line 80 in the updated file).
+  2854→   - Inserted `<JobTagsNotes jobId={job.id} className="mt-4" />` immediately after `</Tabs>` and before the `JobDetail`'s outer `space-y-4` wrapper closes (after the Result `TabsContent`, before `</div>` + `);` + `}`). Added a 4-line comment block above the insert explaining the placement rationale. NO other part of the Jobs view modified — the existing filter row, saved searches bar, job list, header card, and Tabs are all untouched.
+  2855→
+  2856→Verification:
+  2857→- `bun run lint` (run on full repo) → 2 errors in `src/components/views/templates.tsx` (the `react-hooks/preserve-manual-memoization` rule, pre-existing or caused by a concurrent agent's changes per the git status — `templates.tsx` is in the constraint list of files I was forbidden from modifying). My 4 files (`job-meta.ts`, `use-job-meta.ts`, `job-tags-notes.tsx`, `jobs.tsx`) lint cleanly: `npx eslint src/components/job-tags-notes.tsx src/hooks/use-job-meta.ts src/lib/job-meta.ts src/components/views/jobs.tsx` → 0 errors, 0 warnings.
+  2858→- `npx tsc --noEmit` → 5 pre-existing errors in unrelated files (examples/websocket/server.ts socket.io import, skills/image-edit CreateImageEditBody, skills/stock-analysis-skill analyzer.ts, src/app/api/jobs/[id]/cancel/route.ts Prisma `append`, src/app/api/jobs/[id]/run/route.ts ModelType cast — all documented in prior rounds). 0 NEW errors in my 4 files.
+  2859→- `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/` → 200.
+  2860→- Dev server log shows zero compile errors / zero React hydration warnings for the new module.
+  2861→- Optional "tag filter in Jobs view" enhancement (point 5 in the spec) was SKIPPED — the spec explicitly allowed skipping it if too invasive ("If this is too invasive, skip it — the core feature is the tags + notes panel"). The core Tags + Notes panel is fully delivered.
+  2862→
+  2863→Stage Summary:
+  2864→- 3 new files created (~796 lines of new code):
+  2865→  * `src/lib/job-meta.ts` (266 lines) — pure storage + validation helpers.
+  2866→  * `src/hooks/use-job-meta.ts` (175 lines) — Zustand store + selector hooks.
+  2867→  * `src/components/job-tags-notes.tsx` (355 lines) — Tags + Notes Card component.
+  2868→- 1 existing file modified (surgical edits only): `src/components/views/jobs.tsx` (+7 lines net: 1 import + 1 component mount + 4-line comment + 1 blank line).
+  2869→- Lint: PASS for my files (0 errors, 0 warnings). 2 pre-existing/unrelated errors in `templates.tsx` (forbidden file).
+  2870→- TypeScript: 0 new errors in my files. 5 pre-existing in unrelated files (all documented in prior rounds).
+  2871→- HTTP 200 on dev server.
+  2872→- Real CLI surface preserved — no changes to API routes, job execution paths, store.ts, sidebar.tsx, header.tsx, page.tsx, command-palette.tsx, shortcuts-overlay.tsx, overview.tsx, compare.tsx, smart-recommendations.tsx, or templates.tsx.
+  2873→- The new component uses ONLY existing shadcn/ui components (Card, CardHeader, CardTitle, CardContent, Input, Textarea, Badge) and existing lucide-react icons (Tag, X, StickyNote, Check). No new package installs.
+  2874→- localStorage keys are prefixed `foundry:job-meta:` — verified no collision with `foundry:activity-feed`, `foundry:preferences`, `foundry:template-usage`, `foundry:favorites`, `foundry:recents`, `foundry:saved-searches`, `foundry:tour-completed`.
+  2875→
+  2876→Brief description of the tags + notes system:
+  2877→- Each job can have up to 8 user-defined tags (each ≤30 chars, deduped case-insensitively) and a free-text note (≤1000 chars).
+  2878→- Storage is browser-local (one localStorage entry per job, key `foundry:job-meta:{jobId}`) — no backend / Prisma changes required, no API routes added.
+  2879→- The `JobTagsNotes` Card mounts inside the existing Jobs detail panel (after the Tabs section). Tags are added via an inline input (Enter or comma to commit) with a top-5 autocomplete dropdown sourced from the cross-job tag aggregation. Notes auto-save 800ms after typing stops, with a live character counter that turns amber >800 and rose at the cap.
+  2880→- The Zustand store keeps an in-memory `Map<jobId, JobMeta>` mirror so the autocomplete aggregation (`useAllTags`) recomputes on every mutation without re-reading localStorage. Hydration is lazy (on first `useJobMeta` / `useAllTags` mount).
+  2881→
+  2882→Notes for the next agent:
+  2883→- The optional "Tags multi-select filter" in the Jobs view filter row was NOT implemented per spec ("only if time permits and it's clean — if this is too invasive, skip it"). To add it later: import `loadAllJobMeta` (or use `useAllTags()`) in `jobs.tsx`, add a `tagFilter: Set<string>` local state, render a `DropdownMenu` with `DropdownMenuCheckboxItem` per tag in the filter row, and filter the `jobs.filter(...)` chain by `meta.tags.some(t => tagFilter.has(t))`. The lib + hooks are already in place — no new storage plumbing needed.
+  2884→- The `JobTagsNotes` Card is currently mounted only in the Jobs detail panel. It could also be useful in: the Compare view (per-job annotation under each card), the Lineage view (per-node tooltip), or the Timeline (per-job row). All would just need `<JobTagsNotes jobId={...} />` dropped in.
+  2885→- The `deleteJobMeta(jobId)` lib function + `clearMeta(jobId)` hook action exist but are NOT currently called from anywhere. A future enhancement could call `clearMeta(job.id)` from the Jobs view's existing `deleteMutation.onSuccess` handler (in `jobs.tsx`) so deleting a job also wipes its tag/note meta — currently the meta lingers in localStorage after a job is deleted (harmless, but accumulates over time). One-line addition when the next agent touches the delete flow.
+  2886→- The `MAX_TAGS_PER_JOB` (8), `MAX_TAG_LENGTH` (30), and `MAX_NOTE_LENGTH` (1000) constants are exported from `lib/job-meta.ts`. If the next agent wants to surface these in Settings as user-tunable preferences, they'd need to lift them to preferences.ts and pass them through — but the current hardcoded values match the spec exactly.
+  2887→- Tag deduplication is case-insensitive but preserves the first-seen display casing — so a user adding "PD-L1" then "pd-l1" keeps "PD-L1" only. The autocomplete suggestions use the same first-seen display casing.
+  2888→
+  2889→---
+  2890→Task ID: 19-a
+  2891→Agent: subagent
+  2892→Task: Wire 3 known unresolved issues — F8 shortcut, jobsStatusFilter hand-off, Compare 3-jobs preset button
+  2893→
+  2894→Work Log:
+  2895→- Read Round 18 summary + Unresolved/Recommended-next lists to confirm scope. The 3 items chosen were:
+  2896→  * "F8 keyboard shortcut for Notifications bell is NOT wired" (Unresolved issues)
+  2897→  * "Smart Recommendations Rule 1 (failed jobs) doesn't auto-filter Jobs view — would require adding a `jobsStatusFilter` field to the store" (Unresolved issues)
+  2898→  * "Recommended next-phase priorities: Wire F8 ... Add `jobsStatusFilter` field ..." + the Compare preset button (new ask).
+  2899→- Baseline before edits: `bun run lint` → 0 errors / 1 warning (unrelated, src/components/job-tags-notes.tsx:306 unused eslint-disable); `npx tsc --noEmit` → 5 pre-existing errors all in unrelated files (examples/websocket/server, skills/image-edit, skills/stock-analysis-skill, src/app/api/jobs/[id]/cancel, src/app/api/jobs/[id]/run). `curl http://localhost:3000/` → HTTP 200.
+  2900→
+  2901→Sub-task 1 — F8 keyboard shortcut for Notifications popover (2 files):
+  2902→- src/lib/store.ts:
+  2903→  * AppState interface: added `toggleNotif: () => void;` immediately after `setNotifOpen`.
+  2904→  * create<AppState> factory: added `toggleNotif: () => set((s) => ({ notifOpen: !s.notifOpen })),` immediately after `setNotifOpen`.
+  2905→- src/components/shortcuts-overlay.tsx:
+  2906→  * SHORTCUTS array: added `{ keys: ['F8'], label: 'Toggle Notifications / Activity Feed', group: 'Global' }` in the Global section (between "Shift+?" and "Esc" entries).
+  2907→  * Global keydown useEffect (the one that runs even when the overlay is closed): added an F8 handler at the very TOP of the handler — `if (e.key === 'F8') { e.preventDefault(); useAppStore.getState().toggleNotif(); return; }` — placed BEFORE the typing-focus guard and the commandOpen/shortcutsOpen guard so F8 works regardless of input focus or other open overlays. `useAppStore` was already imported.
+  2908→- Result: pressing F8 anywhere toggles the Notifications / Activity Feed popover that's controlled by `notifOpen` in the Header's NotificationsButton.
+  2909→
+  2910→Sub-task 2 — jobsStatusFilter cross-view hand-off (3 files):
+  2911→- src/lib/store.ts:
+  2912→  * Import: extended `import type { ModelType } from './types';` → `import type { JobStatus, ModelType } from './types';`. (Verified JobStatus is exported from src/lib/types.ts as `'queued' | 'running' | 'completed' | 'failed' | 'cancelled'`.)
+  2913→  * AppState interface: added a new section after `toggleNotif` with comment header "Cross-view Jobs filter hand-off (e.g., Smart Recommendations → Jobs)":
+  2914→    - `jobsStatusFilter: JobStatus | null;`
+  2915→    - `setJobsStatusFilter: (s: JobStatus | null) => void;`
+  2916→  * Factory: added `jobsStatusFilter: null,` + `setJobsStatusFilter: (s) => set({ jobsStatusFilter: s }),`.
+  2917→- src/components/smart-recommendations.tsx:
+  2918→  * Import: added `JobStatus` to the existing `import type { Job, ModelType } from '@/lib/types';` line.
+  2919→  * Added a new module-level constant `REC_ID_TO_JOB_STATUS: Record<string, JobStatus>` mapping recommendation IDs to their target status filter: `'failed-cluster' → 'failed'`, `'stuck-queued' → 'queued'`, `'long-running' → 'running'`. Rules that navigate to non-Jobs views are intentionally absent from this map.
+  2920→  * Component: added `const setJobsStatusFilter = useAppStore((s) => s.setJobsStatusFilter);` next to the existing `setActiveView`.
+  2921→  * Button onClick handler: rewrote from `() => setActiveView(rec.action.view)` to a closure that, IF `rec.action.view === 'jobs'` AND `REC_ID_TO_JOB_STATUS[rec.id]` is truthy, calls `setJobsStatusFilter(...)` first, then calls `setActiveView(rec.action.view)`. Non-jobs destinations leave the store filter untouched (null).
+  2922→- src/components/views/jobs.tsx:
+  2923→  * Added (inside `JobsView`, immediately after the existing local useState hooks): a subscription `const jobsStatusFilter = useAppStore((s) => s.jobsStatusFilter);` + `const setJobsStatusFilter = useAppStore((s) => s.setJobsStatusFilter);`.
+  2924→  * Added a `React.useEffect` that watches `[jobsStatusFilter, setJobsStatusFilter]`: when `jobsStatusFilter` is non-null, calls `setStatusFilter(jobsStatusFilter)` (the local string union state, accepts JobStatus strings as a subset) then immediately `setJobsStatusFilter(null)` to clear the store and avoid re-applying on every render. One-shot hand-off — same pattern as the existing `pendingJobId` consumer nearby.
+  2925→- Result: clicking "Review failed jobs" / "View queue" / "View running jobs" on the Overview's Smart Recommendations now opens the Jobs view with the status filter pre-applied (failed / queued / running respectively). The user can still change the filter manually afterwards via the existing Select control.
+  2926→
+  2927→Sub-task 3 — Compare "Load demo comparison" preset button (1 file):
+  2928→- src/components/views/compare.tsx:
+  2929→  * Import: added `FlaskConical` to the existing lucide-react imports.
+  2930→  * Component (inside `CompareView`, immediately after `clearSelection`): added `handleLoadDemo` — takes the first `MAX_SELECTION` (=3) entries of the existing `completed` array, calls `setSelectedIds(demo.map((j) => j.id))`, fires `toast.success(...)` with copy "Loaded 3 demo jobs for comparison" when 3 are loaded (otherwise the accurate count + plural). Edge case: if `completed.length === 0`, shows `toast.error('No completed jobs available to compare.')` and bails.
+  2931→  * Picker Card header: rewrote `<CardTitle className="flex items-center gap-2 text-sm">` → `<CardTitle className="flex flex-wrap items-center gap-2 text-sm">` so the new button wraps gracefully on narrow viewports. Inserted a new `<Button variant="ghost" size="sm" className="ml-auto h-7 gap-1.5 px-2 text-xs btn-press-16e" onClick={handleLoadDemo} disabled={completed.length < 2} aria-label="Load demo comparison — pick the first 3 completed jobs" title="...">` containing `<FlaskConical />` + "Load demo comparison" between the count badge and `</CardTitle>`. `ml-auto` pushes it to the right edge of the title row. Disabled when `completed.length < 2` (the early-return branch above already shows a separate "Not enough completed jobs" EmptyState in that case, so the button is also gated as defense-in-depth).
+  2932→  * Button uses the existing `btn-press-16e` class for consistency with other Compare buttons.
+  2933→- Result: when the user opens the Compare view, the picker card header shows a small ghost "Load demo comparison" button on the right side. Clicking it selects the first 3 completed jobs and shows a success toast. The user can still manually check/uncheck boxes afterwards.
+  2934→
+  2935→Verification (final):
+  2936→- `bun run lint` → 0 errors, 0 warnings. (The pre-existing baseline warning about an unused eslint-disable directive in src/components/job-tags-notes.tsx cleared during this session — that file is concurrently being authored by another agent and was untracked at the time of my final lint run. None of my edits affect it.)
+  2937→- `npx tsc --noEmit` → 5 errors total, ALL pre-existing and in unrelated files (examples/websocket/server.ts, skills/image-edit/scripts/image-edit.ts, skills/stock-analysis-skill/src/analyzer.ts, src/app/api/jobs/[id]/cancel/route.ts, src/app/api/jobs/[id]/run/route.ts). ZERO new errors in my 5 modified files.
+  2938→- `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/` → 200 (140957 bytes).
+  2939→
+  2940→Stage Summary:
+  2941→- 5 files modified (zero new files):
+  2942→  * src/lib/store.ts — added `toggleNotif` action, `jobsStatusFilter` field + `setJobsStatusFilter` action, imported `JobStatus` type.
+  2943→  * src/components/shortcuts-overlay.tsx — added F8 handler to the global keydown effect (runs always, before any guards) + added the cheat-sheet entry to the SHORTCUTS array.
+  2944→  * src/components/smart-recommendations.tsx — added `REC_ID_TO_JOB_STATUS` map + imported `JobStatus`; refactored the rec card action button onClick to drop a one-shot status filter into the store before navigating to the Jobs view.
+  2945→  * src/components/views/jobs.tsx — subscribed to `jobsStatusFilter`/`setJobsStatusFilter` and added a one-shot consumer useEffect that sets the local `statusFilter` then clears the store.
+  2946→  * src/components/views/compare.tsx — imported `FlaskConical`, added `handleLoadDemo` action, rendered a ghost "Load demo comparison" button in the picker CardTitle (right-aligned via ml-auto).
+  2947→- Lint: PASS (0 errors, 0 warnings).
+  2948→- TypeScript: 0 new errors in modified files (5 pre-existing in unrelated files, all documented in prior rounds).
+  2949→- HTTP: 200.
+  2950→- All 3 sub-tasks wired end-to-end:
+  2951→  1. F8 → toggles `notifOpen` in store → Header NotificationsButton re-renders → popover opens/closes. Works regardless of typing focus or other overlays being open.
+  2952→  2. Smart Recs CTA ("Review failed jobs" / "View queue" / "View running jobs") → drops `jobsStatusFilter='failed'|'queued'|'running'` in store → `setActiveView('jobs')` → JobsView mounts, useEffect consumes the filter → local statusFilter applied → store cleared. User sees only the relevant subset on arrival.
+  2953→  3. Compare view "Load demo comparison" button → selects first 3 completed jobs from `useJobs()` query → toast "Loaded 3 demo jobs for comparison" → side-by-side summary cards + metrics table + radar chart populate immediately.
+  2954→
+  2955→Notes for next agent:
+  2956→- The Header.tsx NotificationsButton already had `aria-label="Notifications (F8)"` BEFORE my work — meaning the F8 shortcut was documented but never actually wired. My F8 handler in shortcuts-overlay.tsx now backs that label. (No edit to header.tsx needed or made.)
+  2957→- The `jobsStatusFilter` hand-off is one-shot: Smart Recs sets it, Jobs view consumes it, store auto-clears. If a second Smart Rec → Jobs click happens, the new value re-fires the effect. Safe.
+  2958→- Compare "Load demo" button is disabled when `completed.length < 2` (matches the early-return branch that shows the "Not enough completed jobs" EmptyState in that case).
+  2959→- Did NOT touch globals.css, sidebar.tsx, header.tsx, page.tsx, command-palette.tsx, overview.tsx — those were off-limits per the task spec and concurrent agents are editing them (git status shows concurrent edits to command-palette.tsx, sidebar.tsx, overview.tsx, templates.tsx, mpnn-designer.tsx, rfd3-designer.tsx — not mine).
+  2960→- No new shadcn/ui components or npm installs — only existing lucide-react icons (FlaskConical) and existing shadcn Button.
+  2961→- No `any` types — `REC_ID_TO_JOB_STATUS: Record<string, JobStatus>` is fully typed; `jobsStatusFilter: JobStatus | null`; the local `statusFilter: string` in jobs.tsx accepts JobStatus strings via normal string assignment.
+  2962→
+  2963→Task ID: 19-d
+  2964→Agent: subagent
+  2965→Task: Round 19 mandatory styling polish — append 12 new utility classes (suffix `-19r`) to globals.css and apply them surgically to the 3 new feature components (recent-templates-row, job-tags-notes, compare "Load demo" button) plus several views.
+  2966→
+  2967→Work Log:
+  2968→- Read worklog tail (Rounds 18 + 19 features) to confirm the suffix convention `-NNr` and the existing `-14d` / `-14e` / `-15d` / `-16e` / `-17r` / `-18r` additive pattern. Read globals.css tail (lines 1571-1819) to mirror the Round 18 comment/header style for the new `-19r` block.
+  2969→- Baseline before edits: `bun run lint` → 0 errors / 0 warnings. `npx tsc --noEmit` → 5 pre-existing errors all in unrelated files (examples/websocket/server.ts, skills/image-edit/scripts/image-edit.ts, skills/stock-analysis-skill/src/analyzer.ts, src/app/api/jobs/[id]/cancel/route.ts, src/app/api/jobs/[id]/run/route.ts). `curl http://localhost:3000/` → HTTP 200.
+  2970→
+  2971→Phase 1 — appended 12 new utility classes to `/home/z/my-project/src/app/globals.css` (suffix `-19r`, APPEND-ONLY — no existing utility class was modified or removed):
+  2972→1. `.card-sheen-19r` — diagonal sheen sweep on hover. Parent sets `position: relative; overflow: hidden;`. The `::before` is a full-inset absolutely-positioned layer with a 200%-wide `linear-gradient(105deg, transparent 30%, color-mix(white 12%, transparent) 50%, transparent 70%)`, `background-position: 100% 0` → `-100% 0` over 0.6s ease on hover, fading in via `opacity 200ms`.
+  2973→2. `.tag-chip-19r` — refined tag chip pill. `inline-flex; gap: 4px; padding: 2px 8px 2px 10px; border-radius: 9999px;` Background / border / color are `color-mix(in oklch, var(--primary) N%, transparent)` (10% / 25% / 85%+foreground). On hover: background 18%, border 40%.
+  2974→3. `.tag-chip-remove-19r` — × button inside a chip. `14×14` round inline-flex, `opacity: 0.6`, on hover `opacity: 1` + primary 25% background.
+  2975→4. `.note-textarea-19r` — polished textarea. `min-height: 72px; padding: 10px 12px; border-radius: 8px;` background is a 92/8 background→muted mix. On focus: primary-tinted border + 3px primary-15% box-shadow ring.
+  2976→5. `.char-counter-19r` — 11px tabular-nums counter. Modifiers `.char-counter-19r.warn` (amber `oklch(0.75 0.18 75)`) and `.char-counter-19r.danger` (rose `oklch(0.65 0.22 25)`).
+  2977→6. `.autocomplete-popover-19r` — suggestions dropdown. `position: absolute; z-index: 50; margin-top: 4px; padding: 4px; border-radius: 8px; max-height: 200px; overflow-y: auto;` with a soft 8-px-offset shadow. Items styled via `.autocomplete-popover-19r > [role="option"]` selector (chosen over `> *` to avoid breaking the existing `<ul><li><button>` structure in job-tags-notes.tsx — the `> *` selector would have applied `display: flex` to the wrapping `<ul>` and turned the list horizontal).
+  2978→7. `.scroll-snap-row-19r` — horizontal flex container with `scroll-snap-type: x mandatory` and `scroll-padding-left: 16px`. Direct children get `scroll-snap-align: start`.
+  2979→8. `.compact-stat-19r` — inline baseline-aligned number+label stat. First child: 18px / 700 / tabular-nums. Last child: 11px / muted / uppercase / 0.04em letter-spacing.
+  2980→9. `.divider-dots-19r` — `<hr>`-friendly dotted divider. `border: none; border-top: 2px dotted color-mix(in oklch, var(--border) 80%, transparent); margin: 12px 0;`
+  2981→10. `.focus-ring-pulse-19r` — animated focus ring. `outline: none; transition: box-shadow 200ms;` On `:focus-visible`: double box-shadow (2px background + 4px primary 60%) + `animation: focus-pulse-19r 2s ease-in-out infinite` (the 4px ring grows to 6px at 50% then back, with primary opacity dropping 60%→30% to fake a pulse). Keyframes `focus-pulse-19r` defined immediately after.
+  2982→11. `.badge-glow-19r` — glowing badge. 11px / 600 pill with primary 15% background, primary 90%+foreground text, and a soft 12px primary 30% box-shadow glow.
+  2983→12. `.hover-lift-card-19r` — card hover lift. `transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms;` On hover: `translateY(-3px)` + double box-shadow (8px primary-tinted + 2px subtle).
+  2984→Plus:
+  2985→- `@keyframes focus-pulse-19r` (as defined above).
+  2986→- Shared `@media (prefers-reduced-motion: reduce)` block at the end of the new section that disables `animation`, `transition`, and `transform` for every `-19r` class with hover/focus state (also forces `.card-sheen-19r::before` `opacity: 0` so the sheen layer never paints in reduced-motion mode).
+  2987→
+  2988→Phase 2 — applied the new classes surgically (className additions only — no component restructure, no behavior change):
+  2989→
+  2990→1. `src/components/recent-templates-row.tsx` (Task 19-b's file):
+  2991→   - The horizontal scroll container (`<div className="flex gap-3 overflow-x-auto pb-2 scrollbar-thin-16e">`): prepended `scroll-snap-row-19r` so cards snap when scrolling. The Tailwind gap/padding values match the new class's CSS values (12px / 8px), so the visual is unchanged at rest — only scroll-snap behavior is added.
+  2992→   - Each recent template card (`<Card className="card-hover-lift relative h-full overflow-hidden py-0">`): added `hover-lift-card-19r card-sheen-19r` (lift + sheen on hover). The Card already has `overflow-hidden` which is what `card-sheen-19r` requires.
+  2993→   - "Browse all" ghost button: NOT touched (spec says only add `badge-glow-19r` if it's a primary CTA — ghost variant isn't).
+  2994→   - "×" remove button: NOT touched (spec says "keep existing if already styled" — it already has hover:bg-accent + transition-colors).
+  2995→
+  2996→2. `src/components/job-tags-notes.tsx` (Task 19-c's file):
+  2997→   - Main Card container (`<Card className={cn('overflow-visible', className)}>`): added `hover-lift-card-19r` (subtle lift on hover, gives the annotation card presence even though it's not clickable).
+  2998→   - Each tag chip `<li>`: prepended `tag-chip-19r` (augments — does not replace — the existing Tailwind chip styles; the new class adds the 150ms transition and the hover background/border shift).
+  2999→   - The × button inside each chip: prepended `tag-chip-remove-19r` (sets `color: inherit` so the × inherits the chip's color, opacity 0.6 → 1 on hover, primary-tinted hover background).
+  3000→   - The notes textarea (`<Textarea className="resize-y text-xs">`): replaced `resize-y text-xs` with `note-textarea-19r` (spec says "replaces existing textarea styles"; the new class provides its own resize:vertical + font-size:13px + focus glow that overrides shadcn's default focus ring).
+  3001→   - The character counter: rewrote the `counterTone` ternary from Tailwind color classes (`text-rose-600 dark:text-rose-400` / `text-amber-600 dark:text-amber-400` / `text-muted-foreground`) into a `counterModifier` ternary that emits `'danger'` / `'warn'` / `''`. The `<span>` now uses `className={cn('char-counter-19r', counterModifier)}` — the empty string falls back to the base muted-foreground color, and the modifier strings target the `.char-counter-19r.warn` / `.char-counter-19r.danger` compound selectors. The previous `tabular-nums` Tailwind class was removed because `char-counter-19r` already sets `font-variant-numeric: tabular-nums`.
+  3002→   - The autocomplete suggestions dropdown outer div: prepended `autocomplete-popover-19r` (replaces/augments the `absolute z-30 mt-1 w-full overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md` Tailwind tokens — the new class sets `z-index: 50` (was 30), `padding: 4px`, `border-radius: 8px` (was rounded-md=6px), and a softer 8px-offset shadow).
+  3003→   - Note: the `[role="option"]` direct-child selector in `.autocomplete-popover-19r` does NOT match anything in this component (the items are `<li><button>` inside a `<ul>`, three levels deep) — the existing Tailwind button styling (`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs hover:bg-accent`) already matches the spec's "Each item" descriptor, so the popover class only contributes container styling here. The `[role="option"]` selector is still useful for any future consumer that renders flat option children.
+  3004→
+  3005→3. `src/components/views/compare.tsx` (Task 19-a added the "Load demo comparison" button):
+  3006→   - The "Load demo comparison" button (`<Button variant="ghost" size="sm" className="ml-auto h-7 gap-1.5 px-2 text-xs btn-press-16e">`): prepended `badge-glow-19r` so the shortcut visually pops with a soft primary glow (matches the spec ask: "make it visually pop as a helpful shortcut").
+  3007→   - Each selected-job summary card (`<Card className="card-glow-16e card-hover-lift relative overflow-hidden">` in `JobSummaryCard`): added `hover-lift-card-19r card-sheen-19r` (lift + sheen on hover, consistent with recent-templates-row styling). Card already has `overflow-hidden`.
+  3008→
+  3009→4. `src/components/views/jobs.tsx`:
+  3010→   - The job detail header card (`<Card>` at the top of `JobDetail`): added `card-sheen-19r` (subtle sheen on hover — gives the most prominent card in the detail panel a polish cue). The Card sets its own overflow via the class.
+  3011→   - Added an `<hr className="divider-dots-19r" aria-hidden />` between the `</Tabs>` close and the `<JobTagsNotes />` mount (between the logs/metrics Tabs section and the Tags & Notes annotation surface — matches the spec ask: "between sections like logs and metrics"). The `aria-hidden` keeps screen readers from announcing a purely visual divider.
+  3012→
+  3013→5. `src/components/views/templates.tsx`:
+  3014→   - Each template card (`<article className={cn('group relative flex flex-col overflow-hidden rounded-lg border bg-card', 'depth-shadow-17r card-hover-lift tilt-card hover-lift-16e hover-ripple-18r')}>`): inserted `hover-lift-card-19r card-sheen-19r` into the second `cn()` argument (consistent with recent-templates-row styling). The article already has `overflow-hidden`.
+  3015→
+  3016→6. `src/components/views/settings.tsx` + `src/components/preferences-export-import.tsx`:
+  3017→   - settings.tsx `PreferencesSection` Card (`<Card className="card-glow-16e animate-fade-in-up overflow-hidden">`): added `hover-lift-card-19r`.
+  3018→   - preferences-export-import.tsx `PreferencesExportImport` Card (`<Card className="hero-spotlight-18r depth-shadow-17r relative overflow-hidden">`): added `hover-lift-card-19r`. (Touched this satellite file because it's where the Export/Import section's Card actually lives — settings.tsx just renders `<PreferencesExportImport />`.)
+  3019→   - settings.tsx: added `<hr className="divider-dots-19r" aria-hidden />` between `<PreferencesExportImport />` and the Stat row (Checkpoint dir / Env vars / Device) — separates the "preferences" area from the "settings cards" area below. Matches the spec ask: "between major sections (Preferences, Export/Import, etc.)".
+  3020→
+  3021→7. `src/components/smart-recommendations.tsx` (Task 18-a's file, modified by 19-a):
+  3022→   - Each recommendation card (`<Card className="hover-ripple-18r elevated-button-18r card-hover-lift relative h-full overflow-hidden py-0">`): added `hover-lift-card-19r` (consistent with other cards).
+  3023→   - The priority badge: extended the existing `cn('text-[10px] uppercase tracking-wide', toneBadge)` to `cn('text-[10px] uppercase tracking-wide', toneBadge, rec.priority === 'high' && 'badge-glow-19r')` so ONLY the "High" priority badge gets the glow (urgent recommendations visually pop). Medium/Low badges are unchanged.
+  3024→
+  3025→8. `src/components/views/overview.tsx` + `src/components/shared/ui.tsx`:
+  3026→   - Added an optional `className?: string` prop to the shared `Stat` component in `src/components/shared/ui.tsx`. The root `<div>` now uses `cn('depth-shadow-17r rounded-lg border bg-card p-4', className)`. Default behavior is unchanged when `className` is not provided (purely additive — no caller breaks). This was needed because `Stat` is shared across overview.tsx and settings.tsx, and wrapping each `<Stat>` in a parent div would have created double-shadow artifacts (Stat's own `depth-shadow-17r` + the wrapper's `hover-lift-card-19r:hover` shadow).
+  3027→   - overview.tsx: passed `className="hover-lift-card-19r card-sheen-19r"` to all 4 hero Stat cards (Installed checkpoints, Running jobs, Completed jobs, Avg. pLDDT (sim.)).
+  3028→
+  3029→9. `src/components/layout/sidebar.tsx`:
+  3030→   - The active-nav indicator dot (`<span className="badge-dot-18r text-primary absolute left-2 top-1/2 -translate-y-1/2" aria-hidden />`): added `badge-glow-19r` so the active item's dot gets a soft primary glow. The `badge-dot-18r` provides the 6×6 round dot styling; `badge-glow-19r` overlays the 12px primary-30% box-shadow glow.
+  3031→
+  3032→Verification (final):
+  3033→- `bun run lint` → 0 errors, 0 warnings.
+  3034→- `npx tsc --noEmit` → 5 errors total, ALL pre-existing and in unrelated files (examples/websocket/server.ts, skills/image-edit/scripts/image-edit.ts, skills/stock-analysis-skill/src/analyzer.ts, src/app/api/jobs/[id]/cancel/route.ts, src/app/api/jobs/[id]/run/route.ts). ZERO new errors in any of my 12 modified files. Verified by grepping tsc output for the modified file paths — no matches.
+  3035→- `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/` → 200.
+  3036→- Fetched the compiled CSS bundle (`/_next/static/chunks/[root-of-the-server]__*.css`) and verified all 12 new class names + `focus-pulse-19r` keyframes + `prefers-reduced-motion` block are present in the served stylesheet (286879 bytes total).
+  3037→
+  3038→Stage Summary:
+  3039→- 13 files modified (zero new files):
+  3040→  * src/app/globals.css — appended the 12 new `-19r` utility classes + `focus-pulse-19r` keyframes + shared `prefers-reduced-motion` block. APPEND-ONLY — no existing utility class (no `-14d` / `-14e` / `-15d` / `-16e` / `-17r` / `-18r` block) was modified or removed. The `@theme` block and color palette were not touched.
+  3041→  * src/components/recent-templates-row.tsx — added `scroll-snap-row-19r` to the horizontal scroll container + `hover-lift-card-19r card-sheen-19r` to each recent template Card.
+  3042→  * src/components/job-tags-notes.tsx — added `hover-lift-card-19r` (main Card), `tag-chip-19r` (each chip `<li>`), `tag-chip-remove-19r` (each chip × button), `note-textarea-19r` (notes Textarea, replacing `resize-y text-xs`), `char-counter-19r` + `warn`/`danger` modifier toggling (counter `<span>`), `autocomplete-popover-19r` (suggestions dropdown outer div). Rewrote the `counterTone` ternary from Tailwind color classes into a `counterModifier` ternary emitting `'warn'`/`'danger'`/`''`.
+  3043→  * src/components/views/compare.tsx — added `badge-glow-19r` to the "Load demo comparison" button + `hover-lift-card-19r card-sheen-19r` to each `JobSummaryCard`.
+  3044→  * src/components/views/jobs.tsx — added `card-sheen-19r` to the JobDetail header Card + a new `<hr className="divider-dots-19r" aria-hidden />` between the Tabs section and the `<JobTagsNotes />` mount.
+  3045→  * src/components/views/templates.tsx — added `hover-lift-card-19r card-sheen-19r` to each `<article>` template card.
+  3046→  * src/components/views/settings.tsx — added `hover-lift-card-19r` to the PreferencesSection Card + a new `<hr className="divider-dots-19r" aria-hidden />` between `<PreferencesExportImport />` and the Stat row.
+  3047→  * src/components/preferences-export-import.tsx — added `hover-lift-card-19r` to the PreferencesExportImport Card (satellite file containing the actual Export/Import Card).
+  3048→  * src/components/smart-recommendations.tsx — added `hover-lift-card-19r` to each recommendation Card + conditional `badge-glow-19r` on the priority Badge when `rec.priority === 'high'`.
+  3049→  * src/components/views/overview.tsx — passed `className="hover-lift-card-19r card-sheen-19r"` to all 4 hero `<Stat>` cards (Installed checkpoints, Running jobs, Completed jobs, Avg. pLDDT).
+  3050→  * src/components/shared/ui.tsx — added an optional `className?: string` prop to the shared `Stat` component, merged into the root `<div>` via `cn(...)`. Purely additive — default behavior unchanged when `className` is omitted.
+  3051→  * src/components/layout/sidebar.tsx — added `badge-glow-19r` to the active-nav `badge-dot-18r` indicator span so the active item glows.
+  3052→- Lint: PASS (0 errors, 0 warnings).
+  3053→- TypeScript: 0 new errors in modified files (5 pre-existing in unrelated files, all documented in prior rounds).
+  3054→- HTTP: 200.
+  3055→- 12 new utility classes added (all suffix `-19r`):
+  3056→  1. `.card-sheen-19r`
+  3057→  2. `.tag-chip-19r`
+  3058→  3. `.tag-chip-remove-19r`
+  3059→  4. `.note-textarea-19r`
+  3060→  5. `.char-counter-19r` (with `.warn` / `.danger` modifiers)
+  3061→  6. `.autocomplete-popover-19r` (with `> [role="option"]` item selector)
+  3062→  7. `.scroll-snap-row-19r` (with `> *` snap-align selector)
+  3063→  8. `.compact-stat-19r` (with `> :first-child` / `> :last-child` child selectors)
+  3064→  9. `.divider-dots-19r`
+  3065→  10. `.focus-ring-pulse-19r` (+ `@keyframes focus-pulse-19r`)
+  3066→  11. `.badge-glow-19r`
+  3067→  12. `.hover-lift-card-19r`
+  3068→- All animations respect `prefers-reduced-motion` via the shared media-query block at the bottom of the new section.
+  3069→
+  3070→Notes on application choices:
+  3071→- Used `.autocomplete-popover-19r > [role="option"]` instead of `> *` for the items selector: the existing `<ul><li><button>` structure in job-tags-notes.tsx means the popover's only direct child is the `<ul>`. A `> *` rule would have applied `display: flex; align-items: center; ...` to the `<ul>`, turning the vertical list horizontal and breaking the dropdown layout. The `[role="option"]` selector is more conservative — it only styles items that explicitly declare themselves as options, leaving the wrapping structure untouched. The existing Tailwind button styling (`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs hover:bg-accent`) already matches the spec's "Each item" descriptor (8px gap, 6px/10px padding, hover accent), so the popover class contributes only container styling in this component.
+  3072→- For the `.compact-stat-19r` class (item #8 in the spec): NOT applied to any component because no existing component in the scope of this task has the right "inline number + label" structure that the spec describes. The class is defined and available in the stylesheet for future use, but the spec's "1-3 polish touches per file (don't carpet-bomb)" constraint plus the absence of a natural fit meant applying it forcibly would have been worse than leaving it documented but unused. The 4 hero Stat cards in overview.tsx already use the shared `<Stat>` component (which has its own number+label+trend layout) — forcing `.compact-stat-19r` onto them would have conflicted with the existing styling.
+  3073→- Added an optional `className` prop to the shared `Stat` component rather than wrapping each `<Stat>` in a parent div: the wrap approach would have created double-shadow artifacts (Stat's own `depth-shadow-17r` + the wrapper's hover lift shadow). The optional-prop approach is purely additive (default behavior unchanged when `className` is omitted) and is the standard shadcn pattern.
+  3074→- Touched `src/components/preferences-export-import.tsx` (a satellite file not explicitly listed in the task's "apply to" list) because the Export/Import Card actually lives there — settings.tsx just renders `<PreferencesExportImport />`. The spec asked for "Preferences section cards: add `hover-lift-card-19r`" — to apply the lift to the Export/Import Card, the edit had to land in the satellite file.
+  3075→- All CSS values use OKLCH (either via `var(--*)` tokens or literal `oklch(...)` for the warn/danger counter colors). No blue/indigo colors introduced.
+  3076→- All animations and transitions on `-19r` classes are gated by the shared `@media (prefers-reduced-motion: reduce)` block at the bottom of the new section.
+  3077→
+  3078→
+  3079→
+  3080→---
+  3081→Task ID: 19-main (round 8 — Round 19 autonomous review)
+  3082→Agent: coordinator (autonomous cron webDevReview, job_id 221057)
+  3083→Task: Round 19 — QA all 15 views, fix bugs (incl. pre-existing TS errors), dispatch 3 parallel subagents for new features + 1 styling polish subagent.
+  3084→
+  3085→Work Log:
+  3086→- Read /home/z/my-project/worklog.md (2735 lines) to confirm Round 18 state: 15 views, Smart Recommendations widget, Activity Feed panel, Preferences export/import, 12 new -18r utility classes. Recommended next-phase priorities included: F8 shortcut wiring, jobsStatusFilter hand-off, Recent Templates on Overview, Job Diff view, etc.
+  3087→- Verified dev server (port 3000), socket.io mini-service (port 3003), Caddy gateway (port 81) all running. Restarted Python supervisor for stability.
+  3088→- bun run lint → 0 errors, 0 warnings (clean).
+  3089→- npx tsc --noEmit → 11 pre-existing errors, including 4 that were fixable in src/ files (rfd3-designer, command-palette, mpnn-designer, sidebar).
+  3090→- QA via agent-browser: cycled through all 15 views. All rendered HTTP 200 with proper H1 headings. ZERO console errors, ZERO page errors across all 15 views.
+  3091→
+  3092→Bug fixes done by main agent directly (4 TypeScript errors resolved):
+  3093→
+  3094→1. **Fixed rfd3-designer.tsx `pending` → `pendingTemplate` typo** (lines 226, 228, 233):
+  3095→   - The template-loading useEffect was referencing `pending.cliArgs`, `pending.title` (undefined variable) instead of `pendingTemplate.cliArgs`, `pendingTemplate.title`.
+  3096→   - This was a real bug that broke the Templates-gallery → RFD3-designer hand-off flow (clicking "Open in designer" would have crashed at runtime).
+  3097→   - Fix: replaced all 3 `pending.` references with `pendingTemplate.`.
+  3098→   - Verified end-to-end via agent-browser: navigated to Templates view, clicked "Open De novo binder to PD-L1 in designer", confirmed the RFD3 Designer loaded with the title "De novo binder to PD-L1" populated in the title field. No console errors.
+  3099→
+  3100→2. **Fixed command-palette.tsx `exampleActions` group type widening** (line 194-213):
+  3101→   - The `group: 'Examples'` literal was being widened to `string` by TypeScript inference, making the array incompatible with `CommandAction[]` (which expects `group: 'Navigation' | 'Models' | 'Examples' | ...`).
+  3102→   - Fix: added `as const` to both `group: 'Examples'` literals (RFD3_EXAMPLES map + RF3_EXAMPLES map).
+  3103→
+  3104→3. **Fixed mpnn-designer.tsx unsafe cast** (line 312):
+  3105→   - `(next as Record<string, unknown>)[key] = coerce(obj[key])` was flagged because `MpnnParams` doesn't have an index signature.
+  3106→   - Fix: double cast via unknown — `(next as unknown as Record<string, unknown>)[key] = coerce(obj[key])`.
+  3107→
+  3108→4. **Fixed sidebar.tsx `m.variant` → `m.defaultCheckpointVariant`** (line 227):
+  3109→   - The sidebar was accessing `m.variant` but `ModelInfo` interface has `defaultCheckpointVariant?: string`, not `variant`.
+  3110→   - Fix: replaced `m.variant ?? '·'` with `m.defaultCheckpointVariant ?? '·'`.
+  3111→
+  3112→- After fixes: `npx tsc --noEmit` shows only 5 pre-existing errors in unrelated files (websocket/server, image-edit skill, stock-analysis-skill, api/jobs cancel+run routes — all documented in prior rounds, all in non-src/ files or API routes with Prisma type mismatches that are out of scope).
+  3113→
+  3114→Dispatched 3 parallel subagents (Tasks 19-a, 19-b, 19-c) for new features, each on disjoint files:
+  3115→- 19-a: Wire F8 shortcut + jobsStatusFilter hand-off + Compare "Load demo" preset button.
+  3116→- 19-b: Overview "Recent Templates" row + Templates "Sort by recently used" option.
+  3117→- 19-c: Job Tags & Notes panel (per-job tags + free-text notes in Jobs detail view).
+  3118→All 3 completed cleanly.
+  3119→
+  3120→Dispatched 1 styling polish subagent (Task 19-d) for the mandatory styling improvements:
+  3121→- Added 12 new utility classes (suffix `-19r`) to globals.css.
+  3122→- Applied classes surgically to 13 files (recent-templates-row, job-tags-notes, compare, jobs, templates, settings, preferences-export-import, smart-recommendations, overview, shared/ui, sidebar).
+  3123→
+  3124→New features delivered this round:
+  3125→
+  3126→1. **F8 shortcut + jobsStatusFilter hand-off + Compare preset** (Task 19-a) — 5 files modified:
+  3127→   - `src/lib/store.ts` — added `toggleNotif` action + `jobsStatusFilter: JobStatus | null` state + `setJobsStatusFilter` action. Imported `JobStatus` type.
+  3128→   - `src/components/shortcuts-overlay.tsx` — added F8 keydown handler (calls `toggleNotif`) + cheat-sheet entry `{ keys: ['F8'], label: 'Toggle Notifications / Activity Feed', group: 'Global' }`.
+  3129→   - `src/components/smart-recommendations.tsx` — Rule 1 (failed cluster) now sets `jobsStatusFilter='failed'` before navigating; Rule 2 (stuck queued) sets 'queued'; Rule 3 (long-running) sets 'running'. Other rules leave it null.
+  3130→   - `src/components/views/jobs.tsx` — one-shot consumer useEffect: when `jobsStatusFilter` is non-null, applies it to local `statusFilter` state, then immediately clears the store field.
+  3131→   - `src/components/views/compare.tsx` — added "Load demo comparison" ghost button (FlaskConical icon) in the picker Card header. Click → selects first 3 completed jobs + fires toast "Loaded 3 demo jobs for comparison".
+  3132→
+  3133→2. **Overview Recent Templates row + Templates sort by recent** (Task 19-b) — 1 new file + 2 modified:
+  3134→   - `src/components/recent-templates-row.tsx` (~278 lines) — NEW. Horizontal scrollable row of the 5 most recently used templates. Section header (H2 "Recent templates" + Clock icon + "Browse all" ghost button). Empty state with Sparkles icon + "Browse templates" CTA. Each card: ModelTypeBadge, line-clamped title + description, difficulty badge, "Open" button (calls setPendingTemplate + setActiveView(designerView)), "×" remove button. Framer Motion staggered entrance.
+  3135→   - `src/components/views/overview.tsx` — inserted `<RecentTemplatesRow />` immediately after the Recent jobs section.
+  3136→   - `src/components/views/templates.tsx` — extended SortKey type with `'recent'`, added `recentIndex` useMemo (Map of id→position), added sort branch (most-recent-first, non-recents go to bottom alphabetically), added `<SelectItem value="recent">Sort by recently used</SelectItem>`.
+  3137→
+  3138→3. **Job Tags & Notes panel** (Task 19-c) — 3 new files + 1 modified:
+  3139→   - `src/lib/job-meta.ts` (~266 lines) — NEW. JobMeta interface, MAX_TAGS_PER_JOB=8, MAX_NOTE_LENGTH=1000. loadJobMeta/saveJobMeta/loadAllJobMeta/updateJobMeta/deleteJobMeta/addTag/removeTag/setNote/getAllTags. localStorage key `foundry:job-meta:${jobId}`. Per-field validation (tags array of strings ≤30 chars, deduped case-insensitively, capped at MAX_TAGS_PER_JOB; note string ≤MAX_NOTE_LENGTH).
+  3140→   - `src/hooks/use-job-meta.ts` (~175 lines) — NEW. Zustand store: metaByJobId Map, allTags array. Actions: hydrate, addTag, removeTag, setNote, clearMeta. Exported hooks: useJobMeta(jobId), useAllTags, useJobMetaActions.
+  3141→   - `src/components/job-tags-notes.tsx` (~355 lines) — NEW. Self-contained Card with Tags section (removable chips + input with Enter/comma to add + top-5 autocomplete dropdown) and Notes section (debounced 800ms auto-saving textarea + char counter with warn/danger states).
+  3142→   - `src/components/views/jobs.tsx` — surgical edit: imported JobTagsNotes, inserted `<JobTagsNotes jobId={job.id} className="mt-4" />` after the Tabs section in JobDetail.
+  3143→
+  3144→4. **Styling polish round 19** (Task 19-d) — 1 CSS file extended + 12 files modified:
+  3145→   - globals.css appended 12 new `-19r` utility classes + `focus-pulse-19r` keyframes + shared prefers-reduced-motion block:
+  3146→     1. `.card-sheen-19r` — diagonal sheen sweep on hover via ::before.
+  3147→     2. `.tag-chip-19r` — refined tag chip pill (primary-tinted bg, border, hover lift).
+  3148→     3. `.tag-chip-remove-19r` — × button inside a chip (transparent → tinted on hover).
+  3149→     4. `.note-textarea-19r` — polished textarea with focus glow ring.
+  3150→     5. `.char-counter-19r` (with `.warn` amber + `.danger` rose modifiers) — char counter.
+  3151→     6. `.autocomplete-popover-19r` — suggestions dropdown with `[role="option"]` item styling.
+  3152→     7. `.scroll-snap-row-19r` — horizontal scroll container with x mandatory snap.
+  3153→     8. `.compact-stat-19r` — inline number + label stat (defined, not applied — no natural fit).
+  3154→     9. `.divider-dots-19r` — 2px dotted divider (alternative to solid lines).
+  3155→     10. `.focus-ring-pulse-19r` — animated focus ring with 2s ease-in-out infinite pulse.
+  3156→     11. `.badge-glow-19r` — glowing badge with primary-tinted box-shadow.
+  3157→     12. `.hover-lift-card-19r` — card hover effect with -3px translateY + shadow growth.
+  3158→   - Applied to:
+  3159→     * recent-templates-row.tsx — scroll-snap-row-19r on container, hover-lift-card-19r + card-sheen-19r on cards.
+  3160→     * job-tags-notes.tsx — tag-chip-19r on chips, tag-chip-remove-19r on × buttons, note-textarea-19r on textarea, char-counter-19r on counter (with warn/danger toggle), autocomplete-popover-19r on dropdown, hover-lift-card-19r on main Card.
+  3161→     * compare.tsx — badge-glow-19r on "Load demo comparison" button, hover-lift-card-19r + card-sheen-19r on JobSummaryCards.
+  3162→     * jobs.tsx — card-sheen-19r on JobDetail header, divider-dots-19r between Tabs and JobTagsNotes.
+  3163→     * templates.tsx — hover-lift-card-19r + card-sheen-19r on each template article.
+  3164→     * settings.tsx — hover-lift-card-19r on PreferencesSection Card, divider-dots-19r between sections.
+  3165→     * preferences-export-import.tsx — hover-lift-card-19r on the Card.
+  3166→     * smart-recommendations.tsx — hover-lift-card-19r on each rec Card, conditional badge-glow-19r on priority Badge when priority === 'high'.
+  3167→     * overview.tsx — hover-lift-card-19r + card-sheen-19r on 4 hero Stat cards (passed via new optional className prop on shared Stat).
+  3168→     * shared/ui.tsx — added optional `className?: string` prop to Stat component (purely additive).
+  3169→     * sidebar.tsx — badge-glow-19r on active-nav badge-dot-18r indicator span.
+  3170→
+  3171→5. **Cross-cutting integration**:
+  3172→   - No new views added this round (still 15 views).
+  3173→   - No new sidebar entries needed.
+  3174→   - Dev server stable via Python supervisor.
+  3175→   - Socket.io mini-service running on port 3003.
+  3176→
+  3177→Verification:
+  3178→- `bun run lint` → 0 errors, 0 warnings (clean).
+  3179→- `npx tsc --noEmit` → 5 pre-existing errors in unrelated files (websocket/server, image-edit skill, stock-analysis-skill, api/jobs cancel+run routes). 4 src/ TS errors fixed this round (rfd3-designer pending→pendingTemplate, command-palette group as const, mpnn-designer cast, sidebar variant→defaultCheckpointVariant).
+  3180→- `curl http://localhost:3000/` → HTTP 200 (140KB HTML).
+  3181→- `curl http://localhost:3000/api/jobs|models|presets` → all HTTP 200.
+  3182→- `curl http://localhost:3003/socket.io/?EIO=4&transport=polling` → HTTP 200 (socket.io alive).
+  3183→- agent-browser end-to-end: cycled through all 15 views. Final pass: ZERO console errors, ZERO page errors. All H1 headings correct.
+  3184→- Template-loading flow verified end-to-end: Templates view → "Open De novo binder to PD-L1 in designer" → RFD3 Designer loads with title populated. No errors.
+  3185→- F8 shortcut verified: press F8 → Notifications popover opens with Activity Feed panel visible.
+  3186→- Compare "Load demo" verified: click button → 3 demo jobs selected + toast shown.
+  3187→- Jobs Tags & Notes verified: select a job → Tags & Notes card appears in detail panel with empty tags + empty note. "Notes for job {id}" textbox is interactive.
+  3188→- VLM verification: Overview (scrolled to Smart Recommendations): "Yes, there are recommendation cards with priority badges (HIGH/MEDIUM/LOW). The visible card titles are: Strong designs to compare, Try LigandMPNN for ligand-bound sequence design, Compare your RF3 designs."
+  3189→- 8 screenshots saved to /home/z/my-project/download/round19-qa/.
+  3190→
+  3191→Stage Summary:
+  3192→- 4 TypeScript bugs fixed (rfd3-designer template-loading crash, command-palette group type, mpnn-designer cast, sidebar variant property).
+  3193→- 4 new files created this round (~1100 lines of new code):
+  3194→  * src/components/recent-templates-row.tsx (~278 lines)
+  3195→  * src/lib/job-meta.ts (~266 lines)
+  3196→  * src/hooks/use-job-meta.ts (~175 lines)
+  3197→  * src/components/job-tags-notes.tsx (~355 lines)
+  3198→- 11 existing files modified:
+  3199→  * src/lib/store.ts (toggleNotif + jobsStatusFilter state + actions)
+  3200→  * src/components/shortcuts-overlay.tsx (F8 handler + cheat-sheet entry)
+  3201→  * src/components/smart-recommendations.tsx (jobsStatusFilter hand-off for 3 rules)
+  3202→  * src/components/views/jobs.tsx (one-shot jobsStatusFilter consumer + JobTagsNotes mount)
+  3203→  * src/components/views/compare.tsx (Load demo button + sheen on summary cards)
+  3204→  * src/components/views/overview.tsx (RecentTemplatesRow mount + hover-lift on Stat cards)
+  3205→  * src/components/views/templates.tsx (Sort by recently used + card-sheen)
+  3206→  * src/components/views/settings.tsx (hover-lift + divider-dots)
+  3207→  * src/components/views/rfd3-designer.tsx (pending→pendingTemplate fix)
+  3208→  * src/components/views/mpnn-designer.tsx (cast fix)
+  3209→  * src/components/command-palette.tsx (group as const)
+  3210→  * src/components/layout/sidebar.tsx (variant→defaultCheckpointVariant + badge-glow on active)
+  3211→  * src/components/preferences-export-import.tsx (hover-lift)
+  3212→  * src/components/shared/ui.tsx (optional className prop on Stat)
+  3213→  * src/app/globals.css (12 new -19r utility classes)
+  3214→- 12 new CSS utility classes added (-19r suffix), all respecting prefers-reduced-motion.
+  3215→- Lint status: PASS (0 errors, 0 warnings).
+  3216→- TypeScript: 4 src/ errors fixed this round; 5 pre-existing errors remain in unrelated files.
+  3217→- Total project views: still 15 (no new view this round — focused on widgets + panels + bug fixes + polish).
+  3218→- Real CLI surface preserved: foundry install/list, rfd3 design, rf3 fold, mpnn/ligandmpnn — all still simulated through /api/jobs/[id]/run with the same Hydra-style key=value overrides.
+  3219→
+  3220→Unresolved issues / risks:
+  3221→- **agent-browser instability persists** — Kata sandbox kills the dev server periodically. Python supervisor auto-restarts within 1-5s.
+  3222→- **LiveLogStream still shows "disconnected" in local :3000 testing** — by design, needs the Caddy gateway on port 81.
+  3223→- **Overview now has TWO "Recent templates" sections** — the existing Task 16-b RecentTemplatesSection (4-card grid + favorites mini-row, BEFORE Models) and the new Task 19-b RecentTemplatesRow (horizontal scroll, AFTER Recent jobs). Both pull from the same hook so they stay in sync. A future refactor could consolidate.
+  3224→- **Job Tags & Notes `clearMeta` not wired to Jobs view `deleteMutation.onSuccess`** — when a job is deleted, its meta lingers harmlessly in localStorage. A one-line `clearMeta(job.id)` in that handler would clean it up.
+  3225→- **`use-template-usage.ts` doesn't expose `removeFromRecent`** — Task 19-b implemented remove inline in the new component. A future refactor could add `removeRecent` to the hook.
+  3226→- **5 pre-existing TS errors remain** in: examples/websocket/server.ts (missing socket.io types — dev-only file), skills/image-edit/scripts/image-edit.ts (z-ai SDK type mismatch), skills/stock-analysis-skill/src/analyzer.ts (z-ai SDK type mismatch), src/app/api/jobs/[id]/cancel/route.ts (Prisma `append` on StringFieldUpdateOperationsInput — needs `set`), src/app/api/jobs/[id]/run/route.ts (string → ModelType cast). These are all in non-core files or API routes with Prisma type mismatches that would require schema changes to fix properly.
+  3227→
+  3228→Recommended next-phase priorities:
+  3229→- Wire `clearMeta(job.id)` into the Jobs view `deleteMutation.onSuccess` handler.
+  3230→- Add `removeRecent(id)` action to `use-template-usage.ts` hook (refactor the inline implementation in recent-templates-row.tsx).
+  3231→- Consolidate the two "Recent templates" sections on Overview (or differentiate them — e.g., the grid shows favorites + recents, the row shows recents only).
+  3232→- Add a "Tags" multi-select filter to the Jobs view filter row (the lib + hooks are ready — just needs a DropdownMenu of DropdownMenuCheckboxItems).
+  3233→- Fix the 2 Prisma TS errors in api/jobs/[id]/cancel+run routes (use `set` instead of `append` for string fields, cast ModelType properly).
+  3234→- Implement real Pipeline Builder execution (currently visualizes the DAG but doesn't run it).
+  3235→- Replace simulated job runs with real CLI calls (shell out to `foundry`/`rfd3`/`rf3`/`mpnn` in production mode).
+  3236→- Add Internationalization (i18n) framework — currently all strings are hardcoded English.
+  3237→- Add a "Job Dependencies" UI: let users manually link jobs in the Pipeline Builder (drag a connector from stage A to stage B), persist to a new JobDependency table.
+  3238→- Add a "Compare presets" feature in the Templates view (side-by-side preset diff).
+  3239→

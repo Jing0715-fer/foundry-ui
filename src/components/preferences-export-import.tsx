@@ -154,7 +154,9 @@ export function PreferencesExportImport() {
           style={{ animationDelay: '0ms' }}
         >
           <div className="flex items-center gap-2">
-            <Download className="h-4 w-4 text-primary" />
+            <span className="icon-badge-20r flex h-7 w-7 rounded-md bg-primary/10 text-primary">
+              <Download className="h-3.5 w-3.5" />
+            </span>
             <h3 className="text-sm font-semibold">Export preferences</h3>
           </div>
           <p className="text-xs text-muted-foreground">
