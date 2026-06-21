@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import type { ModelType } from './types';
+import type { JobStatus, ModelType } from './types';
 
 export type AppView =
   | 'overview'
@@ -74,6 +74,14 @@ interface AppState {
   // Notifications popover (controlled from Header)
   notifOpen: boolean;
   setNotifOpen: (open: boolean) => void;
+  toggleNotif: () => void;
+
+  // Cross-view Jobs filter hand-off (e.g., Smart Recommendations → Jobs).
+  // When non-null, the Jobs view consumes this on mount/next render and
+  // immediately clears it (one-shot). Used to auto-filter to 'failed',
+  // 'queued', or 'running' from a Smart Recs CTA.
+  jobsStatusFilter: JobStatus | null;
+  setJobsStatusFilter: (s: JobStatus | null) => void;
 
   // Onboarding tour
   tourActive: boolean;
@@ -127,6 +135,10 @@ export const useAppStore = create<AppState>((set) => ({
 
   notifOpen: false,
   setNotifOpen: (open) => set({ notifOpen: open }),
+  toggleNotif: () => set((s) => ({ notifOpen: !s.notifOpen })),
+
+  jobsStatusFilter: null,
+  setJobsStatusFilter: (s) => set({ jobsStatusFilter: s }),
 
   // Onboarding tour — see src/lib/tour-steps.ts and
   // src/components/onboarding-tour.tsx for the UI. localStorage key

@@ -309,7 +309,7 @@ function mergeParsedIntoParams(parsed: unknown): MpnnParams | null {
   const set = (key: keyof MpnnParams, coerce: (v: unknown) => unknown) => {
     if (key in obj) {
       try {
-        (next as Record<string, unknown>)[key] = coerce(obj[key]);
+        (next as unknown as Record<string, unknown>)[key] = coerce(obj[key]);
       } catch {
         // ignore bad coerce
       }

@@ -1,0 +1,1025 @@
+     1→'use client';
+     2→
+     3→import * as React from 'react';
+     4→import { toast } from 'sonner';
+     5→import {
+     6→  ArrowRight,
+     7→  ArrowUpDown,
+     8→  Atom,
+     9→  Beaker,
+    10→  Boxes,
+    11→  Check,
+    12→  Clock,
+    13→  Copy,
+    14→  Dna,
+    15→  FlaskConical,
+    16→  Info,
+    17→  LayoutTemplate,
+    18→  Search,
+    19→  Sparkles,
+    20→  Star,
+    21→  StarOff,
+    22→  Terminal,
+    23→  Workflow,
+    24→  X,
+    25→  type LucideIcon,
+    26→} from 'lucide-react';
+    27→import { cn } from '@/lib/utils';
+    28→import { useAppStore, type AppView } from '@/lib/store';
+    29→import {
+    30→  JOB_TEMPLATES,
+    31→  type JobTemplate,
+    32→  type JobTemplateCategory,
+    33→  type JobTemplateDifficulty,
+    34→} from '@/lib/foundry-data';
+    35→import type { ModelType } from '@/lib/types';
+    36→import {
+    37→  useAddRecent,
+    38→  useFavoriteTemplates,
+    39→  useIsFavorite,
+    40→  useRecentTemplates,
+    41→  useToggleFavorite,
+    42→} from '@/hooks/use-template-usage';
+    43→import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
+    44→import { Button } from '@/components/ui/button';
+    45→import { Badge } from '@/components/ui/badge';
+    46→import { Input } from '@/components/ui/input';
+    47→import { Checkbox } from '@/components/ui/checkbox';
+    48→import { Label } from '@/components/ui/label';
+    49→import {
+    50→  Select,
+    51→  SelectContent,
+    52→  SelectItem,
+    53→  SelectTrigger,
+    54→  SelectValue,
+    55→} from '@/components/ui/select';
+    56→import {
+    57→  Dialog,
+    58→  DialogContent,
+    59→  DialogDescription,
+    60→  DialogFooter,
+    61→  DialogHeader,
+    62→  DialogTitle,
+    63→} from '@/components/ui/dialog';
+    64→import { ModelTypeBadge, EmptyState } from '@/components/shared/ui';
+    65→
+    66→// ---------------------------------------------------------------------------
+    67→// Static config
+    68→// ---------------------------------------------------------------------------
+    69→
+    70→const TEMPLATE_ICONS: Record<string, LucideIcon> = {
+    71→  Atom,
+    72→  Beaker,
+    73→  Boxes,
+    74→  Dna,
+    75→  Workflow,
+    76→  FlaskConical,
+    77→};
+    78→
+    79→const MODEL_TYPES: ModelType[] = [
+    80→  'rfd3',
+    81→  'rfd3na',
+    82→  'rf3',
+    83→  'protein_mpnn',
+    84→  'ligand_mpnn',
+    85→  'soluble_mpnn',
+    86→];
+    87→
+    88→const MODEL_SHORT_LABEL: Record<ModelType, string> = {
+    89→  rfd3: 'RFD3',
+    90→  rfd3na: 'RFD3NA',
+    91→  rf3: 'RF3',
+    92→  protein_mpnn: 'ProteinMPNN',
+    93→  ligand_mpnn: 'LigandMPNN',
+    94→  soluble_mpnn: 'SolubleMPNN',
+    95→};
+    96→
+    97→/** Per-model chart color token (matches the spec). */
+    98→const MODEL_CHART_VAR: Record<ModelType, string> = {
+    99→  rfd3: 'var(--chart-1)',
+   100→  rfd3na: 'var(--chart-3)',
+   101→  rf3: 'var(--chart-2)',
+   102→  protein_mpnn: 'var(--chart-4)',
+   103→  ligand_mpnn: 'var(--chart-5)',
+   104→  soluble_mpnn: 'var(--chart-4)',
+   105→};
+   106→
+   107→const ALL_CATEGORIES: JobTemplateCategory[] = [
+   108→  'binder',
+   109→  'enzyme',
+   110→  'scaffold',
+   111→  'symmetric',
+   112→  'folding',
+   113→  'inverse-fold',
+   114→  'na-design',
+   115→  'motif',
+   116→  'thermostable',
+   117→  'general',
+   118→];
+   119→
+   120→const CATEGORY_LABELS: Record<JobTemplateCategory, string> = {
+   121→  binder: 'Binder',
+   122→  enzyme: 'Enzyme',
+   123→  scaffold: 'Scaffold',
+   124→  symmetric: 'Symmetric',
+   125→  folding: 'Folding',
+   126→  'inverse-fold': 'Inverse Fold',
+   127→  'na-design': 'NA Design',
+   128→  motif: 'Motif',
+   129→  thermostable: 'Thermostable',
+   130→  general: 'General',
+   131→};
+   132→
+   133→const DIFFICULTIES: JobTemplateDifficulty[] = ['beginner', 'intermediate', 'advanced'];
+   134→
+   135→/**
+   136→ * Template IDs flagged as "NEW" for the corner ribbon (Task 18-d). The
+   137→ * `JobTemplate` type has no `createdAt` field, so we hardcode the most
+   138→ * recently-added MPNN variant templates as a stand-in. These are the last
+   139→ * two entries in the RFD3/MPNN template list (LigandMPNN + SolubleMPNN
+   140→ * specialized use-cases), representing the newest model variants shipped.
+   141→ */
+   142→const NEW_TEMPLATE_IDS: ReadonlySet<string> = new Set<string>([
+   143→  'tpl-ligand-mpnn',
+   144→  'tpl-soluble-mpnn',
+   145→]);
+   146→
+   147→const DIFFICULTY_META: Record<
+   148→  JobTemplateDifficulty,
+   149→  { label: string; cls: string; dot: string }
+   150→> = {
+   151→  beginner: {
+   152→    label: 'Beginner',
+   153→    cls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
+   154→    dot: 'bg-emerald-500',
+   155→  },
+   156→  intermediate: {
+   157→    label: 'Intermediate',
+   158→    cls: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30',
+   159→    dot: 'bg-amber-500',
+   160→  },
+   161→  advanced: {
+   162→    label: 'Advanced',
+   163→    cls: 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/30',
+   164→    dot: 'bg-rose-500',
+   165→  },
+   166→};
+   167→
+   168→type SortKey = 'name' | 'difficulty' | 'modelType';
+   169→
+   170→const DIFFICULTY_RANK: Record<JobTemplateDifficulty, number> = {
+   171→  beginner: 0,
+   172→  intermediate: 1,
+   173→  advanced: 2,
+   174→};
+   175→
+   176→const MODEL_TYPE_RANK: Record<ModelType, number> = {
+   177→  rfd3: 0,
+   178→  rfd3na: 1,
+   179→  rf3: 2,
+   180→  protein_mpnn: 3,
+   181→  ligand_mpnn: 4,
+   182→  soluble_mpnn: 5,
+   183→};
+   184→
+   185→// ---------------------------------------------------------------------------
+   186→// Helpers
+   187→// ---------------------------------------------------------------------------
+   188→
+   189→function formatPayload(jsonStr: string): string {
+   190→  try {
+   191→    return JSON.stringify(JSON.parse(jsonStr), null, 2);
+   192→  } catch {
+   193→    return jsonStr;
+   194→  }
+   195→}
+   196→
+   197→function prettyCliArgs(cliArgs: string): string {
+   198→  // Trim comment lines and trailing spaces, preserve order
+   199→  return cliArgs
+   200→    .split('\n')
+   201→    .map((l) => l.trimEnd())
+   202→    .filter((l) => l.trim() !== '' && !l.trim().startsWith('#'))
+   203→    .join('\n');
+   204→}
+   205→
+   206→// ---------------------------------------------------------------------------
+   207→// Main component
+   208→// ---------------------------------------------------------------------------
+   209→
+   210→export function TemplatesView() {
+   211→  const setActiveView = useAppStore((s) => s.setActiveView);
+   212→  const setActiveModel = useAppStore((s) => s.setActiveModel);
+   213→  const setPendingTemplate = useAppStore((s) => s.setPendingTemplate);
+   214→  const favoritesFilter = useAppStore((s) => s.favoritesFilter);
+   215→  const setFavoritesFilter = useAppStore((s) => s.setFavoritesFilter);
+   216→
+   217→  // ---- Favorites + recent (Task 16-b) ------------------------------------
+   218→  const favoriteTemplates = useFavoriteTemplates();
+   219→  const recentTemplates = useRecentTemplates();
+   220→  const isFavorite = useIsFavorite();
+   221→  const toggleFavorite = useToggleFavorite();
+   222→  const addRecent = useAddRecent();
+   223→
+   224→  // ---- Filter state -------------------------------------------------------
+   225→  const [query, setQuery] = React.useState('');
+   226→  const [selectedModels, setSelectedModels] = React.useState<Set<ModelType>>(
+   227→    new Set(),
+   228→  );
+   229→  const [selectedCategories, setSelectedCategories] = React.useState<Set<JobTemplateCategory>>(
+   230→    new Set(),
+   231→  );
+   232→  const [selectedDifficulties, setSelectedDifficulties] = React.useState<Set<JobTemplateDifficulty>>(
+   233→    new Set(),
+   234→  );
+   235→  const [sortKey, setSortKey] = React.useState<SortKey>('name');
+   236→
+   237→  // ---- Preview dialog state ----------------------------------------------
+   238→  const [previewTemplate, setPreviewTemplate] = React.useState<JobTemplate | null>(null);
+   239→
+   240→  // ---- Derived filtered + sorted list ------------------------------------
+   241→  const visible = React.useMemo(() => {
+   242→    const q = query.trim().toLowerCase();
+   243→    const favoriteIdSet = new Set(favoriteTemplates.map((t) => t.id));
+   244→    let list = JOB_TEMPLATES.filter((t) => {
+   245→      // Favorites-only filter (Task 16-b)
+   246→      if (favoritesFilter && !favoriteIdSet.has(t.id)) return false;
+   247→      // Text search across title / description / tags / category
+   248→      if (q) {
+   249→        const hay = `${t.title} ${t.description} ${t.tags.join(' ')} ${t.category} ${t.modelType}`.toLowerCase();
+   250→        if (!hay.includes(q)) return false;
+   251→      }
+   252→      if (selectedModels.size > 0 && !selectedModels.has(t.modelType)) return false;
+   253→      if (selectedCategories.size > 0 && !selectedCategories.has(t.category)) return false;
+   254→      if (selectedDifficulties.size > 0 && !selectedDifficulties.has(t.difficulty)) return false;
+   255→      return true;
+   256→    });
+   257→
+   258→    list = [...list].sort((a, b) => {
+   259→      if (sortKey === 'name') return a.title.localeCompare(b.title);
+   260→      if (sortKey === 'difficulty') {
+   261→        const d = DIFFICULTY_RANK[a.difficulty] - DIFFICULTY_RANK[b.difficulty];
+   262→        return d !== 0 ? d : a.title.localeCompare(b.title);
+   263→      }
+   264→      // modelType
+   265→      const d = MODEL_TYPE_RANK[a.modelType] - MODEL_TYPE_RANK[b.modelType];
+   266→      return d !== 0 ? d : a.title.localeCompare(b.title);
+   267→    });
+   268→    return list;
+   269→  }, [query, selectedModels, selectedCategories, selectedDifficulties, sortKey, favoritesFilter, favoriteTemplates]);
+   270→
+   271→  // ---- Filter mutators ----------------------------------------------------
+   272→  function toggleModel(m: ModelType) {
+   273→    setSelectedModels((prev) => {
+   274→      const next = new Set(prev);
+   275→      if (next.has(m)) next.delete(m);
+   276→      else next.add(m);
+   277→      return next;
+   278→    });
+   279→  }
+   280→
+   281→  function toggleCategory(c: JobTemplateCategory) {
+   282→    setSelectedCategories((prev) => {
+   283→      const next = new Set(prev);
+   284→      if (next.has(c)) next.delete(c);
+   285→      else next.add(c);
+   286→      return next;
+   287→    });
+   288→  }
+   289→
+   290→  function toggleDifficulty(d: JobTemplateDifficulty) {
+   291→    setSelectedDifficulties((prev) => {
+   292→      const next = new Set(prev);
+   293→      if (next.has(d)) next.delete(d);
+   294→      else next.add(d);
+   295→      return next;
+   296→    });
+   297→  }
+   298→
+   299→  function clearAllFilters() {
+   300→    setQuery('');
+   301→    setSelectedModels(new Set());
+   302→    setSelectedCategories(new Set());
+   303→    setSelectedDifficulties(new Set());
+   304→  }
+   305→
+   306→  const hasActiveFilters =
+   307→    query.trim() !== '' ||
+   308→    selectedModels.size > 0 ||
+   309→    selectedCategories.size > 0 ||
+   310→    selectedDifficulties.size > 0 ||
+   311→    favoritesFilter;
+   312→
+   313→  // ---- Open preview dialog (records recent usage) ------------------------
+   314→  function openPreview(t: JobTemplate) {
+   315→    addRecent(t.id);
+   316→    setPreviewTemplate(t);
+   317→  }
+   318→
+   319→  // ---- "Open in Designer" action (records recent usage) ------------------
+   320→  function openInDesigner(t: JobTemplate) {
+   321→    addRecent(t.id);
+   322→    setPendingTemplate({
+   323→      modelType: t.modelType,
+   324→      inputPayload: t.inputPayload,
+   325→      cliArgs: t.cliArgs,
+   326→      title: t.title,
+   327→    });
+   328→    let nextView: AppView;
+   329→    let nextModel: ModelType | undefined;
+   330→    if (t.modelType === 'rfd3' || t.modelType === 'rfd3na') {
+   331→      nextView = 'rfd3';
+   332→    } else if (t.modelType === 'rf3') {
+   333→      nextView = 'rf3';
+   334→    } else {
+   335→      nextView = 'mpnn';
+   336→      nextModel = t.modelType;
+   337→    }
+   338→    if (nextModel) setActiveModel(nextModel);
+   339→    setActiveView(nextView);
+   340→    setPreviewTemplate(null);
+   341→    toast.success('Template loaded into designer', {
+   342→      description: t.title,
+   343→    });
+   344→  }
+   345→
+   346→  // ---- "Copy JSON" action ------------------------------------------------
+   347→  async function copyJson(t: JobTemplate) {
+   348→    try {
+   349→      await navigator.clipboard.writeText(formatPayload(t.inputPayload));
+   350→      toast.success('Copied!', {
+   351→        description: 'Input JSON payload copied to clipboard.',
+   352→      });
+   353→    } catch {
+   354→      toast.error('Could not copy to clipboard', {
+   355→        description: 'Your browser may have blocked clipboard access.',
+   356→      });
+   357→    }
+   358→  }
+   359→
+   360→  return (
+   361→    <div className="space-y-6 animate-fade-in-up">
+   362→      {/* Header / hero */}
+   363→      <Card className="relative overflow-hidden border-none bg-gradient-to-br from-primary/95 via-primary to-chart-2/90 text-primary-foreground shadow-lg">
+   364→        <div className="pointer-events-none absolute inset-0 mesh-gradient opacity-40" aria-hidden />
+   365→        <div className="relative bg-grid">
+   366→          <div className="relative grid gap-4 p-6 sm:p-7 lg:grid-cols-[1.6fr_1fr]">
+   367→            <div>
+   368→              <Badge className="mb-3 border-white/20 bg-white/15 text-primary-foreground backdrop-blur">
+   369→                <LayoutTemplate className="mr-1 h-3 w-3" /> Templates Gallery
+   370→              </Badge>
+   371→              <h2
+   372→                className="text-2xl font-semibold tracking-tight sm:text-3xl"
+   373→                style={{
+   374→                  backgroundImage:
+   375→                    'linear-gradient(135deg, oklch(0.99 0 0), oklch(0.92 0.04 195))',
+   376→                  WebkitBackgroundClip: 'text',
+   377→                  backgroundClip: 'text',
+   378→                  color: 'transparent',
+   379→                }}
+   380→              >
+   381→                Pre-configured recipes for every model.
+   382→              </h2>
+   383→              <p className="mt-2 max-w-2xl text-sm text-primary-foreground/85">
+   384→                Browse curated job templates — each is a complete starter spec with input
+   385→                JSON, Hydra CLI overrides, and an author note. Preview, copy, or open
+   386→                directly in the matching designer with everything pre-filled.
+   387→              </p>
+   388→              <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-primary-foreground/80">
+   389→                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1">
+   390→                  <Sparkles className="h-3 w-3" /> {JOB_TEMPLATES.length} templates
+   391→                </span>
+   392→                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1">
+   393→                  <Atom className="h-3 w-3" /> RFD3 · RFD3NA
+   394→                </span>
+   395→                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1">
+   396→                  <Boxes className="h-3 w-3" /> RF3
+   397→                </span>
+   398→                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1">
+   399→                  <Workflow className="h-3 w-3" /> MPNN family
+   400→                </span>
+   401→              </div>
+   402→            </div>
+   403→            <div className="hidden items-center justify-end lg:flex">
+   404→              <div className="relative">
+   405→                <div className="absolute inset-0 rounded-full bg-white/10 blur-2xl" aria-hidden />
+   406→                <LayoutTemplate className="relative h-40 w-40 opacity-90" />
+   407→              </div>
+   408→            </div>
+   409→          </div>
+   410→        </div>
+   411→      </Card>
+   412→
+   413→      {/* Layout: filter sidebar + main grid */}
+   414→      <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
+   415→        {/* Filter sidebar */}
+   416→        <aside className="lg:sticky lg:top-24 lg:self-start">
+   417→          <div className="glass space-y-5 rounded-lg border p-4 shadow-sm">
+   418→            {/* Favorites-only filter toggle (Task 16-b) */}
+   419→            <div>
+   420→              <div className="mb-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+   421→                Quick filter
+   422→              </div>
+   423→              <button
+   424→                type="button"
+   425→                onClick={() => setFavoritesFilter(!favoritesFilter)}
+   426→                aria-pressed={favoritesFilter}
+   427→                className={cn(
+   428→                  'flex w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors btn-press',
+   429→                  favoritesFilter
+   430→                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+   431→                    : 'border-border bg-card text-muted-foreground hover:bg-accent/40',
+   432→                )}
+   433→              >
+   434→                <Star
+   435→                  className={cn(
+   436→                    'h-3.5 w-3.5',
+   437→                    favoritesFilter && 'fill-amber-400 text-amber-500',
+   438→                  )}
+   439→                />
+   440→                <span className="flex-1 text-left">Favorites only</span>
+   441→                {favoriteTemplates.length > 0 && (
+   442→                  <span className="text-[10px] text-muted-foreground">
+   443→                    {favoriteTemplates.length}
+   444→                  </span>
+   445→                )}
+   446→              </button>
+   447→            </div>
+   448→
+   449→            {/* Search */}
+   450→            <div>
+   451→              <Label htmlFor="tpl-search" className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-muted-foreground">
+   452→                Search
+   453→              </Label>
+   454→              <div className="relative">
+   455→                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+   456→                <Input
+   457→                  id="tpl-search"
+   458→                  value={query}
+   459→                  onChange={(e) => setQuery(e.target.value)}
+   460→                  placeholder="Title, tag, description…"
+   461→                  className="h-9 pl-8 pr-8 text-sm"
+   462→                  aria-label="Search templates"
+   463→                />
+   464→                {query && (
+   465→                  <button
+   466→                    type="button"
+   467→                    onClick={() => setQuery('')}
+   468→                    aria-label="Clear search"
+   469→                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+   470→                  >
+   471→                    <X className="h-3.5 w-3.5" />
+   472→                  </button>
+   473→                )}
+   474→              </div>
+   475→            </div>
+   476→
+   477→            {/* Model type checkboxes */}
+   478→            <div>
+   479→              <div className="mb-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+   480→                Model type
+   481→              </div>
+   482→              <div className="space-y-1.5">
+   483→                {MODEL_TYPES.map((m) => {
+   484→                  const checked = selectedModels.has(m);
+   485→                  return (
+   486→                    <label
+   487→                      key={m}
+   488→                      className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs hover:bg-accent/40 btn-press"
+   489→                    >
+   490→                      <Checkbox
+   491→                        checked={checked}
+   492→                        onCheckedChange={() => toggleModel(m)}
+   493→                        aria-label={`Filter by ${MODEL_SHORT_LABEL[m]}`}
+   494→                      />
+   495→                      <span
+   496→                        className="inline-block h-2 w-2 rounded-full"
+   497→                        style={{ backgroundColor: MODEL_CHART_VAR[m] }}
+   498→                        aria-hidden
+   499→                      />
+   500→                      <span className="flex-1 truncate">{MODEL_SHORT_LABEL[m]}</span>
+   501→                      <span className="text-[10px] text-muted-foreground">
+   502→                        {JOB_TEMPLATES.filter((t) => t.modelType === m).length}
+   503→                      </span>
+   504→                    </label>
+   505→                  );
+   506→                })}
+   507→              </div>
+   508→            </div>
+   509→
+   510→            {/* Difficulty chips */}
+   511→            <div>
+   512→              <div className="mb-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+   513→                Difficulty
+   514→              </div>
+   515→              <div className="flex flex-wrap gap-1.5">
+   516→                {DIFFICULTIES.map((d) => {
+   517→                  const checked = selectedDifficulties.has(d);
+   518→                  const meta = DIFFICULTY_META[d];
+   519→                  return (
+   520→                    <button
+   521→                      key={d}
+   522→                      type="button"
+   523→                      onClick={() => toggleDifficulty(d)}
+   524→                      aria-pressed={checked}
+   525→                      className={cn(
+   526→                        'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors btn-press',
+   527→                        checked
+   528→                          ? meta.cls
+   529→                          : 'border-border bg-card text-muted-foreground hover:bg-accent/40',
+   530→                      )}
+   531→                    >
+   532→                      <span
+   533→                        className={cn('mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle', meta.dot)}
+   534→                        aria-hidden
+   535→                      />
+   536→                      {meta.label}
+   537→                    </button>
+   538→                  );
+   539→                })}
+   540→              </div>
+   541→            </div>
+   542→
+   543→            {/* Category chips */}
+   544→            <div>
+   545→              <div className="mb-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+   546→                Category
+   547→              </div>
+   548→              <div className="flex flex-wrap gap-1.5">
+   549→                {ALL_CATEGORIES.map((c) => {
+   550→                  const checked = selectedCategories.has(c);
+   551→                  return (
+   552→                    <button
+   553→                      key={c}
+   554→                      type="button"
+   555→                      onClick={() => toggleCategory(c)}
+   556→                      aria-pressed={checked}
+   557→                      className={cn(
+   558→                        'rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide transition-colors btn-press',
+   559→                        checked
+   560→                          ? 'border-primary bg-primary/10 text-primary'
+   561→                          : 'border-border bg-card text-muted-foreground hover:bg-accent/40',
+   562→                      )}
+   563→                    >
+   564→                      {CATEGORY_LABELS[c]}
+   565→                    </button>
+   566→                  );
+   567→                })}
+   568→              </div>
+   569→            </div>
+   570→
+   571→            {hasActiveFilters && (
+   572→              <Button
+   573→                variant="ghost"
+   574→                size="sm"
+   575→                onClick={clearAllFilters}
+   576→                className="w-full text-xs"
+   577→                aria-label="Clear all filters"
+   578→              >
+   579→                <X className="mr-1.5 h-3.5 w-3.5" /> Clear filters
+   580→              </Button>
+   581→            )}
+   582→          </div>
+   583→        </aside>
+   584→
+   585→        {/* Main area */}
+   586→        <section>
+   587→          {/* Recent templates strip (Task 16-b) — only renders when the user
+   588→              has recently opened at least one template. Horizontal scroll on
+   589→              small viewports; wraps on large ones. */}
+   590→          {recentTemplates.length > 0 && (
+   591→            <div className="mb-5">
+   592→              <div className="mb-2 flex items-center justify-between gap-2">
+   593→                <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+   594→                  <Clock className="h-3.5 w-3.5" /> Recent
+   595→                </div>
+   596→                <Button
+   597→                  variant="ghost"
+   598→                  size="sm"
+   599→                  className="h-7 px-2 text-[11px] text-muted-foreground"
+   600→                  onClick={() => setActiveView('overview')}
+   601→                  aria-label="See all recent on the Overview"
+   602→                >
+   603→                  Overview <ArrowRight className="ml-1 h-3 w-3" />
+   604→                </Button>
+   605→              </div>
+   606→              <div className="scrollbar-thin-16e flex gap-2 overflow-x-auto pb-2">
+   607→                {recentTemplates.map((t) => {
+   608→                  const Icon = TEMPLATE_ICONS[t.icon] ?? Atom;
+   609→                  const accentVar = MODEL_CHART_VAR[t.modelType];
+   610→                  const fav = isFavorite(t.id);
+   611→                  return (
+   612→                    <button
+   613→                      key={t.id}
+   614→                      type="button"
+   615→                      onClick={() => openPreview(t)}
+   616→                      className="group flex w-56 shrink-0 flex-col gap-1.5 rounded-md border bg-card p-2.5 text-left shadow-sm transition-colors hover:border-primary/40 hover:bg-accent/40 btn-press"
+   617→                      aria-label={`Open preview for ${t.title}`}
+   618→                    >
+   619→                      <div className="flex items-start gap-2">
+   620→                        <div
+   621→                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded"
+   622→                          style={{
+   623→                            backgroundColor: `color-mix(in oklch, ${accentVar} 14%, transparent)`,
+   624→                            color: accentVar,
+   625→                          }}
+   626→                          aria-hidden
+   627→                        >
+   628→                          <Icon className="h-3.5 w-3.5" />
+   629→                        </div>
+   630→                        <h4 className="line-clamp-2 flex-1 text-xs font-medium leading-snug">
+   631→                          {t.title}
+   632→                        </h4>
+   633→                        <span
+   634→                          className={cn(
+   635→                            'shrink-0',
+   636→                            fav ? 'text-amber-500' : 'text-muted-foreground/60',
+   637→                          )}
+   638→                          aria-hidden
+   639→                        >
+   640→                          {fav ? (
+   641→                            <Star className="h-3.5 w-3.5 fill-amber-400" />
+   642→                          ) : (
+   643→                            <Star className="h-3.5 w-3.5" />
+   644→                          )}
+   645→                        </span>
+   646→                      </div>
+   647→                      <ModelTypeBadge modelType={t.modelType} />
+   648→                    </button>
+   649→                  );
+   650→                })}
+   651→              </div>
+   652→            </div>
+   653→          )}
+   654→
+   655→          {/* Toolbar */}
+   656→          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+   657→            <div className="flex items-center gap-2">
+   658→              <span className="badge-soft-16e gap-1.5">
+   659→                <Check className="h-3 w-3" />
+   660→                {visible.length} {visible.length === 1 ? 'template' : 'templates'}
+   661→              </span>
+   662→              {hasActiveFilters && (
+   663→                <span className="text-[11px] text-muted-foreground">
+   664→                  of {JOB_TEMPLATES.length} total
+   665→                </span>
+   666→              )}
+   667→            </div>
+   668→            <div className="flex items-center gap-2">
+   669→              <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+   670→              <Label htmlFor="tpl-sort" className="sr-only">
+   671→                Sort by
+   672→              </Label>
+   673→              <Select value={sortKey} onValueChange={(v) => setSortKey(v as SortKey)}>
+   674→                <SelectTrigger id="tpl-sort" size="sm" className="h-8 w-44" aria-label="Sort templates">
+   675→                  <SelectValue />
+   676→                </SelectTrigger>
+   677→                <SelectContent>
+   678→                  <SelectItem value="name">Sort by name</SelectItem>
+   679→                  <SelectItem value="difficulty">Sort by difficulty</SelectItem>
+   680→                  <SelectItem value="modelType">Sort by model type</SelectItem>
+   681→                </SelectContent>
+   682→              </Select>
+   683→            </div>
+   684→          </div>
+   685→
+   686→          {/* Grid or empty state */}
+   687→          {visible.length === 0 ? (
+   688→            <EmptyState
+   689→              icon={favoritesFilter ? Star : Search}
+   690→              title={favoritesFilter ? 'No favorite templates yet' : 'No templates match'}
+   691→              description={
+   692→                favoritesFilter
+   693→                  ? 'Star templates you use often — they will show up here. Click the star icon on any card.'
+   694→                  : 'Try removing a filter or searching for something broader — e.g. just \'binder\' or \'rf3\'.'
+   695→              }
+   696→              action={
+   697→                <Button variant="outline" size="sm" onClick={clearAllFilters}>
+   698→                  <X className="mr-1.5 h-3.5 w-3.5" /> Clear filters
+   699→                </Button>
+   700→              }
+   701→            />
+   702→          ) : (
+   703→            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 stagger-children">
+   704→              {visible.map((t) => (
+   705→                <TemplateCard
+   706→                  key={t.id}
+   707→                  template={t}
+   708→                  isFavorite={isFavorite(t.id)}
+   709→                  onToggleFavorite={() => toggleFavorite(t.id)}
+   710→                  onPreview={() => openPreview(t)}
+   711→                  onOpen={() => openInDesigner(t)}
+   712→                  onCopy={() => copyJson(t)}
+   713→                />
+   714→              ))}
+   715→            </div>
+   716→          )}
+   717→        </section>
+   718→      </div>
+   719→
+   720→      {/* Preview dialog */}
+   721→      <PreviewDialog
+   722→        template={previewTemplate}
+   723→        onClose={() => setPreviewTemplate(null)}
+   724→        onOpen={(t) => openInDesigner(t)}
+   725→        onCopy={(t) => copyJson(t)}
+   726→      />
+   727→    </div>
+   728→  );
+   729→}
+   730→
+   731→// ---------------------------------------------------------------------------
+   732→// Template card
+   733→// ---------------------------------------------------------------------------
+   734→
+   735→interface TemplateCardProps {
+   736→  template: JobTemplate;
+   737→  isFavorite: boolean;
+   738→  onToggleFavorite: () => void;
+   739→  onPreview: () => void;
+   740→  onOpen: () => void;
+   741→  onCopy: () => void;
+   742→}
+   743→
+   744→function TemplateCard({
+   745→  template,
+   746→  isFavorite,
+   747→  onToggleFavorite,
+   748→  onPreview,
+   749→  onOpen,
+   750→  onCopy,
+   751→}: TemplateCardProps) {
+   752→  const Icon = TEMPLATE_ICONS[template.icon] ?? Atom;
+   753→  const accentVar = MODEL_CHART_VAR[template.modelType];
+   754→  const diffMeta = DIFFICULTY_META[template.difficulty];
+   755→  const isNew = NEW_TEMPLATE_IDS.has(template.id);
+   756→
+   757→  return (
+   758→    <article
+   759→      className={cn(
+   760→        'group relative flex flex-col overflow-hidden rounded-lg border bg-card',
+   761→        'depth-shadow-17r card-hover-lift tilt-card hover-lift-16e hover-ripple-18r',
+   762→      )}
+   763→    >
+   764→      {/* "NEW" corner ribbon (Task 18-d) — only on templates in the
+   765→          NEW_TEMPLATE_IDS set. The article already has overflow-hidden
+   766→          so the ribbon's rotated corners clip cleanly against the card. */}
+   767→      {isNew && (
+   768→        <span className="ribbon-corner-18r" aria-label="New template">
+   769→          NEW
+   770→        </span>
+   771→      )}
+   772→      {/* Favorite toggle (Task 16-b) — absolute top-right so it doesn't
+   773→          interfere with the title/icon header layout. Stops propagation so
+   774→          clicking the star never triggers the card body / preview button. */}
+   775→      <button
+   776→        type="button"
+   777→        onClick={(e) => {
+   778→          e.stopPropagation();
+   779→          onToggleFavorite();
+   780→        }}
+   781→        aria-pressed={isFavorite}
+   782→        aria-label={isFavorite ? `Remove ${template.title} from favorites` : `Add ${template.title} to favorites`}
+   783→        title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+   784→        className={cn(
+   785→          'absolute right-2.5 top-2.5 z-10 inline-flex h-7 w-7 items-center justify-center rounded-full border bg-card/80 backdrop-blur transition-colors btn-press',
+   786→          isFavorite
+   787→            ? 'border-amber-500/40 text-amber-500 hover:bg-amber-500/10'
+   788→            : 'border-border text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+   789→        )}
+   790→      >
+   791→        {isFavorite ? (
+   792→          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+   793→        ) : (
+   794→          <StarOff className="h-3.5 w-3.5" />
+   795→        )}
+   796→      </button>
+   797→
+   798→      <CardHeader className="pb-3 pr-12">
+   799→        <div className="flex items-start gap-3">
+   800→          <div
+   801→            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
+   802→            style={{
+   803→              backgroundColor: `color-mix(in oklch, ${accentVar} 14%, transparent)`,
+   804→              color: accentVar,
+   805→            }}
+   806→            aria-hidden
+   807→          >
+   808→            <Icon className="h-5 w-5" />
+   809→          </div>
+   810→          <div className="min-w-0 flex-1">
+   811→            <h3 className="line-clamp-2 text-sm font-semibold leading-snug">
+   812→              {template.title}
+   813→            </h3>
+   814→            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+   815→              <ModelTypeBadge modelType={template.modelType} />
+   816→              <Badge variant="outline" className={cn('gap-1 border text-[10px]', diffMeta.cls)}>
+   817→                <span className={cn('h-1.5 w-1.5 rounded-full', diffMeta.dot)} aria-hidden />
+   818→                {diffMeta.label}
+   819→              </Badge>
+   820→            </div>
+   821→          </div>
+   822→        </div>
+   823→      </CardHeader>
+   824→
+   825→      <CardContent className="flex-1 space-y-2 pb-3">
+   826→        <p className="line-clamp-2 text-xs text-muted-foreground">{template.description}</p>
+   827→
+   828→        <div className="flex flex-wrap gap-1">
+   829→          {template.tags.slice(0, 4).map((tag) => (
+   830→            <span
+   831→              key={tag}
+   832→              className="inline-block rounded-sm bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground"
+   833→            >
+   834→              {tag}
+   835→            </span>
+   836→          ))}
+   837→          {template.tags.length > 4 && (
+   838→            <span className="inline-block rounded-sm bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+   839→              +{template.tags.length - 4}
+   840→            </span>
+   841→          )}
+   842→        </div>
+   843→
+   844→        <div className="flex items-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
+   845→          <Terminal className="h-3 w-3" aria-hidden />
+   846→          <span className="font-mono">{template.estimatedRuntime}</span>
+   847→        </div>
+   848→      </CardContent>
+   849→
+   850→      <CardFooter className="flex items-center gap-1.5 border-t bg-muted/30 px-4 py-2.5">
+   851→        <Button
+   852→          variant="outline"
+   853→          size="sm"
+   854→          className="h-7 flex-1 text-xs"
+   855→          onClick={onPreview}
+   856→          aria-label={`Preview ${template.title}`}
+   857→        >
+   858→          <Info className="mr-1.5 h-3.5 w-3.5" /> Preview
+   859→        </Button>
+   860→        <Button
+   861→          variant="ghost"
+   862→          size="sm"
+   863→          className="h-7 px-2 text-xs"
+   864→          onClick={onCopy}
+   865→          aria-label={`Copy JSON payload for ${template.title}`}
+   866→          title="Copy input JSON"
+   867→        >
+   868→          <Copy className="h-3.5 w-3.5" />
+   869→        </Button>
+   870→        <Button
+   871→          variant="default"
+   872→          size="sm"
+   873→          className="btn-halo h-7 flex-1 text-xs"
+   874→          onClick={onOpen}
+   875→          aria-label={`Open ${template.title} in designer`}
+   876→        >
+   877→          Open <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+   878→        </Button>
+   879→      </CardFooter>
+   880→    </article>
+   881→  );
+   882→}
+   883→
+   884→// ---------------------------------------------------------------------------
+   885→// Preview dialog
+   886→// ---------------------------------------------------------------------------
+   887→
+   888→interface PreviewDialogProps {
+   889→  template: JobTemplate | null;
+   890→  onClose: () => void;
+   891→  onOpen: (t: JobTemplate) => void;
+   892→  onCopy: (t: JobTemplate) => void;
+   893→}
+   894→
+   895→function PreviewDialog({ template, onClose, onOpen, onCopy }: PreviewDialogProps) {
+   896→  const Icon = template ? (TEMPLATE_ICONS[template.icon] ?? Atom) : Atom;
+   897→  const accentVar = template ? MODEL_CHART_VAR[template.modelType] : 'var(--primary)';
+   898→  const diffMeta = template ? DIFFICULTY_META[template.difficulty] : DIFFICULTY_META.beginner;
+   899→
+   900→  return (
+   901→    <Dialog open={!!template} onOpenChange={(o) => !o && onClose()}>
+   902→      <DialogContent className="card-glow-16e max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+   903→        {template && (
+   904→          <>
+   905→            <DialogHeader>
+   906→              <div className="flex items-start gap-3">
+   907→                <div
+   908→                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
+   909→                  style={{
+   910→                    backgroundColor: `color-mix(in oklch, ${accentVar} 14%, transparent)`,
+   911→                    color: accentVar,
+   912→                  }}
+   913→                  aria-hidden
+   914→                >
+   915→                  <Icon className="h-5 w-5" />
+   916→                </div>
+   917→                <div className="min-w-0 flex-1">
+   918→                  <DialogTitle className="text-base leading-snug">
+   919→                    {template.title}
+   920→                  </DialogTitle>
+   921→                  <DialogDescription className="mt-1 text-xs">
+   922→                    {template.description}
+   923→                  </DialogDescription>
+   924→                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+   925→                    <ModelTypeBadge modelType={template.modelType} />
+   926→                    <Badge variant="outline" className={cn('gap-1 border text-[10px]', diffMeta.cls)}>
+   927→                      <span className={cn('h-1.5 w-1.5 rounded-full', diffMeta.dot)} aria-hidden />
+   928→                      {diffMeta.label}
+   929→                    </Badge>
+   930→                    <Badge variant="outline" className="gap-1 text-[10px]">
+   931→                      <Terminal className="h-3 w-3" />
+   932→                      <span className="font-mono">{template.estimatedRuntime}</span>
+   933→                    </Badge>
+   934→                  </div>
+   935→                </div>
+   936→              </div>
+   937→            </DialogHeader>
+   938→
+   939→            <div className="space-y-4">
+   940→              {/* Tags */}
+   941→              <div>
+   942→                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   943→                  Tags
+   944→                </div>
+   945→                <div className="flex flex-wrap gap-1">
+   946→                  {template.tags.map((tag) => (
+   947→                    <span
+   948→                      key={tag}
+   949→                      className="inline-block rounded-sm bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground"
+   950→                    >
+   951→                      {tag}
+   952→                    </span>
+   953→                  ))}
+   954→                </div>
+   955→              </div>
+   956→
+   957→              {/* Author note */}
+   958→              {template.authorNote && (
+   959→                <div className="rounded-md border border-primary/30 bg-primary/5 p-3">
+   960→                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-primary">
+   961→                    <Sparkles className="h-3 w-3" /> Author note
+   962→                  </div>
+   963→                  <p className="text-xs leading-relaxed text-foreground/90">
+   964→                    {template.authorNote}
+   965→                  </p>
+   966→                </div>
+   967→              )}
+   968→
+   969→              {/* Input payload code block */}
+   970→              <div>
+   971→                <div className="mb-1.5 flex items-center justify-between">
+   972→                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   973→                    Input payload (JSON)
+   974→                  </div>
+   975→                  <button
+   976→                    type="button"
+   977→                    onClick={() => onCopy(template)}
+   978→                    className="inline-flex items-center gap-1 rounded-md border bg-card px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground btn-press"
+   979→                    aria-label="Copy JSON to clipboard"
+   980→                  >
+   981→                    <Copy className="h-3 w-3" /> Copy
+   982→                  </button>
+   983→                </div>
+   984→                <pre
+   985→                  className="scanlines relative overflow-x-auto rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100 dark:bg-slate-950"
+   986→                  aria-label="Template input JSON payload"
+   987→                >
+   988→                  <code>{formatPayload(template.inputPayload)}</code>
+   989→                </pre>
+   990→              </div>
+   991→
+   992→              {/* CLI args code block */}
+   993→              <div>
+   994→                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+   995→                  CLI args (Hydra key=value)
+   996→                </div>
+   997→                <pre
+   998→                  className="scanlines relative overflow-x-auto rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100 dark:bg-slate-950"
+   999→                  aria-label="Template CLI arguments"
+  1000→                >
+  1001→                  <code>{prettyCliArgs(template.cliArgs)}</code>
+  1002→                </pre>
+  1003→              </div>
+  1004→            </div>
+  1005→
+  1006→            <DialogFooter className="gap-2 sm:gap-2">
+  1007→              <Button variant="outline" size="sm" onClick={onClose}>
+  1008→                Close
+  1009→              </Button>
+  1010→              <Button
+  1011→                variant="default"
+  1012→                size="sm"
+  1013→                className="btn-halo"
+  1014→                onClick={() => onOpen(template)}
+  1015→              >
+  1016→                Open in Designer <ArrowRight className="ml-1.5 h-4 w-4" />
+  1017→              </Button>
+  1018→            </DialogFooter>
+  1019→          </>
+  1020→        )}
+  1021→      </DialogContent>
+  1022→    </Dialog>
+  1023→  );
+  1024→}
+  1025→

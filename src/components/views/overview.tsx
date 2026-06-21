@@ -57,6 +57,7 @@ import {
   EmptyState,
 } from '@/components/shared/ui';
 import { SmartRecommendations } from '@/components/smart-recommendations';
+import { RecentTemplatesRow } from '@/components/recent-templates-row';
 import { cn } from '@/lib/utils';
 
 const MODEL_ICON_NAMES: Record<string, string> = {
@@ -252,24 +253,28 @@ export function OverviewView() {
           hint={`of ${ckpts.length} available`}
           icon={Download}
           trend={{ value: `${ckpts.length - installed.length} pending`, positive: installed.length > 0 }}
+          className="hover-lift-card-19r card-sheen-19r"
         />
         <Stat
           label="Running jobs"
           value={running.length}
           hint={`${queued.length} queued`}
           icon={Activity}
+          className="hover-lift-card-19r card-sheen-19r"
         />
         <Stat
           label="Completed jobs"
           value={completed.length}
           icon={CheckCircle2}
           trend={completed.length > 0 ? { value: 'this session', positive: true } : undefined}
+          className="hover-lift-card-19r card-sheen-19r"
         />
         <Stat
           label="Avg. pLDDT (sim.)"
           value={avgPlddt(completed)}
           hint="across recent RF3 runs"
           icon={Zap}
+          className="hover-lift-card-19r card-sheen-19r"
         />
       </div>
 
@@ -537,6 +542,12 @@ export function OverviewView() {
           <SystemHealthCard installedCount={installed.length} totalCount={ckpts.length} />
         </div>
       </div>
+
+      {/* Recent Templates Row (Task 19-b) — horizontally-scrollable row of the
+          5 most recently opened templates. Renders below the Recent jobs +
+          Design pipeline + System Health 2-column grid. Empty state CTA
+          navigates to the Templates view. */}
+      <RecentTemplatesRow />
     </div>
   );
 }

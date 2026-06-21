@@ -1817,3 +1817,253 @@ body.tooltips-disabled [data-radix-tooltip] {
     color: var(--foreground) !important;
   }
 }
+
+/* =========================================================================
+   ROUND 19 — Task 19-d styling polish (suffix `-19r`)
+   12 new additive utility classes. None of these collide with prior rounds'
+   `-14d` / `-14e` / `-15d` / `-16e` / `-17r` / `-18r` classes. All animations
+   honor the prefers-reduced-motion block at the bottom of this section.
+   ========================================================================= */
+
+/* --- 1. Card sheen — diagonal sheen sweep on hover ------------------ */
+/* Parent MUST have `overflow: hidden` (set on this class) for the sheen
+   to clip cleanly. The ::before sweeps a 200%-wide white-tint gradient
+   across the card on hover, fading in via opacity 200ms. */
+.card-sheen-19r {
+  position: relative;
+  overflow: hidden;
+}
+.card-sheen-19r::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    color-mix(in oklch, white 12%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 200% 100%;
+  background-position: 100% 0;
+  opacity: 0;
+  transition: opacity 200ms, background-position 0.6s ease;
+}
+.card-sheen-19r:hover::before {
+  opacity: 1;
+  background-position: -100% 0;
+}
+
+/* --- 2. Tag chip — refined pill for tag tokens ---------------------- */
+.tag-chip-19r {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 10px;
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--primary) 10%, transparent);
+  color: color-mix(in oklch, var(--primary) 85%, var(--foreground));
+  border: 1px solid color-mix(in oklch, var(--primary) 25%, transparent);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  transition: all 150ms ease;
+}
+.tag-chip-19r:hover {
+  background: color-mix(in oklch, var(--primary) 18%, transparent);
+  border-color: color-mix(in oklch, var(--primary) 40%, transparent);
+}
+
+/* --- 3. Tag chip remove — the × button inside a tag chip ------------ */
+.tag-chip-remove-19r {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+  transition: all 150ms;
+}
+.tag-chip-remove-19r:hover {
+  opacity: 1;
+  background: color-mix(in oklch, var(--primary) 25%, transparent);
+}
+
+/* --- 4. Note textarea — polished textarea with focus glow ----------- */
+.note-textarea-19r {
+  width: 100%;
+  resize: vertical;
+  min-height: 72px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--background) 92%, var(--muted));
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  transition: border-color 150ms, box-shadow 150ms;
+}
+.note-textarea-19r:focus {
+  border-color: color-mix(in oklch, var(--primary) 50%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 15%, transparent);
+  outline: none;
+}
+
+/* --- 5. Char counter — textarea character counter with tones -------- */
+.char-counter-19r {
+  display: inline-block;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.char-counter-19r.warn {
+  color: oklch(0.75 0.18 75); /* amber */
+}
+.char-counter-19r.danger {
+  color: oklch(0.65 0.22 25); /* rose */
+}
+
+/* --- 6. Autocomplete popover — suggestions dropdown ----------------- */
+.autocomplete-popover-19r {
+  position: absolute;
+  z-index: 50;
+  min-width: 100%;
+  margin-top: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px -8px color-mix(in oklch, var(--foreground) 20%, transparent);
+  max-height: 200px;
+  overflow-y: auto;
+}
+.autocomplete-popover-19r > [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.autocomplete-popover-19r > [role="option"]:hover {
+  background: var(--accent);
+}
+
+/* --- 7. Scroll-snap row — horizontal scroll with snap --------------- */
+.scroll-snap-row-19r {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 8px;
+  scroll-padding-left: 16px;
+}
+.scroll-snap-row-19r > * {
+  scroll-snap-align: start;
+}
+
+/* --- 8. Compact stat — inline number + label ------------------------ */
+.compact-stat-19r {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.compact-stat-19r > :first-child {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.compact-stat-19r > :last-child {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* --- 9. Divider dots — dotted alternative to solid lines ----------- */
+.divider-dots-19r {
+  border: none;
+  border-top: 2px dotted color-mix(in oklch, var(--border) 80%, transparent);
+  margin: 12px 0;
+}
+
+/* --- 10. Focus ring pulse — animated focus ring for inputs ---------- */
+.focus-ring-pulse-19r {
+  outline: none;
+  transition: box-shadow 200ms;
+}
+.focus-ring-pulse-19r:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 4px color-mix(in oklch, var(--primary) 60%, transparent);
+  animation: focus-pulse-19r 2s ease-in-out infinite;
+}
+@keyframes focus-pulse-19r {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px var(--background),
+      0 0 0 4px color-mix(in oklch, var(--primary) 60%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px var(--background),
+      0 0 0 6px color-mix(in oklch, var(--primary) 30%, transparent);
+  }
+}
+
+/* --- 11. Badge glow — glowing badge for emphasis -------------------- */
+.badge-glow-19r {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in oklch, var(--primary) 15%, transparent);
+  color: color-mix(in oklch, var(--primary) 90%, var(--foreground));
+  box-shadow: 0 0 12px color-mix(in oklch, var(--primary) 30%, transparent);
+}
+
+/* --- 12. Hover lift card — subtle hover lift + shadow growth -------- */
+.hover-lift-card-19r {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms;
+}
+.hover-lift-card-19r:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 8px 24px -6px color-mix(in oklch, var(--foreground) 15%, transparent),
+    0 2px 4px color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+/* --- prefers-reduced-motion — disable all Task 19-r animations ----- */
+@media (prefers-reduced-motion: reduce) {
+  .card-sheen-19r::before,
+  .card-sheen-19r:hover::before,
+  .tag-chip-19r,
+  .tag-chip-19r:hover,
+  .tag-chip-remove-19r,
+  .tag-chip-remove-19r:hover,
+  .note-textarea-19r,
+  .note-textarea-19r:focus,
+  .autocomplete-popover-19r > [role="option"],
+  .autocomplete-popover-19r > [role="option"]:hover,
+  .focus-ring-pulse-19r,
+  .focus-ring-pulse-19r:focus-visible,
+  .badge-glow-19r,
+  .hover-lift-card-19r,
+  .hover-lift-card-19r:hover {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+  .card-sheen-19r::before,
+  .card-sheen-19r:hover::before {
+    opacity: 0 !important;
+  }
+}

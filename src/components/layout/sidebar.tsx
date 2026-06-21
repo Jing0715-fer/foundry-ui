@@ -178,7 +178,7 @@ export function Sidebar() {
                               Absolutely positioned so it doesn't shift the
                               flex layout (sits just right of the 3px bar). */}
                           <span
-                            className="badge-dot-18r text-primary absolute left-2 top-1/2 -translate-y-1/2"
+                            className="badge-dot-18r badge-glow-19r text-primary absolute left-2 top-1/2 -translate-y-1/2"
                             aria-hidden
                           />
                         </>
@@ -224,7 +224,7 @@ export function Sidebar() {
                   >
                     <Icon className="h-3.5 w-3.5 text-primary" />
                     <span className="truncate font-medium">{m.shortName}</span>
-                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{m.variant ?? '·'}</span>
+                    <span className="ml-auto truncate text-[10px] text-muted-foreground">{m.defaultCheckpointVariant ?? '·'}</span>
                   </button>
                 );
               })}

@@ -130,7 +130,7 @@ export function PreferencesExportImport() {
   }, [confirm]);
 
   return (
-    <Card className="hero-spotlight-18r depth-shadow-17r relative overflow-hidden">
+    <Card className="hero-spotlight-18r hover-lift-card-19r depth-shadow-17r relative overflow-hidden">
       {/* Shimmer line — Task 18-d top-of-card accent. Sits flush at the
           top edge (absolute, 1px tall, full width) and scans horizontally. */}
       <span className="shimmer-line-18r" aria-hidden />

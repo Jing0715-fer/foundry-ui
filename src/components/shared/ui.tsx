@@ -147,15 +147,19 @@ export function Stat({
   hint,
   icon: Icon,
   trend,
+  className,
 }: {
   label: string;
   value: React.ReactNode;
   hint?: string;
   icon?: LucideIcon;
   trend?: { value: string; positive: boolean };
+  /** Optional extra classes merged onto the root stat card div
+   *  (Task 19-d — used by overview.tsx for hover-lift + sheen polish). */
+  className?: string;
 }) {
   return (
-    <div className="depth-shadow-17r rounded-lg border bg-card p-4">
+    <div className={cn('depth-shadow-17r rounded-lg border bg-card p-4', className)}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">

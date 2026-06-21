@@ -16,6 +16,7 @@ const SHORTCUTS: { keys: string[]; label: string; group: string }[] = [
   { keys: ['⌘', 'K'], label: 'Open command palette', group: 'Global' },
   { keys: ['?'], label: 'Show this cheat sheet', group: 'Global' },
   { keys: ['Shift', '?'], label: 'Open Help & Search panel', group: 'Global' },
+  { keys: ['F8'], label: 'Toggle Notifications / Activity Feed', group: 'Global' },
   { keys: ['Esc'], label: 'Close dialog / overlay', group: 'Global' },
 
   { keys: ['G', 'O'], label: 'Go to Overview', group: 'Navigation' },
@@ -102,6 +103,14 @@ export function ShortcutsOverlay() {
     let pendingG = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const handler = (e: KeyboardEvent) => {
+      // F8 toggles the Notifications / Activity Feed popover. Function keys
+      // are not text input so we handle this BEFORE the typing-focus guard;
+      // also works while the command palette / this overlay is open.
+      if (e.key === 'F8') {
+        e.preventDefault();
+        useAppStore.getState().toggleNotif();
+        return;
+      }
       const target = e.target as HTMLElement | null;
       const isTyping =
         !!target &&

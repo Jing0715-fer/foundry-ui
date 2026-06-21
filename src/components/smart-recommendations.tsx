@@ -24,7 +24,7 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
-import type { Job, ModelType } from '@/lib/types';
+import type { Job, JobStatus, ModelType } from '@/lib/types';
 import { useAppStore, type AppView } from '@/lib/store';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -100,6 +100,21 @@ const MODEL_USE_CASES: Record<
 const MODEL_REGISTRY_ORDER: ModelType[] = [
   'rfd3', 'rfd3na', 'rf3', 'protein_mpnn', 'ligand_mpnn', 'soluble_mpnn',
 ];
+
+/**
+ * Recommendation id → Jobs-view status filter. Smart Recommendations that
+ * navigate to the Jobs view also drop a one-shot filter into the store so
+ * the Jobs view opens with the relevant subset already visible.
+ * - 'failed-cluster' → 'failed'
+ * - 'stuck-queued'   → 'queued'
+ * - 'long-running'   → 'running'
+ * Recommendations whose `action.view` is not 'jobs' are NOT in this map.
+ */
+const REC_ID_TO_JOB_STATUS: Record<string, JobStatus> = {
+  'failed-cluster': 'failed',
+  'stuck-queued': 'queued',
+  'long-running': 'running',
+};
 
 /** RFD3 variants + all three MPNN variants report a pLDDT-family metric. RF3
  *  also reports pLDDT, but the spec scopes the "low confidence" rule to
@@ -385,6 +400,7 @@ export function analyzeJobs(jobs: Job[]): Recommendation[] {
  */
 export function SmartRecommendations({ jobs }: { jobs: Job[] }) {
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const setJobsStatusFilter = useAppStore((s) => s.setJobsStatusFilter);
   const prefersReducedMotion = useReducedMotion() ?? false;
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => {
@@ -443,7 +459,7 @@ export function SmartRecommendations({ jobs }: { jobs: Job[] }) {
                 }
                 className="min-w-[280px] max-w-[320px]"
               >
-                <Card className="hover-ripple-18r elevated-button-18r card-hover-lift relative h-full overflow-hidden py-0">
+                <Card className="hover-ripple-18r elevated-button-18r card-hover-lift hover-lift-card-19r relative h-full overflow-hidden py-0">
                   {/* Left-edge accent stripe — 4px wide, full height. */}
                   <div
                     aria-hidden
@@ -461,7 +477,13 @@ export function SmartRecommendations({ jobs }: { jobs: Job[] }) {
                       </div>
                       <Badge
                         variant="outline"
-                        className={cn('text-[10px] uppercase tracking-wide', toneBadge)}
+                        className={cn(
+                          'text-[10px] uppercase tracking-wide',
+                          toneBadge,
+                          // Task 19-d — glow the "High" priority badge only,
+                          // so urgent recommendations visually pop.
+                          rec.priority === 'high' && 'badge-glow-19r',
+                        )}
                       >
                         {PRIORITY_LABEL[rec.priority]}
                       </Badge>
@@ -478,7 +500,20 @@ export function SmartRecommendations({ jobs }: { jobs: Job[] }) {
                       variant="ghost"
                       size="sm"
                       className="w-full justify-end pr-1.5"
-                      onClick={() => setActiveView(rec.action.view)}
+                      onClick={() => {
+                        // One-shot cross-view filter hand-off: when navigating
+                        // to the Jobs view from a relevant recommendation, drop
+                        // a status filter into the store. The Jobs view picks
+                        // it up on mount and immediately clears it. Non-jobs
+                        // destinations leave the filter untouched.
+                        if (
+                          rec.action.view === 'jobs' &&
+                          REC_ID_TO_JOB_STATUS[rec.id]
+                        ) {
+                          setJobsStatusFilter(REC_ID_TO_JOB_STATUS[rec.id]);
+                        }
+                        setActiveView(rec.action.view);
+                      }}
                     >
                       {rec.action.label}
                       <ArrowRight className="ml-1 h-3.5 w-3.5" />

@@ -83,6 +83,7 @@ export function SettingsView() {
     <div className="space-y-6">
       <PreferencesSection />
       <PreferencesExportImport />
+      <hr className="divider-dots-19r" aria-hidden />
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Checkpoint dir" value={<span className="font-mono text-xs">{dir}</span>} icon={FolderTree} />
         <Stat label="Env vars" value={Object.keys(envVars).length} icon={FileCog} />
@@ -253,7 +254,7 @@ function PreferencesSection() {
   const [resetOpen, setResetOpen] = React.useState(false);
 
   return (
-    <Card className="card-glow-16e animate-fade-in-up overflow-hidden">
+    <Card className="card-glow-16e hover-lift-card-19r animate-fade-in-up overflow-hidden">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">

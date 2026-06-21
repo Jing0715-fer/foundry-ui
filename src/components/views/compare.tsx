@@ -23,6 +23,7 @@ import {
   FileJson,
   AlertTriangle,
   Terminal,
+  FlaskConical,
 } from 'lucide-react';
 import { useJobs } from '@/components/shared/hooks';
 import { useAppStore } from '@/lib/store';
@@ -865,6 +866,25 @@ export function CompareView() {
     toast.info('Selection cleared');
   };
 
+  // Task 19-a — preset "Load demo comparison" button. Selects the first
+  // MAX_SELECTION (3) completed jobs so a new user can see the side-by-side
+  // comparison immediately without hunting for checkboxes. The picker card
+  // header renders the button (visible whenever the picker is shown).
+  const handleLoadDemo = () => {
+    if (completed.length === 0) {
+      toast.error('No completed jobs available to compare.');
+      return;
+    }
+    const demo = completed.slice(0, MAX_SELECTION);
+    setSelectedIds(demo.map((j) => j.id));
+    const n = demo.length;
+    toast.success(
+      n === 3
+        ? 'Loaded 3 demo jobs for comparison'
+        : `Loaded ${n} demo job${n === 1 ? '' : 's'} for comparison`,
+    );
+  };
+
   const selected = selectedIds
     .map((id) => completed.find((j) => j.id === id))
     .filter((j): j is Job => !!j);
@@ -991,12 +1011,25 @@ export function CompareView() {
       {/* Job picker */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-sm">
+          <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
             <Layers className="h-4 w-4 text-primary" />
             Select jobs to compare
             <span className="badge-soft-16e">
               {selected.length}/{MAX_SELECTION}
             </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="badge-glow-19r ml-auto h-7 gap-1.5 px-2 text-xs btn-press-16e"
+              onClick={handleLoadDemo}
+              disabled={completed.length < 2}
+              aria-label="Load demo comparison — pick the first 3 completed jobs"
+              title="Pick the first 3 completed jobs to preview the comparison view"
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              Load demo comparison
+            </Button>
           </CardTitle>
           <CardDescription className="text-xs">
             Pick 2–3 completed jobs. Metric labels are matched fuzzily (case-insensitive,
@@ -1474,7 +1507,7 @@ function JobSummaryCard({ job, accent }: { job: Job; accent: string }) {
   const r = job.result;
   const keyMetric = r?.metrics[0];
   return (
-    <Card className="card-glow-16e card-hover-lift relative overflow-hidden">
+    <Card className="card-glow-16e card-hover-lift hover-lift-card-19r card-sheen-19r relative overflow-hidden">
       <div
         className="absolute inset-x-0 top-0 h-1"
         style={{ backgroundColor: accent }}

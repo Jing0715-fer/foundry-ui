@@ -223,14 +223,14 @@ export function Rfd3Designer() {
     if (mt !== 'rfd3' && mt !== 'rfd3na') return;
     setModelType(mt);
     setPayload(pendingTemplate.inputPayload);
-    setOverrides(pending.cliArgs);
+    setOverrides(pendingTemplate.cliArgs);
     setActiveExampleId('');
-    setTitle(pending.title);
+    setTitle(pendingTemplate.title);
     setOutDir(defaultOutDir(mt));
     setValidation({ status: 'unchecked' });
     useAppStore.getState().setPendingTemplate(null);
     toast.success('Template loaded into RFD3 designer', {
-      description: pending.title,
+      description: pendingTemplate.title,
     });
   }, [pendingTemplate]);
 

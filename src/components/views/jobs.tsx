@@ -77,6 +77,7 @@ import {
 } from '@/hooks/use-saved-searches';
 import type { SavedSearchSortDir } from '@/lib/saved-searches';
 import { downloadCSV, downloadJSON, exportFilename } from '@/lib/export-utils';
+import { JobTagsNotes } from '@/components/job-tags-notes';
 
 export function JobsView() {
   const jobsQ = useJobs();
@@ -93,6 +94,20 @@ export function JobsView() {
   // sort UI in this view (yet); defaults match the API's natural order.
   const [sortBy, setSortBy] = React.useState<string>('createdAt');
   const [sortDir, setSortDir] = React.useState<SavedSearchSortDir>('desc');
+
+  // Task 19-a — one-shot cross-view status filter hand-off. Smart
+  // Recommendations (e.g. "Review failed jobs") drops a `jobsStatusFilter`
+  // value into the store before navigating here. We consume it on arrival
+  // (or whenever it changes from null → non-null), apply it to the local
+  // statusFilter state, and immediately clear the store field so it doesn't
+  // re-apply on every render. Mirrors the pendingJobId hand-off pattern.
+  const jobsStatusFilter = useAppStore((s) => s.jobsStatusFilter);
+  const setJobsStatusFilter = useAppStore((s) => s.setJobsStatusFilter);
+  React.useEffect(() => {
+    if (!jobsStatusFilter) return;
+    setStatusFilter(jobsStatusFilter);
+    setJobsStatusFilter(null);
+  }, [jobsStatusFilter, setJobsStatusFilter]);
 
   // Task 15-a — apply a saved search when the user clicks a chip. The
   // SavedSearchesBar calls `useApplySavedSearch`, which bumps `appliedNonce`
@@ -453,7 +468,7 @@ function JobDetail({
   return (
     <div className="space-y-4">
       {/* Header card */}
-      <Card>
+      <Card className="card-sheen-19r">
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -656,6 +671,16 @@ function JobDetail({
           )}
         </TabsContent>
       </Tabs>
+
+      {/* Task 19-d — dotted divider between the logs/metrics Tabs section
+          and the Tags & Notes annotation surface. */}
+      <hr className="divider-dots-19r" aria-hidden />
+
+      {/* Task 19-c — Tags & Notes panel. Sits AFTER the logs/metrics
+          (Tabs) section and BEFORE the outer JobDetail wrapper closes
+          so the action buttons in the header card remain visually
+          separated from the annotation surface. */}
+      <JobTagsNotes jobId={job.id} className="mt-4" />
     </div>
   );
 }

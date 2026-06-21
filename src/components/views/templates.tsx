@@ -165,7 +165,7 @@ const DIFFICULTY_META: Record<
   },
 };
 
-type SortKey = 'name' | 'difficulty' | 'modelType';
+type SortKey = 'name' | 'difficulty' | 'modelType' | 'recent';
 
 const DIFFICULTY_RANK: Record<JobTemplateDifficulty, number> = {
   beginner: 0,
@@ -238,6 +238,15 @@ export function TemplatesView() {
   const [previewTemplate, setPreviewTemplate] = React.useState<JobTemplate | null>(null);
 
   // ---- Derived filtered + sorted list ------------------------------------
+  // Task 19-b — index of template id → position in `recentTemplates` (most
+  // recent = 0). Pre-built outside the useMemo so the sort comparator can do
+  // O(1) lookups. Recomputed whenever the recents array changes.
+  const recentIndex = React.useMemo(() => {
+    const m = new Map<string, number>();
+    recentTemplates.forEach((t, i) => m.set(t.id, i));
+    return m;
+  }, [recentTemplates]);
+
   const visible = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     const favoriteIdSet = new Set(favoriteTemplates.map((t) => t.id));
@@ -261,12 +270,26 @@ export function TemplatesView() {
         const d = DIFFICULTY_RANK[a.difficulty] - DIFFICULTY_RANK[b.difficulty];
         return d !== 0 ? d : a.title.localeCompare(b.title);
       }
+      if (sortKey === 'recent') {
+        // Task 19-b — sort by position in the recentIds array (most recent
+        // first). Templates not in recents go to the bottom alphabetically.
+        // `recentTemplates` is most-recent-first (index 0 = most recent).
+        const ra = recentIndex.get(a.id);
+        const rb = recentIndex.get(b.id);
+        if (ra === undefined && rb === undefined) {
+          return a.title.localeCompare(b.title);
+        }
+        if (ra === undefined) return 1;
+        if (rb === undefined) return -1;
+        const d = ra - rb;
+        return d !== 0 ? d : a.title.localeCompare(b.title);
+      }
       // modelType
       const d = MODEL_TYPE_RANK[a.modelType] - MODEL_TYPE_RANK[b.modelType];
       return d !== 0 ? d : a.title.localeCompare(b.title);
     });
     return list;
-  }, [query, selectedModels, selectedCategories, selectedDifficulties, sortKey, favoritesFilter, favoriteTemplates]);
+  }, [query, selectedModels, selectedCategories, selectedDifficulties, sortKey, favoritesFilter, favoriteTemplates, recentIndex]);
 
   // ---- Filter mutators ----------------------------------------------------
   function toggleModel(m: ModelType) {
@@ -678,6 +701,7 @@ export function TemplatesView() {
                   <SelectItem value="name">Sort by name</SelectItem>
                   <SelectItem value="difficulty">Sort by difficulty</SelectItem>
                   <SelectItem value="modelType">Sort by model type</SelectItem>
+                  <SelectItem value="recent">Sort by recently used</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -758,7 +782,7 @@ function TemplateCard({
     <article
       className={cn(
         'group relative flex flex-col overflow-hidden rounded-lg border bg-card',
-        'depth-shadow-17r card-hover-lift tilt-card hover-lift-16e hover-ripple-18r',
+        'depth-shadow-17r card-hover-lift hover-lift-card-19r card-sheen-19r tilt-card hover-lift-16e hover-ripple-18r',
       )}
     >
       {/* "NEW" corner ribbon (Task 18-d) — only on templates in the
