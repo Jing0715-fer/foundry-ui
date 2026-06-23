@@ -75,7 +75,7 @@ export function StructureViewer({
   const viewerRef = React.useRef<ReturnType<NonNullable<Window['$3Dmol']>['createViewer']> | null>(null);
   const [status, setStatus] = React.useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = React.useState<string>('');
-  const [spin, setSpin] = React.useState(true);
+  const [spin, setSpin] = React.useState(false);
   const [activeStyle, setActiveStyle] = React.useState(style);
   const [activeColor, setActiveColor] = React.useState(colorBy);
 
@@ -122,16 +122,15 @@ export function StructureViewer({
       void model;
       const colorSpec = (() => {
         switch (activeColor) {
-          case 'spectrum':
-            return { colorscheme: 'spectrum' };
           case 'chain':
-            return { chain: true };
+            return { colorscheme: 'chain' };
           case 'ss':
-            return { ss: true };
+            return { colorscheme: 'ssJmol' };
           case 'bfactor':
-            return { colorscheme: 'bfactor' };
+            return { colorscheme: 'rasmol' };
+          case 'spectrum':
           default:
-            return { colorscheme: 'spectrum' };
+            return { colorscheme: 'amino' };
         }
       })();
       const styleSpec = (() => {
@@ -149,7 +148,11 @@ export function StructureViewer({
       })();
       viewerRef.current.setStyle({}, styleSpec);
       viewerRef.current.zoomTo();
-      viewerRef.current.spin(spin ? 'y' : '', 0.5);
+      if (spin) {
+        viewerRef.current.spin('y', 0.5);
+      } else {
+        viewerRef.current.spin('', 0);
+      }
       viewerRef.current.render();
     } catch (e) {
       setStatus('error');
@@ -290,7 +293,7 @@ function ColorToggle({
   onChange: (v: 'spectrum' | 'chain' | 'ss' | 'bfactor') => void;
 }) {
   const opts: { v: typeof value; label: string }[] = [
-    { v: 'spectrum', label: 'Spectrum' },
+    { v: 'spectrum', label: 'Amino' },
     { v: 'chain', label: 'Chain' },
     { v: 'ss', label: '2° struct' },
     { v: 'bfactor', label: 'B-factor' },

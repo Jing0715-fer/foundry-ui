@@ -32,10 +32,8 @@ import {
 } from 'lucide-react';
 import { useAppStore, type AppView } from '@/lib/store';
 import { loadPreferences } from '@/lib/preferences';
-import { MODELS } from '@/lib/foundry-data';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 const NAV_GROUPS: {
@@ -74,15 +72,6 @@ const NAV_GROUPS: {
     ],
   },
 ];
-
-const MODEL_ICON: Record<string, React.ElementType> = {
-  Atom,
-  Beaker,
-  Dna,
-  Boxes,
-  Workflow,
-  FlaskConical,
-};
 
 export function Sidebar() {
   const { activeView, setActiveView, sidebarOpen, setSidebarOpen } = useAppStore();
@@ -203,66 +192,7 @@ export function Sidebar() {
             </div>
           ))}
 
-          {/* Model status mini-list — Round 24-main: added per-item active
-              state tracking + consistent border so all 6 entries share the
-              same "title frame" format. Previously the mini-list had no
-              active highlighting, making it look like you "couldn't switch
-              back to RFD3" because there was no visual confirmation. */}
-          <div className="mb-3 rounded-lg border bg-card/60 p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Models
-              </span>
-              <Badge variant="secondary" className="text-[10px]">{MODELS.length}</Badge>
-            </div>
-            <div className="space-y-1">
-              {MODELS.map((m) => {
-                const Icon = MODEL_ICON[m.icon] ?? Atom;
-                // Compute which view this model entry navigates to, and
-                // whether that view is currently active. This lets the
-                // mini-list show the same active-state cue as the main nav.
-                const targetView =
-                  m.type === 'rfd3' || m.type === 'rfd3na'
-                    ? 'rfd3'
-                    : m.type === 'rf3'
-                      ? 'rf3'
-                      : 'mpnn';
-                const isActive = activeView === targetView;
-                return (
-                  <button
-                    key={m.type}
-                    onClick={() => setActiveView(targetView)}
-                    data-active={isActive ? 'true' : undefined}
-                    className={cn(
-                      'focus-ring-15d flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-xs transition-colors btn-press',
-                      // Unified frame for ALL entries (the "title frame" the
-                      // user requested). Active entries get a primary-tinted
-                      // border + bg; inactive entries get a subtle muted border.
-                      isActive
-                        ? 'border-primary/40 bg-primary/10 text-primary'
-                        : 'border-border/50 hover:border-primary/30 hover:bg-accent',
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        'h-3.5 w-3.5 shrink-0',
-                        isActive ? 'text-primary' : 'text-muted-foreground',
-                      )}
-                    />
-                    <span className="truncate font-medium">{m.shortName}</span>
-                    <span
-                      className={cn(
-                        'ml-auto truncate text-[10px]',
-                        isActive ? 'text-primary/70' : 'text-muted-foreground',
-                      )}
-                    >
-                      {m.defaultCheckpointVariant ?? '·'}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+
         </nav>
 
         {/* Footer */}

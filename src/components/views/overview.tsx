@@ -129,13 +129,24 @@ export function OverviewView() {
   // `FavoriteTemplatesSection` (Task 20-a refactor) above the Models grid.
   const favoriteTemplates = useFavoriteTemplates();
 
-  const jobs = jobsQ.data ?? [];
-  const ckpts = ckptsQ.data ?? [];
-  const installed = ckpts.filter((c) => c.installed);
-  const running = jobs.filter((j) => j.status === 'running');
-  const completed = jobs.filter((j) => j.status === 'completed');
-  const queued = jobs.filter((j) => j.status === 'queued');
-  const recent = jobs.slice(0, 5);
+  // Use local state synced via useEffect so SSR and first client render
+  // always see the same empty arrays — prevents hydration mismatch when
+  // React Query hydrates with real data after mount.
+  const [jobs, setJobs] = React.useState<typeof jobsQ.data>(undefined);
+  const [ckpts, setCkpts] = React.useState<typeof ckptsQ.data>(undefined);
+  React.useEffect(() => {
+    if (jobsQ.data) setJobs(jobsQ.data);
+  }, [jobsQ.data]);
+  React.useEffect(() => {
+    if (ckptsQ.data) setCkpts(ckptsQ.data);
+  }, [ckptsQ.data]);
+  const jobsList = jobs ?? [];
+  const ckptsList = ckpts ?? [];
+  const installed = ckptsList.filter((c) => c.installed);
+  const running = jobsList.filter((j) => j.status === 'running');
+  const completed = jobsList.filter((j) => j.status === 'completed');
+  const queued = jobsList.filter((j) => j.status === 'queued');
+  const recent = jobsList.slice(0, 5);
 
   return (
     <div className="space-y-5 animate-fade-in-up">
@@ -224,9 +235,9 @@ export function OverviewView() {
         <Stat
           label="Installed checkpoints"
           value={installed.length}
-          hint={`of ${ckpts.length} available`}
+          hint={`of ${ckptsList.length} available`}
           icon={Download}
-          trend={{ value: `${ckpts.length - installed.length} pending`, positive: installed.length > 0 }}
+          trend={{ value: `${ckptsList.length - installed.length} pending`, positive: installed.length > 0 }}
           className="stat-card-23r hover-lift-card-19r card-sheen-19r"
         />
         <Stat
@@ -282,7 +293,7 @@ export function OverviewView() {
             </div>
             <div className="mt-3 flex h-20 items-end gap-1">
               {completed
-                .concat(jobs.filter((j) => j.status === 'failed' || j.status === 'cancelled'))
+                .concat(jobsList.filter((j) => j.status === 'failed' || j.status === 'cancelled'))
                 .slice(0, 24)
                 .map((j) => {
                   const dur = j.result?.durationSec ?? 1;
@@ -344,8 +355,8 @@ export function OverviewView() {
           className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 stagger-children"
         >
           {MODELS.map((m) => {
-            const ckpt = ckpts.find((c) => c.modelType === m.type);
-            const isInstalled = ckpts.some((c) => c.modelType === m.type && c.installed);
+            const ckpt = ckptsList.find((c) => c.modelType === m.type);
+            const isInstalled = ckptsList.some((c) => c.modelType === m.type && c.installed);
             return (
               <Card
                 key={m.type}
@@ -519,7 +530,7 @@ export function OverviewView() {
             </Card>
           </div>
 
-          <SystemHealthCard installedCount={installed.length} totalCount={ckpts.length} />
+          <SystemHealthCard installedCount={installed.length} totalCount={ckptsList.length} />
         </div>
       </div>
 
